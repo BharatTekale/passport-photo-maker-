@@ -1,0 +1,117 @@
+import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { Download, Monitor, WifiOff, X } from "lucide-react";
+import { usePWAInstall } from "../hooks/usePWAInstall";
+import { useOnlineStatus } from "../hooks/useOnlineStatus";
+
+export const PWAInstallButton: React.FC = () => {
+  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const [showGuide, setShowGuide] = useState(false);
+
+  useEffect(() => {
+    if (!showGuide) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowGuide(false);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [showGuide]);
+
+  if (isInstalled) {
+    return null;
+  }
+
+  const handleClick = async () => {
+    if (isInstallable) {
+      await install();
+    } else {
+      setShowGuide(true);
+    }
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={handleClick}
+        className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 px-3 py-1.5 text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        title="Install as Offline Desktop/Mobile App"
+      >
+        {isInstallable ? <Download className="w-3.5 h-3.5" /> : <Monitor className="w-3.5 h-3.5" />}
+        <span>{isInstallable ? "Install App" : isIOS ? "Install iOS" : "Install App"}</span>
+      </button>
+
+      {showGuide &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setShowGuide(false);
+            }}
+          >
+            <div className="w-full max-w-md rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 p-6 shadow-xl space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Monitor className="w-5 h-5 text-amber-600" />
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-zinc-100">
+                    {isIOS ? "Install on iPhone / iPad" : "Install Offline Studio App"}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowGuide(false)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {isIOS ? (
+                <ol className="list-decimal pl-5 space-y-1.5 text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
+                  <li>Tap the <strong>Share</strong> icon in the Safari toolbar.</li>
+                  <li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>
+                  <li>Tap <strong>Add</strong> to launch full-screen offline anytime.</li>
+                </ol>
+              ) : (
+                <div className="space-y-2.5 text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
+                  <p>
+                    This studio includes a real offline Service Worker and bundled PDF engine so you can edit photos, generate 300 DPI print sheets, and verify e-Aadhaar PDFs without internet.
+                  </p>
+                  <ol className="list-decimal pl-5 space-y-1 bg-slate-50 dark:bg-zinc-950 p-3 rounded-xl border border-slate-200 dark:border-zinc-800">
+                    <li>Open in Google Chrome or Microsoft Edge.</li>
+                    <li>Click the <strong>Install App</strong> icon in the browser address bar (or menu → <em>Save and Share → Install</em>).</li>
+                    <li>Launch directly from your Desktop or Home Screen.</li>
+                  </ol>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowGuide(false)}
+                className="w-full py-2 bg-slate-900 hover:bg-slate-800 dark:bg-amber-600 dark:hover:bg-amber-500 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
+              >
+                Got it
+              </button>
+            </div>
+          </div>,
+          document.body
+        )}
+    </>
+  );
+};
+
+export const OfflineIndicator: React.FC = () => {
+  const isOnline = useOnlineStatus();
+
+  if (isOnline) return null;
+
+  return (
+    <div
+      role="status"
+      className="fixed bottom-4 left-4 z-50 flex items-center gap-2 rounded-xl bg-slate-900 dark:bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white shadow-lg border border-slate-700 dark:border-amber-500"
+    >
+      <WifiOff className="w-3.5 h-3.5 shrink-0" />
+      <span>Offline Mode — Local photo &amp; PDF tools active</span>
+    </div>
+  );
+};
