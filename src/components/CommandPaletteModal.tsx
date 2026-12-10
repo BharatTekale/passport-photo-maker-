@@ -345,7 +345,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                     <div
                       className={`p-1.5 rounded-lg shrink-0 ${
                         isSelected
-                          ? "bg-amber-600 text-white"
+                          ? "bg-amber-700 text-white"
                           : "bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400"
                       }`}
                     >
@@ -359,7 +359,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-[10px] font-medium text-slate-400 dark:text-zinc-500 hidden sm:inline">
+                    <span className="text-[10px] font-medium text-slate-500 dark:text-zinc-400 hidden sm:inline">
                       {item.group}
                     </span>
                     {isSelected && <CornerDownLeft className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />}

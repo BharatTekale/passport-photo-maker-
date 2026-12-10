@@ -182,7 +182,7 @@ export const QuickReprintPopover: React.FC<QuickReprintPopoverProps> = ({
         <History className="w-3.5 h-3.5 shrink-0" />
         <span className="hidden xl:inline">Reprints</span>
         {jobs.length > 0 && (
-          <span className="px-1.5 py-0.2 rounded-full bg-amber-600 text-white text-[10px] font-bold leading-4 tabular-nums">
+          <span className="px-1.5 py-0.2 rounded-full bg-amber-700 text-white text-[10px] font-bold leading-4 tabular-nums">
             {jobs.length}
           </span>
         )}
@@ -253,7 +253,7 @@ export const QuickReprintPopover: React.FC<QuickReprintPopoverProps> = ({
                     <button
                       type="button"
                       onClick={() => handleDownloadJob(job)}
-                      className="px-2 py-1 rounded-md bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                      className="px-2 py-1 rounded-md bg-amber-700 hover:bg-amber-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
                       title={`Download ${job.filename}`}
                     >
                       <Download className="w-3 h-3" />

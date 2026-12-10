@@ -235,7 +235,7 @@ export const PrinterCalibrationControl: React.FC<PrinterCalibrationControlProps>
                 addProfile(newName);
                 setNewName("");
               }}
-              className="px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-40"
+              className="px-2 py-1 rounded-lg bg-amber-700 hover:bg-amber-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-40"
             >
               <Plus className="w-3 h-3" /> Add
             </button>

@@ -554,7 +554,7 @@ const InteractiveQuadEditor: React.FC<QuadEditorProps> = ({
             aria-label={`Drag ${CORNER_LABELS[idx]} corner`}
             style={{ left: `${pt.x * 100}%`, top: `${pt.y * 100}%` }}
             className={`absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full border-2 border-white shadow-md flex items-center justify-center text-[8px] font-mono font-bold cursor-grab active:cursor-grabbing transition-transform ${
-              draggingIdx === idx ? "bg-amber-500 text-white scale-115" : "bg-amber-600 text-white hover:scale-110"
+              draggingIdx === idx ? "bg-amber-500 text-white scale-115" : "bg-amber-700 text-white hover:scale-110"
             }`}
           >
             {CORNER_LABELS[idx]}
@@ -2527,7 +2527,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
       {/* SUB-MODE SWITCHER BAR */}
       <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2.5">
-          <div className="p-1.5 rounded-lg bg-amber-600 text-white">
+          <div className="p-1.5 rounded-lg bg-amber-700 text-white">
             {studioMode === "doc-scanner" ? <ScanLine className="w-4 h-4" /> : <CreditCard className="w-4 h-4" />}
           </div>
           <div>
@@ -3023,7 +3023,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                       type="button"
                       onClick={() => setIdPrintTone("color")}
                       className={`px-2 py-0.5 cursor-pointer ${
-                        idPrintTone === "color" ? "bg-amber-600 text-white" : "text-slate-500"
+                        idPrintTone === "color" ? "bg-amber-700 text-white" : "text-slate-500"
                       }`}
                     >
                       Color
@@ -3070,7 +3070,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                   type="button"
                   disabled={isExporting || !hasAnyIdSheetContent}
                   onClick={handleDownloadIdSheetPdf}
-                  className="py-2.5 px-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
+                  className="py-2.5 px-3 rounded-xl bg-amber-700 hover:bg-amber-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
                 >
                   <FileText className="w-4 h-4" />
                   <span>{isExporting ? "Saving..." : "A4 PDF"}</span>
@@ -3225,7 +3225,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                   onClick={() => setPrintPagesPerSheet(2)}
                   className={`px-2 py-1 rounded-md cursor-pointer ${
                     printPagesPerSheet === 2
-                      ? "bg-amber-600 text-white shadow-xs"
+                      ? "bg-amber-700 text-white shadow-xs"
                       : "text-slate-500 dark:text-zinc-400"
                   }`}
                   title="Print 2 scanned pages side-by-side per sheet to save paper"
@@ -3405,7 +3405,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                 type="button"
                 disabled={isExporting}
                 onClick={handleExportScannedDocPdf}
-                className="py-2 px-3.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                className="py-2 px-3.5 rounded-xl bg-amber-700 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
               >
                 <FileText className="w-3.5 h-3.5" />
                 <span>Download PDF</span>
@@ -3471,7 +3471,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                   <span>Documents ({docPages.length})</span>
                 </span>
                 <div className="flex items-center gap-1">
-                  <label className="px-2 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap">
+                  <label className="px-2 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap">
                     <Plus className="w-3.5 h-3.5" />
                     <span>{isImportingFiles ? "Loading..." : "Add Docs"}</span>
                     <input
@@ -3910,7 +3910,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                     Drop or upload bills, certificates, legal papers, notebooks, IDs, or PDFs — flatten perspective, clean shadows, print directly, or export as Multi-Page PDF &amp; Word (.docx).
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                    <label className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+                    <label className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
                       <Upload className="w-3.5 h-3.5" />
                       <span>Upload Docs / PDF</span>
                       <input
@@ -3952,7 +3952,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                   type="button"
                   disabled={isExporting || docPages.length === 0}
                   onClick={handleExportScannedDocPdf}
-                  className="py-2.5 px-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                  className="py-2.5 px-3 rounded-xl bg-amber-700 hover:bg-amber-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 whitespace-nowrap"
                 >
                   <FileText className="w-4 h-4 shrink-0" />
                   <span>{isExporting ? "Saving..." : `Multi PDF (${docPages.length})`}</span>
@@ -4067,7 +4067,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                     onClick={() => setRightPaneTab("ocr")}
                     className={`px-2.5 py-1 rounded-md cursor-pointer flex items-center gap-1 ${
                       rightPaneTab === "ocr"
-                        ? "bg-amber-600 text-white shadow-xs"
+                        ? "bg-amber-700 text-white shadow-xs"
                         : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
                     }`}
                   >
@@ -4166,7 +4166,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                           type="button"
                           disabled={isRunningOcr}
                           onClick={() => handleRunOcr("ai-hd", "active")}
-                          className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                          className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
                           title="Best for complex Hindi Devanagari, tables, stamps & handwritten forms"
                         >
                           <Sparkles className="w-3.5 h-3.5" />

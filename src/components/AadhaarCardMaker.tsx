@@ -2483,7 +2483,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                     onClick={() => setActiveSide("front")}
                     className={`px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer whitespace-nowrap transition-colors ${
                       activeSide === "front"
-                        ? "bg-amber-600 text-white shadow-xs"
+                        ? "bg-amber-700 text-white shadow-xs"
                         : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
                     }`}
                   >
@@ -2946,7 +2946,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                         onClick={() => setActiveSide("front")}
                         className={`px-2.5 py-1 rounded-md cursor-pointer transition-colors ${
                           activeSide === "front"
-                            ? "bg-amber-600 text-white shadow-xs"
+                            ? "bg-amber-700 text-white shadow-xs"
                             : "text-slate-600 dark:text-zinc-400"
                         }`}
                       >
@@ -3218,7 +3218,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                           onClick={() => handleSelectArrangement("side-by-side")}
                           className={`py-1 rounded-md cursor-pointer whitespace-nowrap ${
                             printPlan.effectiveArrangement === "side-by-side"
-                              ? "bg-amber-600 text-white shadow-xs"
+                              ? "bg-amber-700 text-white shadow-xs"
                               : "text-slate-600 dark:text-zinc-400"
                           }`}
                         >
@@ -3229,7 +3229,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                           onClick={() => handleSelectArrangement("stacked")}
                           className={`py-1 rounded-md cursor-pointer whitespace-nowrap ${
                             printPlan.effectiveArrangement === "stacked"
-                              ? "bg-amber-600 text-white shadow-xs"
+                              ? "bg-amber-700 text-white shadow-xs"
                               : "text-slate-600 dark:text-zinc-400"
                           }`}
                         >
@@ -3336,7 +3336,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                         className={`py-1.5 rounded-md cursor-pointer whitespace-nowrap transition-colors ${
                           colorMode === m.id
                             ? m.id === "color"
-                              ? "bg-amber-600 text-white shadow-xs"
+                              ? "bg-amber-700 text-white shadow-xs"
                               : "bg-slate-800 dark:bg-zinc-200 text-white dark:text-zinc-900 shadow-xs"
                             : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
                         }`}

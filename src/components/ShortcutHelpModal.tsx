@@ -46,7 +46,7 @@ export const ShortcutHelpModal: React.FC<ShortcutHelpModalProps> = ({ open = tru
       >
         <div className="px-4 py-3 border-b border-slate-100 dark:border-zinc-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-amber-600 text-white">
+            <div className="p-1.5 rounded-lg bg-amber-700 text-white">
               <Keyboard className="w-4 h-4" />
             </div>
             <div>
@@ -86,7 +86,7 @@ export const ShortcutHelpModal: React.FC<ShortcutHelpModalProps> = ({ open = tru
           <button
             type="button"
             onClick={onClose}
-            className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold cursor-pointer"
+            className="px-3.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer"
           >
             Got it
           </button>

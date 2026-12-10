@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+
+# Client-side studio: every tool lives at /?tool=<name>
+Disallow: /api/

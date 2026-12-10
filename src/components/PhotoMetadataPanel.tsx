@@ -277,7 +277,7 @@ export const PhotoMetadataPanel: React.FC<PhotoMetadataPanelProps> = ({
                   className={`truncate max-w-[175px] font-medium ${
                     metadata.cameraDisplay
                       ? "text-slate-800 dark:text-zinc-200"
-                      : "text-slate-400 dark:text-zinc-500 italic"
+                      : "text-slate-500 dark:text-zinc-400 italic"
                   }`}
                   title={metadata.cameraDisplay || "Not embedded"}
                 >
@@ -290,7 +290,7 @@ export const PhotoMetadataPanel: React.FC<PhotoMetadataPanelProps> = ({
                   className={`font-mono tabular-nums ${
                     metadata.dateTakenFormatted
                       ? "text-slate-800 dark:text-zinc-200"
-                      : "text-slate-400 dark:text-zinc-500 italic font-sans"
+                      : "text-slate-500 dark:text-zinc-400 italic font-sans"
                   }`}
                 >
                   {metadata.dateTakenFormatted || "Not embedded"}
@@ -308,7 +308,7 @@ export const PhotoMetadataPanel: React.FC<PhotoMetadataPanelProps> = ({
                   className={`font-mono tabular-nums ${
                     metadata.embeddedDpiX
                       ? "text-slate-800 dark:text-zinc-200"
-                      : "text-slate-400 dark:text-zinc-500 italic font-sans"
+                      : "text-slate-500 dark:text-zinc-400 italic font-sans"
                   }`}
                 >
                   {formatEmbeddedDpi(metadata)}
@@ -488,7 +488,7 @@ export const PhotoMetadataPanel: React.FC<PhotoMetadataPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => setSelectedGeneralPreset(quality.suggestedGeneralPreset!)}
-                      className="mt-1 w-full py-1 px-2 rounded-md bg-amber-600 hover:bg-amber-500 text-white text-[10px] font-semibold transition-colors cursor-pointer"
+                      className="mt-1 w-full py-1 px-2 rounded-md bg-amber-700 hover:bg-amber-700 text-white text-[10px] font-semibold transition-colors cursor-pointer"
                     >
                       Check Recommended: {quality.suggestedGeneralPreset.label}
                     </button>
@@ -498,7 +498,7 @@ export const PhotoMetadataPanel: React.FC<PhotoMetadataPanelProps> = ({
                   <button
                     type="button"
                     onClick={handleApplyOptimal}
-                    className="mt-1 w-full py-1.5 px-2.5 rounded-md bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    className="mt-1 w-full py-1.5 px-2.5 rounded-md bg-amber-700 hover:bg-amber-700 text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Sparkles className="w-3 h-3 shrink-0" />
                     <span>
@@ -530,7 +530,7 @@ export const PhotoMetadataPanel: React.FC<PhotoMetadataPanelProps> = ({
                     className={`mt-0.5 text-[11px] font-semibold truncate ${
                       metadata.cameraDisplay
                         ? "text-slate-900 dark:text-zinc-100"
-                        : "text-slate-400 dark:text-zinc-500 italic font-normal"
+                        : "text-slate-500 dark:text-zinc-400 italic font-normal"
                     }`}
                     title={metadata.cameraDisplay || "Not embedded in file"}
                   >
@@ -547,7 +547,7 @@ export const PhotoMetadataPanel: React.FC<PhotoMetadataPanelProps> = ({
                     className={`mt-0.5 text-[11px] truncate ${
                       metadata.dateTakenFormatted
                         ? "font-mono tabular-nums font-semibold text-slate-900 dark:text-zinc-100"
-                        : "text-slate-400 dark:text-zinc-500 italic"
+                        : "text-slate-500 dark:text-zinc-400 italic"
                     }`}
                     title={metadata.dateTakenFormatted || "Not embedded in file"}
                   >
@@ -590,7 +590,7 @@ export const PhotoMetadataPanel: React.FC<PhotoMetadataPanelProps> = ({
                     className={`mt-0.5 text-[11px] truncate ${
                       metadata.embeddedDpiX
                         ? "font-mono tabular-nums font-semibold text-slate-900 dark:text-zinc-100"
-                        : "text-slate-400 dark:text-zinc-500 italic"
+                        : "text-slate-500 dark:text-zinc-400 italic"
                     }`}
                   >
                     {formatEmbeddedDpi(metadata)}

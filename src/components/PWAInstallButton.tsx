@@ -34,7 +34,7 @@ export const PWAInstallButton: React.FC = () => {
       <button
         type="button"
         onClick={handleClick}
-        className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 px-3 py-1.5 text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        className="inline-flex items-center gap-1.5 rounded-lg bg-amber-700 hover:bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         data-tip="Install Offline App"
         data-tip-align="right"
       >
@@ -179,7 +179,7 @@ export const PWAUpdatePrompt: React.FC = () => {
           setNeedRefresh(false);
           updateSwRef.current?.(true);
         }}
-        className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold cursor-pointer transition-colors"
+        className="px-2.5 py-1 rounded-lg bg-amber-700 hover:bg-amber-700 text-white text-[11px] font-bold cursor-pointer transition-colors"
       >
         Refresh
       </button>

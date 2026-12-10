@@ -1934,7 +1934,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
               Click existing text to rewrite in-place · Add English or Hindi text · Whiteout mistakes · Highlight · Insert images &amp; tick marks
             </p>
           </div>
-          <label className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap">
+          <label className="px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap">
             <Upload className="w-3.5 h-3.5" />
             <span>Open PDF to Edit</span>
             <input
@@ -2006,7 +2006,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
                 <button
                   type="submit"
                   disabled={isLoading || !passwordInput}
-                  className="flex-1 py-2.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer transition-colors"
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-amber-700 hover:bg-amber-600 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer transition-colors"
                 >
                   {isLoading ? "Unlocking..." : "Unlock & Open Editor"}
                 </button>
@@ -2260,7 +2260,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
             type="button"
             onClick={() => handleExportEditedPdf(false)}
             disabled={isExporting}
-            className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+            className="px-3.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-600 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
           >
             {isExporting ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />

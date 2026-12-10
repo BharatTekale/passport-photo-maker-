@@ -1441,7 +1441,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
         onClick={() => setExportMode("sheet")}
         className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
           exportMode === "sheet"
-            ? "bg-amber-600 text-white shadow-xs"
+            ? "bg-amber-700 text-white shadow-xs"
             : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
         }`}
       >
@@ -1465,7 +1465,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
         onClick={() => setExportMode("single")}
         className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
           exportMode === "single"
-            ? "bg-amber-600 text-white shadow-xs"
+            ? "bg-amber-700 text-white shadow-xs"
             : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
         }`}
       >
@@ -1563,7 +1563,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                 onClick={() => setVerticalAlign("top")}
                 className={`px-2 py-1 rounded-md flex items-center gap-1 cursor-pointer transition-colors ${
                   verticalAlign === "top"
-                    ? "bg-amber-600 text-white shadow-xs"
+                    ? "bg-amber-700 text-white shadow-xs"
                     : "text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200"
                 }`}
                 title="Align photos at top of sheet to save lower half of photo paper"
@@ -1576,7 +1576,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                 onClick={() => setVerticalAlign("center")}
                 className={`px-2 py-1 rounded-md flex items-center gap-1 cursor-pointer transition-colors ${
                   verticalAlign === "center"
-                    ? "bg-amber-600 text-white shadow-xs"
+                    ? "bg-amber-700 text-white shadow-xs"
                     : "text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200"
                 }`}
                 title="Center photos on the sheet"
@@ -1602,7 +1602,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                   className={`px-2 py-1 rounded-md cursor-pointer transition-colors whitespace-nowrap ${
                     colorMode === m.id
                       ? m.id === "color"
-                        ? "bg-amber-600 text-white shadow-xs"
+                        ? "bg-amber-700 text-white shadow-xs"
                         : "bg-slate-800 dark:bg-zinc-200 text-white dark:text-zinc-900 shadow-xs"
                       : "text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200"
                   }`}
@@ -1777,7 +1777,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                 type="button"
                 disabled={isGenerating || totalRequestedPhotos === 0}
                 onClick={handleDownloadPdf}
-                className="py-2 px-3.5 bg-amber-600 hover:bg-amber-500 text-white font-semibold rounded-xl text-xs shadow-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
+                className="py-2 px-3.5 bg-amber-700 hover:bg-amber-700 text-white font-semibold rounded-xl text-xs shadow-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
               >
                 <FileText className="w-3.5 h-3.5 shrink-0" />
                 <span>
@@ -1907,7 +1907,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                   onClick={() => setVerticalAlign("top")}
                   className={`py-1 rounded-md cursor-pointer transition-colors ${
                     verticalAlign === "top"
-                      ? "bg-amber-600 text-white shadow-xs"
+                      ? "bg-amber-700 text-white shadow-xs"
                       : "text-slate-500 dark:text-zinc-400"
                   }`}
                   title="Pack rows at the top of the sheet to save paper"
@@ -1919,7 +1919,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                   onClick={() => setVerticalAlign("center")}
                   className={`py-1 rounded-md cursor-pointer transition-colors ${
                     verticalAlign === "center"
-                      ? "bg-amber-600 text-white shadow-xs"
+                      ? "bg-amber-700 text-white shadow-xs"
                       : "text-slate-500 dark:text-zinc-400"
                   }`}
                   title="Center photo grid on the sheet"
@@ -2100,7 +2100,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                         <button
                           type="button"
                           onClick={() => onRemoveSheetPhoto(item.id)}
-                          className="w-6 h-6 flex items-center justify-center text-slate-400 hover:text-red-600 dark:text-zinc-500 dark:hover:text-red-400 rounded-md hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer transition-colors"
+                          className="w-6 h-6 flex items-center justify-center text-slate-400 hover:text-red-600 dark:text-zinc-400 dark:hover:text-red-400 rounded-md hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer transition-colors"
                           title={`Remove ${item.label}`}
                           aria-label={`Remove ${item.label}`}
                         >
@@ -2222,7 +2222,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                         setOrientation("portrait");
                         onChangeConfig({ sheetSize: a4Preset });
                       }}
-                      className="w-full py-1 px-2 rounded-md bg-amber-600 hover:bg-amber-500 text-white font-semibold text-[10.5px] cursor-pointer transition-colors"
+                      className="w-full py-1 px-2 rounded-md bg-amber-700 hover:bg-amber-700 text-white font-semibold text-[10.5px] cursor-pointer transition-colors"
                     >
                       Switch to A4 Paper (Fits up to {a4Cap} on 1 Sheet)
                     </button>
@@ -2252,7 +2252,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                   className={`py-1 rounded-md cursor-pointer transition-colors whitespace-nowrap ${
                     colorMode === m.id
                       ? m.id === "color"
-                        ? "bg-amber-600 text-white shadow-xs"
+                        ? "bg-amber-700 text-white shadow-xs"
                         : "bg-slate-800 dark:bg-zinc-200 text-white dark:text-zinc-900 shadow-xs"
                       : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
                   }`}
@@ -2285,7 +2285,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                 }
                 className={`py-1 px-2 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                   isBorderEnabled
-                    ? "bg-amber-600 text-white shadow-xs"
+                    ? "bg-amber-700 text-white shadow-xs"
                     : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
                 }`}
               >
@@ -2679,7 +2679,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
               type="button"
               disabled={isGenerating || totalRequestedPhotos === 0}
               onClick={handleDownloadPdf}
-              className="lg:flex-1 min-w-[200px] py-2 sm:py-2.5 px-3.5 sm:px-4 bg-amber-600 hover:bg-amber-500 active:scale-[0.99] text-white font-semibold rounded-xl text-xs shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50 whitespace-nowrap"
+              className="lg:flex-1 min-w-[200px] py-2 sm:py-2.5 px-3.5 sm:px-4 bg-amber-700 hover:bg-amber-600 active:scale-[0.99] text-white font-semibold rounded-xl text-xs shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50 whitespace-nowrap"
             >
               <FileText className="w-4 h-4 shrink-0" />
               <span className="truncate">

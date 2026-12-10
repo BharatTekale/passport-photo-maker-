@@ -1506,7 +1506,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
                   setQuality(75);
                   setActivePreset("custom");
                 }}
-                className="w-full py-1 px-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-semibold cursor-pointer transition-colors"
+                className="w-full py-1 px-2 rounded-lg bg-amber-700 hover:bg-amber-700 text-white text-[11px] font-semibold cursor-pointer transition-colors"
               >
                 Auto-Optimize with WebP (75%)
               </button>
@@ -1581,7 +1581,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
               onClick={handleDownloadActive}
               data-tip="Download compressed image (Ctrl+S)"
               data-tip-pos="top"
-              className="flex-1 py-2.5 px-3 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+              className="flex-1 py-2.5 px-3 bg-amber-700 hover:bg-amber-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
             >
               {isEncodingActive ? (
                 <>
@@ -1730,7 +1730,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
               onPointerLeave={() => setIsHoldingOriginal(false)}
               className={`px-2 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap select-none ${
                 isHoldingOriginal
-                  ? "border-amber-600 bg-amber-600 text-white"
+                  ? "border-amber-600 bg-amber-700 text-white"
                   : "border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800"
               }`}
               data-tip="Hold (or Spacebar) to see Original"
@@ -1983,7 +1983,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
                   type="button"
                   disabled={isExportingZip || isBatchRunning}
                   onClick={handleDownloadAllZip}
-                  className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
+                  className="px-2.5 py-1 rounded-lg bg-amber-700 hover:bg-amber-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
                 >
                   {isExportingZip ? (
                     <>

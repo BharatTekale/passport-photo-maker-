@@ -468,7 +468,7 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              <label className="py-1.5 px-3 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0">
+              <label className="py-1.5 px-3 rounded-lg bg-amber-700 hover:bg-amber-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0">
                 <ImageIcon className="w-3.5 h-3.5 shrink-0" />
                 <span>Open Photo</span>
                 <input
@@ -532,7 +532,7 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
             ) : (
               <span
                 aria-hidden="true"
-                className="hidden sm:inline-block absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono text-slate-400 dark:text-zinc-500 pointer-events-none"
+                className="hidden sm:inline-block absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono text-slate-500 dark:text-zinc-400 pointer-events-none"
               >
                 Press /
               </span>
@@ -602,7 +602,7 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
             <button
               type="button"
               onClick={resetFilters}
-              className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold cursor-pointer transition-colors"
+              className="px-3.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer transition-colors"
             >
               Show All Workspaces
             </button>

@@ -290,9 +290,12 @@ function parseTiffBlock(view: DataView, tiffStart: number, maxLength: number): P
   let dateTimeDigitized: string | null = null;
   let exifIfdRelOffset: number | null = null;
 
-  let exposureTime: number | null = null;
-  let fNumber: number | null = null;
-  let isoValue: number | null = null;
+  // `null as number | null` keeps the declared type wide; a plain `: number | null`
+  // annotation gets narrowed to `null` by control-flow analysis because these are only
+  // assigned inside `parseIfd`, which makes later `.toFixed()` calls resolve to `never`.
+  let exposureTime = null as number | null;
+  let fNumber = null as number | null;
+  let isoValue = null as number | null;
 
   const parseIfd = (offset: number, isExifSubIfd: boolean) => {
     if (offset < tiffStart || offset + 2 > tiffEnd) return;

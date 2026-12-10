@@ -374,7 +374,7 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
               <button
                 type="button"
                 onClick={() => startCamera(selectedDeviceId)}
-                className="py-2 px-4 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-lg text-xs flex items-center gap-1.5 cursor-pointer"
+                className="py-2 px-4 bg-amber-700 hover:bg-amber-700 text-white font-bold rounded-lg text-xs flex items-center gap-1.5 cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" /> Retry Access
               </button>
@@ -514,7 +514,7 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
                   type="button"
                   disabled={loading || !!error || !isStreamReady}
                   onClick={handleCaptureClick}
-                  className="flex-1 sm:flex-initial py-2.5 px-4 sm:px-5 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md hover:shadow-amber-600/20 transition-all cursor-pointer disabled:opacity-50"
+                  className="flex-1 sm:flex-initial py-2.5 px-4 sm:px-5 bg-amber-700 hover:bg-amber-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md hover:shadow-amber-600/20 transition-all cursor-pointer disabled:opacity-50"
                 >
                   <Aperture className="w-4 h-4 animate-spin-slow" />
                   <span>

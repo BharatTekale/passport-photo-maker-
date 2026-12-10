@@ -427,7 +427,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                   <p className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
                     Click or drop an image to edit
                   </p>
-                  <p className="text-[10px] text-slate-400 dark:text-zinc-500">
+                  <p className="text-[10px] text-slate-500 dark:text-zinc-400">
                     PNG, JPG or WEBP supported
                   </p>
                 </div>
@@ -455,7 +455,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                   ? "Edit Instruction / क्या बदलाव करना है"
                   : "Image Prompt / कैसी इमेज बनानी है"}
               </label>
-              <span className="text-[10px] font-mono text-slate-400 dark:text-zinc-500">
+              <span className="text-[10px] font-mono text-slate-500 dark:text-zinc-400">
                 Ctrl+Enter
               </span>
             </div>
@@ -560,7 +560,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
             type="button"
             onClick={handleGenerate}
             disabled={isLoading || !prompt.trim()}
-            className="w-full py-2.5 px-4 bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white font-semibold rounded-xl text-xs shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+            className="w-full py-2.5 px-4 bg-amber-700 hover:bg-amber-600 disabled:opacity-50 text-white font-semibold rounded-xl text-xs shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
           >
             {isLoading ? (
               <>
@@ -682,7 +682,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
               <button
                 type="button"
                 onClick={() => handleDownload(resultImage)}
-                className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                className="px-3 py-1 rounded-lg bg-amber-700 hover:bg-amber-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Download PNG</span>

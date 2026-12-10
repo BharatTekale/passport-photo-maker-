@@ -944,7 +944,7 @@ export const FullImageCropStage = forwardRef<FullImageCropStageHandle, FullImage
               data-tip="Apply Crop (Enter)"
               data-tip-pos="top"
               data-tip-align="right"
-              className="h-7 px-3.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50 transition-colors"
+              className="h-7 px-3.5 rounded-lg bg-amber-700 hover:bg-amber-700 text-white font-bold flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50 transition-colors"
             >
               <Check className="w-3.5 h-3.5" />
               <span>Apply Crop / क्रॉप करें</span>

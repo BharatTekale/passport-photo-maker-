@@ -261,7 +261,7 @@ export const PrinterScannerModal: React.FC<PrinterScannerModalProps> = ({
         {/* Header */}
         <div className="px-4 py-3 border-b border-slate-100 dark:border-zinc-800 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="p-2 rounded-xl bg-amber-600 text-white shrink-0">
+            <div className="p-2 rounded-xl bg-amber-700 text-white shrink-0">
               <Printer className="w-4 h-4" />
             </div>
             <div className="min-w-0">
@@ -499,7 +499,7 @@ export const PrinterScannerModal: React.FC<PrinterScannerModalProps> = ({
                       type="button"
                       disabled={isScanning}
                       onClick={handleRunWiaScan}
-                      className="flex-1 py-2.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shadow-sm"
+                      className="flex-1 py-2.5 px-4 rounded-xl bg-amber-700 hover:bg-amber-700 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shadow-sm"
                     >
                       {isScanning ? (
                         <>
@@ -556,7 +556,7 @@ export const PrinterScannerModal: React.FC<PrinterScannerModalProps> = ({
                     <button
                       type="button"
                       onClick={handleDownloadBridgeScript}
-                      className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      className="px-3.5 py-2 rounded-xl bg-amber-700 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5" />
                       <span>Download Scanner Bridge (.bat)</span>
@@ -722,7 +722,7 @@ export const PrinterScannerModal: React.FC<PrinterScannerModalProps> = ({
                   <button
                     type="button"
                     onClick={handleDownloadBridgeScript}
-                    className="px-2.5 py-1 rounded-lg bg-amber-600 text-white font-semibold shrink-0 cursor-pointer"
+                    className="px-2.5 py-1 rounded-lg bg-amber-700 text-white font-semibold shrink-0 cursor-pointer"
                   >
                     Download .bat
                   </button>

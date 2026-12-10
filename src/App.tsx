@@ -3403,7 +3403,7 @@ export default function App() {
               >
                 <Search className="w-3.5 h-3.5 text-slate-400" />
                 <span className="hidden lg:inline">Quick Jump</span>
-                <kbd className="font-mono text-[10px] text-slate-400 dark:text-zinc-500">Ctrl+K</kbd>
+                <kbd className="font-mono text-[10px] text-slate-500 dark:text-zinc-400">Ctrl+K</kbd>
               </button>
               <QuickReprintPopover
                 onWipedAllData={() => {
@@ -3504,7 +3504,7 @@ export default function App() {
                       data-tip-align="left"
                       className="h-7 px-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                     >
-                      <span className="p-1 rounded-md bg-amber-600 text-white shrink-0">
+                      <span className="p-1 rounded-md bg-amber-700 text-white shrink-0">
                         <ActiveIcon className="w-3 h-3" />
                       </span>
                       <span className={`text-xs font-bold text-slate-900 dark:text-white ${isPassportEditorActive ? "hidden lg:inline" : ""}`}>
@@ -3518,7 +3518,7 @@ export default function App() {
                         role="menu"
                         className="absolute left-0 top-full mt-1.5 w-60 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl shadow-xl py-1.5 z-50"
                       >
-                        <div className="px-3 py-1 text-[10px] font-semibold text-slate-400 dark:text-zinc-500">
+                        <div className="px-3 py-1 text-[10px] font-semibold text-slate-500 dark:text-zinc-400">
                           Switch Workspace
                         </div>
                         {(
@@ -3647,7 +3647,7 @@ export default function App() {
                           }}
                           className={`relative flex items-center gap-1 px-2 xl:px-2.5 py-1.5 rounded-lg text-[11.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                             isCurrent
-                              ? "bg-amber-600 text-white shadow-xs"
+                              ? "bg-amber-700 text-white shadow-xs"
                               : isPast
                               ? "text-emerald-700 dark:text-emerald-400 hover:bg-slate-100 dark:hover:bg-zinc-800"
                               : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800"
@@ -3916,7 +3916,7 @@ export default function App() {
                     }
                     setDismissedRecoveryBar(true);
                   }}
-                  className="px-2.5 py-0.5 rounded-md bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold cursor-pointer transition-colors"
+                  className="px-2.5 py-0.5 rounded-md bg-amber-700 hover:bg-amber-700 text-white text-[11px] font-bold cursor-pointer transition-colors"
                 >
                   Resume {d.label}
                 </button>
@@ -4145,7 +4145,7 @@ export default function App() {
                 </p>
 
                 <div className="flex flex-col sm:flex-row gap-2.5 mt-5 w-full max-w-md justify-center">
-                  <label className="flex-1 py-2.5 sm:py-3 px-5 bg-amber-600 hover:bg-amber-500 text-white font-semibold rounded-xl text-xs shadow-sm cursor-pointer flex items-center justify-center gap-2 transition-colors">
+                  <label className="flex-1 py-2.5 sm:py-3 px-5 bg-amber-700 hover:bg-amber-700 text-white font-semibold rounded-xl text-xs shadow-sm cursor-pointer flex items-center justify-center gap-2 transition-colors">
                     <Upload className="w-4 h-4 shrink-0" />
                     <span>Upload from Device</span>
                     <input
@@ -4255,7 +4255,7 @@ export default function App() {
                         onClick={() => setCropViewMode("mouse-crop")}
                         className={`py-1.5 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                           cropViewMode === "mouse-crop"
-                            ? "bg-amber-600 text-white shadow-sm"
+                            ? "bg-amber-700 text-white shadow-sm"
                             : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200"
                         }`}
                       >
@@ -4267,7 +4267,7 @@ export default function App() {
                         onClick={() => setCropViewMode("passport-frame")}
                         className={`py-1.5 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                           cropViewMode === "passport-frame"
-                            ? "bg-amber-600 text-white shadow-sm"
+                            ? "bg-amber-700 text-white shadow-sm"
                             : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200"
                         }`}
                       >
@@ -4380,7 +4380,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => fullCropStageRef.current?.applyCrop()}
-                            className="w-full py-2.5 px-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-colors"
+                            className="w-full py-2.5 px-3 rounded-xl bg-amber-700 hover:bg-amber-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-colors"
                           >
                             <Check className="w-4 h-4" />
                             <span>Apply Crop / क्रॉप लागू करें</span>
@@ -5026,7 +5026,7 @@ export default function App() {
                           type="button"
                           onClick={() => runAutoSegmentSubject(true)}
                           disabled={isAutoSegmenting || isAiLoading}
-                          className="py-2 px-2 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-[11px] font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap disabled:opacity-60"
+                          className="py-2 px-2 bg-amber-700 hover:bg-amber-700 text-white rounded-lg text-[11px] font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap disabled:opacity-60"
                         >
                           {isAutoSegmenting ? (
                             <>
@@ -5619,7 +5619,7 @@ export default function App() {
                       }
                       setCurrentStep("bg-clothes");
                     }}
-                    className="w-full py-2 px-4 bg-amber-600 hover:bg-amber-500 text-white font-semibold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                    className="w-full py-2 px-4 bg-amber-700 hover:bg-amber-700 text-white font-semibold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                   >
                     <span>
                       {cropViewMode === "mouse-crop"
@@ -5642,7 +5642,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setCurrentStep("adjust")}
-                      className="flex-1 py-2 px-3 bg-amber-600 hover:bg-amber-500 text-white font-semibold rounded-xl text-xs flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                      className="flex-1 py-2 px-3 bg-amber-700 hover:bg-amber-700 text-white font-semibold rounded-xl text-xs flex items-center justify-center gap-1 cursor-pointer transition-colors"
                     >
                       <span>Color Adjust</span>
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -5667,7 +5667,7 @@ export default function App() {
                         setFinalProcessedImage(dataUrl);
                         setCurrentStep("print");
                       }}
-                      className="flex-1 py-2 px-3 bg-amber-600 hover:bg-amber-500 text-white font-semibold rounded-xl text-xs flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                      className="flex-1 py-2 px-3 bg-amber-700 hover:bg-amber-700 text-white font-semibold rounded-xl text-xs flex items-center justify-center gap-1 cursor-pointer transition-colors"
                     >
                       <span>Print Sheet</span>
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -5721,7 +5721,7 @@ export default function App() {
                           onClick={() => setCropViewMode("mouse-crop")}
                           className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
                             cropViewMode === "mouse-crop"
-                              ? "bg-amber-600 text-white"
+                              ? "bg-amber-700 text-white"
                               : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200"
                           }`}
                         >
@@ -5733,7 +5733,7 @@ export default function App() {
                           onClick={() => setCropViewMode("passport-frame")}
                           className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
                             cropViewMode === "passport-frame"
-                              ? "bg-amber-600 text-white"
+                              ? "bg-amber-700 text-white"
                               : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200"
                           }`}
                         >
@@ -6315,7 +6315,7 @@ export default function App() {
                 onClick={() => setMobileToolsOpen((v) => !v)}
                 className={`flex flex-col items-center justify-center py-1.5 rounded-lg transition-colors cursor-pointer ${
                   mobileToolsOpen
-                    ? "bg-amber-600 text-white"
+                    ? "bg-amber-700 text-white"
                     : "text-slate-600 dark:text-zinc-300 bg-slate-100/80 dark:bg-zinc-800/80"
                 }`}
               >
@@ -6430,7 +6430,7 @@ export default function App() {
                 }}
                 className="min-h-[68px] p-3 rounded-2xl border border-amber-200/80 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/30 flex items-center gap-2.5 text-left cursor-pointer active:scale-[0.98] transition-transform"
               >
-                <div className="w-10 h-10 rounded-xl bg-amber-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                <div className="w-10 h-10 rounded-xl bg-amber-700 text-white flex items-center justify-center shrink-0 shadow-xs">
                   <Wand2 className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
@@ -6528,7 +6528,7 @@ export default function App() {
                             link.click();
                             setTimeout(() => URL.revokeObjectURL(url), 5000);
                           }}
-                          className="shrink-0 min-h-[36px] px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                          className="shrink-0 min-h-[36px] px-2.5 py-1 rounded-lg bg-amber-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
                         >
                           <Download className="w-3 h-3" />
                           <span>Save</span>
@@ -6580,7 +6580,7 @@ export default function App() {
 
       {/* Footer shown only outside active full-viewport studio workbenches */}
       {!isCompactStudioActive && (
-        <footer className="hidden md:block bg-white dark:bg-zinc-900 border-t border-slate-200/70 dark:border-zinc-800 py-4 mt-6 text-center text-xs text-slate-500 dark:text-zinc-500">
+        <footer className="hidden md:block bg-white dark:bg-zinc-900 border-t border-slate-200/70 dark:border-zinc-800 py-4 mt-6 text-center text-xs text-slate-500 dark:text-zinc-400">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-1">
             <p className="font-semibold text-slate-600 dark:text-zinc-400">
               Passport Photo Maker · High-Resolution 300 DPI Printing &amp; Secure PDF Suite
