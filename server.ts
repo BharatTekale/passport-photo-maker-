@@ -18,7 +18,7 @@ dotenv.config();
 const app = express();
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
 const ALLOWED_IMAGE_MIMES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
 const MAX_PROMPT_LENGTH = 1500;
@@ -224,6 +224,28 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
   res.setHeader("Permissions-Policy", "camera=(self), microphone=(), geolocation=()");
+  // Content-Security-Policy: everything is same-origin except the pinned CDNs used for
+  // MediaPipe WASM/model, Tesseract OCR data and Google Fonts. `unsafe-inline` is required by
+  // the theme bootstrap + JSON-LD block in index.html and by React inline styles.
+  res.setHeader(
+    "Content-Security-Policy",
+    [
+      "default-src 'self'",
+      "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net https://unpkg.com",
+      "worker-src 'self' blob: https://cdn.jsdelivr.net https://unpkg.com",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net",
+      "img-src 'self' data: blob:",
+      "media-src 'self' blob: data:",
+      "connect-src 'self' blob: data: https://cdn.jsdelivr.net https://unpkg.com https://storage.googleapis.com https://tessdata.projectnaptha.com https://fonts.googleapis.com https://fonts.gstatic.com",
+      "frame-src 'self' blob: data:",
+      "manifest-src 'self'",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      "frame-ancestors 'none'",
+    ].join("; ")
+  );
   if (process.env.NODE_ENV === "production") {
     res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   }
@@ -506,11 +528,10 @@ function formatGeminiError(error: any): string {
   return "AI processing could not be completed right now. Please try again or use our instant offline studio tools.";
 }
 
-// API: Health check (minimal status without exposing internal model names)
+// API: Health check (liveness only — never discloses configuration or model names)
 app.get("/api/health", (_req: Request, res: Response) => {
   res.json({
     status: "ok",
-    hasApiKey: !!process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== "MY_GEMINI_API_KEY",
     uptimeSec: Math.round(process.uptime()),
     compression: "br,gzip",
     timestamp: new Date().toISOString(),
