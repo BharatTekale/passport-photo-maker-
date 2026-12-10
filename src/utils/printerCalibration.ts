@@ -39,7 +39,9 @@ export function clampCalibrationValue(
   if (typeof val !== "number" || !Number.isFinite(val)) {
     return fallback;
   }
-  return Math.max(min, Math.min(max, Math.round(val * 10) / 10));
+  const rounded = Math.max(min, Math.min(max, Math.round(val * 10) / 10));
+  // Normalise -0 (produced by rounding small negatives) so stored profiles never serialise as "-0".
+  return rounded === 0 ? 0 : rounded;
 }
 
 export function loadCalibrationState(): StoredCalibrationState {

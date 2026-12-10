@@ -67,18 +67,25 @@ curl http://localhost:3000/api/health
 
 ## Verification
 
-`scripts/verify-studio-math.ts` is a 19-test regression, performance and security suite covering
-DOCX/PDF generation, Hindi font rendering, PVC cursor math, printer calibration, DPI math, PDF page
-ranges, ZIP path sanitisation, IndexedDB atomicity, server headers, repo weight and PWA hygiene.
+Three layers of tests live in the repo:
+
+| Command | What it covers |
+|---|---|
+| `npm run test:unit` | Vitest unit tests for pure logic: PDF page-range parsing, byte formatting, ZIP name sanitisation, printer-calibration clamping, print-quality/DPI scoring |
+| `npm run verify` | 19-test regression, performance and security suite (`scripts/verify-studio-math.ts`) — DOCX/PDF generation, Hindi font rendering, PVC cursor math, DPI math, ZIP path sanitisation, IndexedDB atomicity, server headers, repo weight, PWA hygiene |
+| `npm run test:e2e` | Playwright smoke suite against the real production build — all 5 tools load with zero console errors, CSP/headers, upload → crop flow, service-worker registration, manifest, offline shell |
 
 ```bash
+npm run test                       # unit + regression suite
+npm run test:unit                  # unit tests only
+npm run test:e2e                   # Playwright (uses your installed Chrome; set PLAYWRIGHT_CHANNEL=msedge to switch)
 npm run verify                     # static + engine tests (live API tests are skipped)
 REQUIRE_LIVE_API=1 npm run verify  # fail instead of skipping when the server is not running
 VERIFY_BASE_URL=http://127.0.0.1:3000 REQUIRE_LIVE_API=1 npm run verify
 ```
 
-`npm test` is an alias for `npm run verify`. CI runs lint → build → verify on every push and pull
-request (`.github/workflows/ci.yml`).
+CI (`.github/workflows/ci.yml`) runs `lint → test:unit → build → verify → audit` on every push and
+pull request, and a Playwright job on `main` and manual dispatches.
 
 ---
 
@@ -113,9 +120,13 @@ src/
   App.tsx                  # shell: routing, drafts, undo/redo, layout
   components/              # Passport, ID scanner, PDF suite, compressor, AI studio …
   utils/                   # engines: OCR, DOCX/PDF export, segmentation, calibration …
+    __tests__/             # Vitest unit tests for the pure helpers
   hooks/                   # theme, PWA install
+e2e/                       # Playwright smoke flows (tools, upload, PWA, headers)
 scripts/verify-studio-math.ts
 server.ts                  # Express: API routes, headers, compression, static serving
 vite.config.ts             # build + PWA manifest / Workbox runtime caching
+vitest.config.ts           # unit-test runner config
+playwright.config.ts       # E2E runner config (uses the installed Chrome)
 docs/                      # audit and verification notes
 ```

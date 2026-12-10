@@ -1,0 +1,56 @@
+import { expect, test } from "@playwright/test";
+
+test("service worker registers, activates and serves an updatable cache", async ({ page, request }) => {
+  await page.goto("/");
+
+  const swBody = await (await request.get("/sw.js")).text();
+  expect(swBody).toContain("skipWaiting");
+  expect(swBody.length).toBeGreaterThan(1000);
+
+  await page.waitForFunction(() => navigator.serviceWorker.ready.then(() => true), null, {
+    timeout: 20_000,
+  });
+
+  const state = await page.evaluate(async () => {
+    const regs = await navigator.serviceWorker.getRegistrations();
+    return {
+      count: regs.length,
+      scope: regs[0]?.scope ?? null,
+      active: regs[0]?.active?.state ?? null,
+    };
+  });
+
+  expect(state.count).toBe(1);
+  expect(state.scope).toContain("/");
+  expect(["activating", "activated"]).toContain(state.active);
+});
+
+test("manifest is installable and declares icons + shortcuts", async ({ request }) => {
+  const res = await request.get("/manifest.webmanifest");
+  expect(res.status()).toBe(200);
+
+  const manifest = await res.json();
+  expect(manifest.display).toBe("standalone");
+  expect(manifest.start_url).toBe("/");
+  expect(Array.isArray(manifest.icons)).toBe(true);
+  expect(manifest.icons.length).toBeGreaterThanOrEqual(2);
+  expect(manifest.icons.some((icon: { purpose?: string }) => icon.purpose === "maskable")).toBe(true);
+  expect((manifest.shortcuts ?? []).length).toBeGreaterThanOrEqual(3);
+});
+
+test("offline shell is served from cache after warm-up", async ({ page, context }) => {
+  await page.goto("/");
+  await page.waitForFunction(() => navigator.serviceWorker.ready.then(() => true), null, {
+    timeout: 20_000,
+  });
+  // Give the precache a moment to finish populating.
+  await page.waitForTimeout(2000);
+
+  await context.setOffline(true);
+  try {
+    await page.reload();
+    await expect(page.getByText("Photo, PDF & ID Print Studio")).toBeVisible({ timeout: 15_000 });
+  } finally {
+    await context.setOffline(false);
+  }
+});

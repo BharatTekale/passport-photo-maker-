@@ -15,3 +15,7 @@ public/assets/aistudio/
 src/assets/images/card_*.jpg
 # Project uses npm; an empty bun lockfile breaks reproducible installs
 bun.lock
+# Playwright artifacts
+test-results/
+playwright-report/
+blob-report/
