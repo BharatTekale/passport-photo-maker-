@@ -11,3 +11,7 @@ public/mediapipe/
 public/assets/aistudio/
 .antigravity/
 .aistudio/
+# Legacy multi-MB card covers — Home Hub only ships optimized .webp
+src/assets/images/card_*.jpg
+# Project uses npm; an empty bun lockfile breaks reproducible installs
+bun.lock
