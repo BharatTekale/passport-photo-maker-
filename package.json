@@ -1,14 +1,18 @@
 {
-  "name": "react-example",
+  "name": "passport-photo-maker-pdf-studio",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "Offline-first passport photo maker, Govt exam KB compressor, CR80 PVC ID studio and client-side PDF suite",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
     "start": "node dist/server.cjs",
+    "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "verify": "tsx scripts/verify-studio-math.ts",
+    "test": "npm run verify"
   },
   "dependencies": {
     "@cantoo/fontkit": "^2.0.12",

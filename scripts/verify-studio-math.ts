@@ -60,7 +60,7 @@ async function testDocxXmlSanitizationAndHindi() {
     false,
     "word/document.xml must contain zero illegal XML 1.0 control characters"
   );
-  console.log("PASS [1/10]: DOCX XML control-char sanitization & Devanagari UTF-8");
+  console.log("PASS [1/19]: DOCX XML control-char sanitization & Devanagari UTF-8");
 }
 
 async function testSearchablePdfOutput() {
@@ -81,7 +81,7 @@ async function testSearchablePdfOutput() {
     rawAscii.includes("Identity-H") || rawAscii.includes("FontFile2") || bytes.byteLength > 3500,
     "Searchable PDF must embed genuine Devanagari Unicode TTF font subset"
   );
-  console.log(`PASS [2/10]: Searchable PDF generation with true Hindi Devanagari font (${bytes.byteLength} bytes)`);
+  console.log(`PASS [2/19]: Searchable PDF generation with true Hindi Devanagari font (${bytes.byteLength} bytes)`);
 }
 
 function testPvcDuplexBatchCursorMapping() {
@@ -130,7 +130,7 @@ function testPvcDuplexBatchCursorMapping() {
   ]);
   assert.deepEqual(page1Fronts, ["CustA-front", "CustB-front", "CustC-front", "CustD-front"]);
   assert.deepEqual(page2Backs, ["CustA-back", "CustB-back", "CustC-back", "CustD-back"]);
-  console.log("PASS [3/10]: PVC Multi-Customer Duplex Cursor Indexing");
+  console.log("PASS [3/19]: PVC Multi-Customer Duplex Cursor Indexing");
 }
 
 function testPrinterCalibrationCenterScaleMath() {
@@ -152,7 +152,7 @@ function testPrinterCalibrationCenterScaleMath() {
   assert.ok(Math.abs(scaledX + scaledW / 2 - cx) < 1e-9, "X center must be invariant under scale");
   assert.ok(Math.abs(scaledY + scaledH / 2 - cy) < 1e-9, "Y center must be invariant under scale");
   assert.ok(Math.abs(scaledW - 87.312) < 1e-6, "Scaled CR80 width at 102% must equal 87.312mm");
-  console.log("PASS [4/10]: Printer Calibration Center-Scale Math");
+  console.log("PASS [4/19]: Printer Calibration Center-Scale Math");
 }
 
 async function testDocxMixedPageSizes() {
@@ -168,7 +168,7 @@ async function testDocxMixedPageSizes() {
   assert.ok(docXml.includes('w:orient="landscape"'), "Landscape page must carry w:orient=\"landscape\"");
   assert.ok(docXml.includes("First page A4 portrait content"), "Page 1 text must be present");
   assert.ok(docXml.includes("Second page landscape wide table"), "Page 2 text must be present");
-  console.log("PASS [5/10]: DOCX Per-Page Mixed Size & Landscape Section Support");
+  console.log("PASS [5/19]: DOCX Per-Page Mixed Size & Landscape Section Support");
 }
 
 async function testSearchablePdfLongLineWrapping() {
@@ -190,7 +190,7 @@ async function testSearchablePdfLongLineWrapping() {
   assert.ok(bytes.byteLength > 2000, "Long-line searchable PDF must build with font subset");
   const header = new TextDecoder("ascii").decode(bytes.slice(0, 5));
   assert.equal(header, "%PDF-", "Output must be a valid PDF");
-  console.log(`PASS [6/10]: Searchable PDF Full Long-Line Wrapping (${longHindiEnglishLine.length} chars -> ${bytes.byteLength} bytes)`);
+  console.log(`PASS [6/19]: Searchable PDF Full Long-Line Wrapping (${longHindiEnglishLine.length} chars -> ${bytes.byteLength} bytes)`);
 }
 
 function testBridgeSecurityAndOutfitSvgs() {
@@ -219,7 +219,7 @@ function testBridgeSecurityAndOutfitSvgs() {
       `Outfit preset "${preset.id}" SVG must declare explicit width="400" height="220"`
     );
   }
-  console.log(`PASS [7/10]: Scanner Bridge Host Validation & ${FORMAL_OUTFIT_PRESETS.length} Outfit SVG Dimensions`);
+  console.log(`PASS [7/19]: Scanner Bridge Host Validation & ${FORMAL_OUTFIT_PRESETS.length} Outfit SVG Dimensions`);
 }
 
 function testIndianIdCardTemplates() {
@@ -242,7 +242,7 @@ function testIndianIdCardTemplates() {
       assert.equal(tpl.hMm, 54.0, `Template "${tpl.id}" CR80 height must be 54.0 mm`);
     }
   }
-  console.log(`PASS [8/10]: All ${INDIAN_ID_CARD_TEMPLATES.length} Indian ID Card PVC/Lamination Templates Verified`);
+  console.log(`PASS [8/19]: All ${INDIAN_ID_CARD_TEMPLATES.length} Indian ID Card PVC/Lamination Templates Verified`);
 }
 
 function testPwaHygieneWebpAndGeminiModel() {
@@ -276,7 +276,7 @@ function testPwaHygieneWebpAndGeminiModel() {
     false,
     "server.ts must not reference deprecated gemini-nano-banana-2.1"
   );
-  console.log("PASS [9/15]: PWA Precache Hygiene, WebP Home Assets & Gemini Nano Banana 3 Model");
+  console.log("PASS [9/19]: PWA Precache Hygiene, WebP Home Assets & Gemini Nano Banana 3 Model");
 }
 
 function testMobileResponsivenessAndDeployCleanliness() {
@@ -309,7 +309,7 @@ function testMobileResponsivenessAndDeployCleanliness() {
     false,
     "Unused 8.1 MB debug screenshots directory public/assets/aistudio must not exist"
   );
-  console.log("PASS [10/15]: Mobile Responsive Layout Invariants & Clean Deploy Assets Verified");
+  console.log("PASS [10/19]: Mobile Responsive Layout Invariants & Clean Deploy Assets Verified");
 }
 
 function testCalibrationClampBoundaryMatrix() {
@@ -329,7 +329,7 @@ function testCalibrationClampBoundaryMatrix() {
   assert.equal(clampCalibrationValue(Number.NaN, -8, 8, 1.5), 1.5);
   assert.equal(clampCalibrationValue(Number.POSITIVE_INFINITY, 96, 104, 100), 100);
   assert.equal(clampCalibrationValue(Number.NEGATIVE_INFINITY, -8, 8, -0.5), -0.5);
-  console.log("PASS [11/15]: Printer Calibration Clamp Boundary & Non-Finite Matrix");
+  console.log("PASS [11/19]: Printer Calibration Clamp Boundary & Non-Finite Matrix");
 }
 
 function makeMockMeta(width: number, height: number): ImageExifMetadata {
@@ -417,7 +417,7 @@ function testPrintQualityDpiAndPresetMath() {
     }
   }
   console.log(
-    `PASS [12/15]: Independent DPI Math, Boundary Guards, ${PASSPORT_SIZES.length} Passport, ${SHEET_SIZES.length} Sheet & ${GOVT_FORM_PRESETS.length} Govt Presets`
+    `PASS [12/19]: Independent DPI Math, Boundary Guards, ${PASSPORT_SIZES.length} Passport, ${SHEET_SIZES.length} Sheet & ${GOVT_FORM_PRESETS.length} Govt Presets`
   );
 }
 
@@ -453,7 +453,7 @@ function testPdfPageRangeBoundaryMatrix() {
   assert.equal(formatBytes(512), "512 B");
   assert.equal(formatBytes(1024), "1.0 KB");
   assert.equal(formatBytes(1024 * 1024), "1.00 MB");
-  console.log("PASS [13/15]: PDF Page-Range Strict Parsing, Error Rejection & formatBytes Matrix");
+  console.log("PASS [13/19]: PDF Page-Range Strict Parsing, Error Rejection & formatBytes Matrix");
 }
 
 function testSecuritySeoCompressionAndIsolationInvariants() {
@@ -491,7 +491,7 @@ function testSecuritySeoCompressionAndIsolationInvariants() {
     camSrc.includes("aspect-[3/4]") && camSrc.includes("id-card") && camSrc.includes("countdownSec"),
     "CameraCapture must include mobile portrait viewport, CR80 ID guide, and 3s self-timer"
   );
-  console.log("PASS [14/15]: Server Compression, HSTS, SEO JSON-LD, Offline Font Cache & Per-Tool ErrorBoundary");
+  console.log("PASS [14/19]: Server Compression, HSTS, SEO JSON-LD, Offline Font Cache & Per-Tool ErrorBoundary");
 }
 
 async function testLiveExpressApiAndSecurityHeaders() {
@@ -505,7 +505,7 @@ async function testLiveExpressApiAndSecurityHeaders() {
     if (requireLive) {
       throw new Error(`Live server at ${baseUrl} was unreachable: ${String(err)}`);
     }
-    console.log("SKIP [15/15]: Live server not running on 127.0.0.1:3000 (set REQUIRE_LIVE_API=1 to enforce)");
+    console.log("SKIP [15/19]: Live server not running on 127.0.0.1:3000 (set REQUIRE_LIVE_API=1 to enforce)");
     return;
   }
 
@@ -547,7 +547,7 @@ async function testLiveExpressApiAndSecurityHeaders() {
   assert.equal(htmlRes.status, 200, "GET / must return 200");
   const htmlText = await htmlRes.text();
   assert.ok(htmlText.includes("application/ld+json"), "Live HTML must serve Schema.org JSON-LD");
-  console.log("PASS [15/18]: Live Express API Security Headers, Magic-Byte Rejection, 404 JSON & HTML Serving");
+  console.log("PASS [15/19]: Live Express API Security Headers, Magic-Byte Rejection, 404 JSON & HTML Serving");
 }
 
 async function testZipEntrySanitizationAndArchive() {
@@ -567,7 +567,7 @@ async function testZipEntrySanitizationAndArchive() {
   const loaded = await JSZip.loadAsync(await zipBlob.arrayBuffer());
   const names = Object.keys(loaded.files).sort();
   assert.deepEqual(names, ["file.bin", "passport.jpg", "passport_2.jpg"], "ZIP entries must be safe and deduplicated");
-  console.log("PASS [16/18]: ZIP-Slip Path Sanitization, Windows Reserved Guards & Deduplication");
+  console.log("PASS [16/19]: ZIP-Slip Path Sanitization, Windows Reserved Guards & Deduplication");
 }
 
 async function testDataUrlAndEngineReliabilityInvariants() {
@@ -594,7 +594,7 @@ async function testDataUrlAndEngineReliabilityInvariants() {
 
   const compSrc = fs.readFileSync(path.join(root, "src/utils/imageCompressorEngine.ts"), "utf8");
   assert.ok(compSrc.includes("30_000") && compSrc.includes("Number.isFinite(options.targetKb)"), "imageCompressorEngine must enforce worker timeout & finite targetKb");
-  console.log("PASS [17/18]: DataURL Decoding, Zero-Alloc Enhance LUT, Atomic IndexedDB & Worker Timeout");
+  console.log("PASS [17/19]: DataURL Decoding, Zero-Alloc Enhance LUT, Atomic IndexedDB & Worker Timeout");
 }
 
 async function testLiveApiV1VersioningAndHeaders() {
@@ -608,7 +608,7 @@ async function testLiveApiV1VersioningAndHeaders() {
     if (requireLive) {
       throw new Error(`Live /api/v1/health unreachable: ${String(err)}`);
     }
-    console.log("SKIP [18/18]: Live server not running");
+    console.log("SKIP [18/19]: Live server not running");
     return;
   }
 
@@ -625,7 +625,7 @@ async function testLiveApiV1VersioningAndHeaders() {
   });
   assert.equal(v1BadPrompt.status, 400, "POST /api/v1/gemini/image-studio with empty prompt must return 400");
   assert.equal(v1BadPrompt.headers.get("x-api-version"), "1");
-  console.log("PASS [18/18]: Live /api/v1/* Backward-Compatible Versioning & Structured API Telemetry");
+  console.log("PASS [18/19]: Live /api/v1/* Backward-Compatible Versioning & Structured API Telemetry");
 }
 
 function testLightweightRepoAndMediaPipeCdnCache() {
