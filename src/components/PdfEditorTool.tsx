@@ -39,6 +39,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { downloadPdfBytes, embedAnyDataUrlInPdf, formatBytes } from "../utils/pdfToolkitEngine";
+import { useRegisterStudioHistory } from "../utils/studioUndoBus";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -599,6 +600,15 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
     height: 842,
   });
   const [zoom, setZoom] = useState<number>(1.0);
+  const [viewportWidth, setViewportWidth] = useState<number>(() =>
+    typeof window !== "undefined" ? window.innerWidth : 1280
+  );
+
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -670,6 +680,10 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const elementsRef = useRef<PdfEditElement[]>(elements);
   elementsRef.current = elements;
+  const undoStackRef = useRef<PdfEditElement[][]>(undoStack);
+  undoStackRef.current = undoStack;
+  const redoStackRef = useRef<PdfEditElement[][]>(redoStack);
+  redoStackRef.current = redoStack;
 
   // Cleanup pdf.js worker document on unmount
   useEffect(() => {
@@ -693,35 +707,55 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
   }, []);
 
   const commitElements = useCallback((next: PdfEditElement[]) => {
-    setUndoStack((prev) => [...prev.slice(-39), elementsRef.current]);
+    const nextUndo = [...undoStackRef.current.slice(-39), elementsRef.current];
+    undoStackRef.current = nextUndo;
+    redoStackRef.current = [];
+    elementsRef.current = next;
+    setUndoStack(nextUndo);
     setRedoStack([]);
     setElements(next);
     setLastExported(null);
   }, []);
 
   const handleUndo = useCallback(() => {
-    setUndoStack((prev) => {
-      if (prev.length === 0) return prev;
-      const previous = prev[prev.length - 1];
-      setRedoStack((r) => [...r.slice(-39), elementsRef.current]);
-      setElements(previous);
-      setSelectedId(null);
-      setEditingTextId(null);
-      return prev.slice(0, -1);
-    });
+    const stack = undoStackRef.current;
+    if (stack.length === 0) return;
+    const previous = stack[stack.length - 1];
+    const nextUndo = stack.slice(0, -1);
+    const nextRedo = [...redoStackRef.current.slice(-39), elementsRef.current];
+    undoStackRef.current = nextUndo;
+    redoStackRef.current = nextRedo;
+    elementsRef.current = previous;
+    setUndoStack(nextUndo);
+    setRedoStack(nextRedo);
+    setElements(previous);
+    setSelectedId(null);
+    setEditingTextId(null);
   }, []);
 
   const handleRedo = useCallback(() => {
-    setRedoStack((prev) => {
-      if (prev.length === 0) return prev;
-      const next = prev[prev.length - 1];
-      setUndoStack((u) => [...u.slice(-39), elementsRef.current]);
-      setElements(next);
-      setSelectedId(null);
-      setEditingTextId(null);
-      return prev.slice(0, -1);
-    });
+    const stack = redoStackRef.current;
+    if (stack.length === 0) return;
+    const next = stack[stack.length - 1];
+    const nextRedo = stack.slice(0, -1);
+    const nextUndo = [...undoStackRef.current.slice(-39), elementsRef.current];
+    redoStackRef.current = nextRedo;
+    undoStackRef.current = nextUndo;
+    elementsRef.current = next;
+    setRedoStack(nextRedo);
+    setUndoStack(nextUndo);
+    setElements(next);
+    setSelectedId(null);
+    setEditingTextId(null);
   }, []);
+
+  useRegisterStudioHistory({
+    canUndo: undoStack.length > 0,
+    canRedo: redoStack.length > 0,
+    undo: handleUndo,
+    redo: handleRedo,
+    label: "PDF Edit",
+  });
 
   // Remove untouched provisional inline text overlays or empty Add-Text boxes so simply clicking text never alters the PDF
   const cleanupUnmodifiedOverlays = useCallback((keepId?: string | null) => {
@@ -1237,9 +1271,9 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
     };
   }, [pdfDoc, currentPage, zoom]);
 
-  // Global mouse move/up for dragging or resizing selected items
+  // Global pointer move/up/cancel for dragging or resizing selected items (desktop mouse + mobile touch/stylus)
   useEffect(() => {
-    const onMouseMove = (e: MouseEvent) => {
+    const onPointerMove = (e: PointerEvent) => {
       const op = dragOpRef.current;
       const stage = pageStageRef.current;
       if (!op || !stage) return;
@@ -1272,31 +1306,36 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
       );
     };
 
-    const onMouseUp = () => {
+    const onPointerUp = () => {
       const op = dragOpRef.current;
       if (!op) return;
       dragOpRef.current = null;
       if (op.moved) {
-        setElements((prev) =>
-          prev.map((el) =>
-            el.id === op.id && el.kind === "text" ? { ...el, isModified: true } : el
-          )
+        const updated = elementsRef.current.map((el) =>
+          el.id === op.id && el.kind === "text" ? { ...el, isModified: true } : el
         );
-        setUndoStack((prev) => [...prev.slice(-39), op.snapshotBefore]);
+        elementsRef.current = updated;
+        setElements(updated);
+        const nextUndo = [...undoStackRef.current.slice(-39), op.snapshotBefore];
+        undoStackRef.current = nextUndo;
+        redoStackRef.current = [];
+        setUndoStack(nextUndo);
         setRedoStack([]);
         setLastExported(null);
       }
     };
 
-    window.addEventListener("mousemove", onMouseMove);
-    window.addEventListener("mouseup", onMouseUp);
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
     return () => {
-      window.removeEventListener("mousemove", onMouseMove);
-      window.removeEventListener("mouseup", onMouseUp);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerUp);
     };
   }, []);
 
-  const getStageNormalizedCoords = (e: React.MouseEvent): { xNorm: number; yNorm: number } | null => {
+  const getStageNormalizedCoords = (e: React.PointerEvent): { xNorm: number; yNorm: number } | null => {
     const stage = pageStageRef.current;
     if (!stage) return null;
     const rect = stage.getBoundingClientRect();
@@ -1381,9 +1420,9 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
     setEditingTextId(newEl.id);
   };
 
-  // Mouse interactions on the blank page stage
-  const handleStageMouseDown = (e: React.MouseEvent) => {
-    if (e.button !== 0) return;
+  // Unified pointer interactions on the blank page stage (mouse + touch + stylus)
+  const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
     const pt = getStageNormalizedCoords(e);
     if (!pt) return;
 
@@ -1434,12 +1473,17 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
         hNorm: sizeH,
         color: activeTool === "check" ? "#15803d" : "#dc2626",
       };
-      commitElements([...elements, sym]);
+      commitElements([...elementsRef.current, sym]);
       setSelectedId(sym.id);
       return;
     }
 
     if (activeTool === "whiteout" || activeTool === "highlight" || activeTool === "rect") {
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore if pointer capture is unsupported
+      }
       setSelectedId(null);
       setEditingTextId(null);
       setDraftBox({
@@ -1452,13 +1496,19 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
     }
 
     if (activeTool === "pen") {
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore if pointer capture is unsupported
+      }
       setSelectedId(null);
       setEditingTextId(null);
       setDraftPen([pt]);
     }
   };
 
-  const handleStageMouseMove = (e: React.MouseEvent) => {
+  const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!draftBox && !draftPen) return;
     const pt = getStageNormalizedCoords(e);
     if (!pt) return;
     if (draftBox) {
@@ -1468,7 +1518,15 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
     }
   };
 
-  const handleStageMouseUp = () => {
+  const handleStagePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore if pointer capture was already released
+    }
+
     if (draftBox) {
       const xNorm = Math.min(draftBox.startX, draftBox.curX);
       const yNorm = Math.min(draftBox.startY, draftBox.curY);
@@ -1503,7 +1561,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
           strokeColor,
           opacity,
         };
-        commitElements([...elements, boxEl]);
+        commitElements([...elementsRef.current, boxEl]);
         setSelectedId(boxEl.id);
       }
     }
@@ -1520,7 +1578,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
           color: defaultColor,
           widthPt: penWidth,
         };
-        commitElements([...elements, penEl]);
+        commitElements([...elementsRef.current, penEl]);
         setSelectedId(penEl.id);
       }
     }
@@ -1852,8 +1910,12 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
     return detectedSpans;
   }, [detectedSpans, textSelectMode, pageSizePt.width]);
 
-  // Computed display dimensions of the interactive PDF page stage
-  const baseWidthPx = Math.min(820, Math.max(460, pageSizePt.width * 1.15));
+  // Computed display dimensions of the interactive PDF page stage (auto-fits mobile width at 100% zoom)
+  const desktopBaseWidthPx = Math.min(820, Math.max(460, pageSizePt.width * 1.15));
+  const baseWidthPx =
+    viewportWidth < 768
+      ? Math.max(280, Math.min(desktopBaseWidthPx, viewportWidth - 36))
+      : desktopBaseWidthPx;
   const stageWidthPx = Math.round(baseWidthPx * zoom);
   const stageHeightPx = Math.round(
     stageWidthPx * (pageSizePt.height / Math.max(1, pageSizePt.width))
@@ -2088,6 +2150,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
               }}
               disabled={currentPage <= 1}
               aria-label="Previous page"
+              data-tip="Previous Page"
               className="p-1 text-slate-600 dark:text-zinc-300 disabled:opacity-35 cursor-pointer"
             >
               <ChevronLeft className="w-3.5 h-3.5" />
@@ -2105,6 +2168,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
               }}
               disabled={currentPage >= totalPages}
               aria-label="Next page"
+              data-tip="Next Page"
               className="p-1 text-slate-600 dark:text-zinc-300 disabled:opacity-35 cursor-pointer"
             >
               <ChevronRight className="w-3.5 h-3.5" />
@@ -2116,6 +2180,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
               type="button"
               onClick={() => setZoom((z) => Math.max(0.6, Math.round((z - 0.15) * 100) / 100))}
               aria-label="Zoom out"
+              data-tip="Zoom Out"
               className="p-1 text-slate-600 dark:text-zinc-300 cursor-pointer"
             >
               <ZoomOut className="w-3.5 h-3.5" />
@@ -2123,7 +2188,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
             <button
               type="button"
               onClick={() => setZoom(1.0)}
-              title="Click to reset zoom to 100%"
+              data-tip="Reset Zoom (100%)"
               className="px-1.5 py-0.5 text-[11px] font-mono tabular-nums text-slate-700 dark:text-zinc-200 hover:text-amber-600 dark:hover:text-amber-400 cursor-pointer whitespace-nowrap"
             >
               {Math.round(zoom * 100)}%
@@ -2132,6 +2197,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
               type="button"
               onClick={() => setZoom((z) => Math.min(2.0, Math.round((z + 0.15) * 100) / 100))}
               aria-label="Zoom in"
+              data-tip="Zoom In"
               className="p-1 text-slate-600 dark:text-zinc-300 cursor-pointer"
             >
               <ZoomIn className="w-3.5 h-3.5" />
@@ -2143,7 +2209,8 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
               type="button"
               onClick={handleUndo}
               disabled={undoStack.length === 0}
-              title="Undo (Ctrl+Z)"
+              aria-label="Undo"
+              data-tip="Undo (Ctrl+Z)"
               className="p-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-200 disabled:opacity-35 cursor-pointer"
             >
               <Undo2 className="w-3.5 h-3.5" />
@@ -2152,7 +2219,8 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
               type="button"
               onClick={handleRedo}
               disabled={redoStack.length === 0}
-              title="Redo (Ctrl+Y)"
+              aria-label="Redo"
+              data-tip="Redo (Ctrl+Y)"
               className="p-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-200 disabled:opacity-35 cursor-pointer"
             >
               <Redo2 className="w-3.5 h-3.5" />
@@ -2165,7 +2233,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
                   setSelectedId(null);
                   setEditingTextId(null);
                 }}
-                title={`Clear all ${committedPageEditsCount} edit(s) on page ${currentPage} (Undoable)`}
+                data-tip={`Clear ${committedPageEditsCount} edit(s) on Page ${currentPage}`}
                 className="ml-1 px-2 py-1 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50/70 dark:bg-red-950/30 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/50 text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Trash2 className="w-3 h-3" />
@@ -2206,15 +2274,16 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
 
       {/* 2. DRAWING & EDITING TOOLS BAR */}
       <div className="px-3.5 py-2 border-b border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-1 overflow-x-auto">
-          {TOOL_BUTTONS.map((btn) => {
+        <div className="flex items-center gap-1 overflow-x-auto md:overflow-visible md:flex-wrap no-scrollbar">
+          {TOOL_BUTTONS.map((btn, idx) => {
             const Icon = btn.icon;
             const active = activeTool === btn.id;
             return (
               <button
                 key={btn.id}
                 type="button"
-                title={btn.hint}
+                data-tip={btn.hint}
+                data-tip-align={idx === 0 ? "left" : undefined}
                 onClick={() => {
                   cleanupUnmodifiedOverlays(null);
                   setActiveTool(btn.id);
@@ -2237,7 +2306,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
 
           <button
             type="button"
-            title="Insert logo, photo, or transparent signature image"
+            data-tip="Insert logo, photo, or signature image"
             onClick={() => imageInputRef.current?.click()}
             className="px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors border border-transparent text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800"
           >
@@ -2271,7 +2340,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
                   cleanupUnmodifiedOverlays(null);
                   setTextSelectMode("cell");
                 }}
-                title="Select 1 table cell or line phrase at a time"
+                data-tip="Select 1 table cell or line phrase"
                 className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
                   textSelectMode === "cell"
                     ? "bg-white dark:bg-zinc-800 text-amber-700 dark:text-amber-300 shadow-xs"
@@ -2286,7 +2355,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
                   cleanupUnmodifiedOverlays(null);
                   setTextSelectMode("word");
                 }}
-                title="Select 1 single word at a time"
+                data-tip="Select 1 single word at a time"
                 className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
                   textSelectMode === "word"
                     ? "bg-white dark:bg-zinc-800 text-amber-700 dark:text-amber-300 shadow-xs"
@@ -2349,7 +2418,8 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
 
               <button
                 type="button"
-                title="Bold"
+                aria-label="Bold"
+                data-tip="Bold"
                 onClick={() => {
                   const next =
                     selectedElement?.kind === "text" ? !selectedElement.bold : !defaultBold;
@@ -2367,7 +2437,8 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
 
               <button
                 type="button"
-                title="Italic"
+                aria-label="Italic"
+                data-tip="Italic"
                 onClick={() => {
                   const next =
                     selectedElement?.kind === "text" ? !selectedElement.italic : !defaultItalic;
@@ -2501,7 +2572,8 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
                 <button
                   type="button"
                   onClick={deleteSelected}
-                  title="Revert back to original untouched PDF text"
+                  data-tip="Revert to Original PDF Text"
+                  data-tip-align="right"
                   className="px-2 py-1 rounded-md border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 hover:bg-amber-100 text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap"
                 >
                   <RotateCcw className="w-3 h-3" />
@@ -2512,7 +2584,9 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
                 <button
                   type="button"
                   onClick={duplicateSelected}
-                  title="Duplicate selected item"
+                  aria-label="Duplicate item"
+                  data-tip="Duplicate Selected"
+                  data-tip-align="right"
                   className="p-1 rounded-md border border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
                 >
                   <Copy className="w-3.5 h-3.5" />
@@ -2521,7 +2595,9 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
               <button
                 type="button"
                 onClick={deleteSelected}
-                title="Delete selected item (Del)"
+                aria-label="Delete item"
+                data-tip="Delete Selected (Del)"
+                data-tip-align="right"
                 className="p-1 rounded-md border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 text-red-600 dark:text-red-400 hover:bg-red-100 cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -2561,7 +2637,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
 
       {/* 3. INTERACTIVE PDF EDITING CANVAS STAGE */}
       <div
-        onMouseDown={(e) => {
+        onPointerDown={(e) => {
           if (e.target === e.currentTarget) {
             cleanupUnmodifiedOverlays(null);
             setSelectedId(null);
@@ -2571,14 +2647,14 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
         className="flex-1 min-h-0 overflow-auto bg-slate-200/70 dark:bg-zinc-950"
       >
         <div
-          onMouseDown={(e) => {
+          onPointerDown={(e) => {
             if (e.target === e.currentTarget) {
               cleanupUnmodifiedOverlays(null);
               setSelectedId(null);
               setEditingTextId(null);
             }
           }}
-          className="w-max min-w-full min-h-full p-4 sm:p-6 flex flex-col items-center"
+          className="w-max min-w-full min-h-full p-2.5 sm:p-6 flex flex-col items-center"
         >
         <div className="mb-2.5 text-[11px] font-medium text-slate-600 dark:text-zinc-400 text-center">
           {activeTool === "edit-text"
@@ -2592,22 +2668,23 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
 
         <div
           ref={pageStageRef}
-          onMouseDown={(e) => {
+          onPointerDown={(e) => {
             e.stopPropagation();
-            handleStageMouseDown(e);
+            handleStagePointerDown(e);
           }}
-          onMouseMove={handleStageMouseMove}
-          onMouseUp={handleStageMouseUp}
+          onPointerMove={handleStagePointerMove}
+          onPointerUp={handleStagePointerUp}
+          onPointerCancel={handleStagePointerUp}
           style={{ width: stageWidthPx, height: stageHeightPx }}
           className={`relative bg-white shadow-lg border border-slate-300 dark:border-zinc-700 select-none shrink-0 ${
-            activeTool === "add-text"
+            activeTool === "whiteout" ||
+            activeTool === "highlight" ||
+            activeTool === "rect" ||
+            activeTool === "pen"
+              ? "cursor-crosshair touch-none"
+              : activeTool === "add-text"
               ? "cursor-text"
-              : activeTool === "whiteout" ||
-                activeTool === "highlight" ||
-                activeTool === "rect" ||
-                activeTool === "pen" ||
-                activeTool === "check" ||
-                activeTool === "cross"
+              : activeTool === "check" || activeTool === "cross"
               ? "cursor-crosshair"
               : "cursor-default"
           }`}
@@ -2632,7 +2709,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
                   key={span.id}
                   type="button"
                   title={`Click to edit ${textSelectMode === "word" ? "word" : "cell"}: "${span.text}"`}
-                  onMouseDown={(e) => e.stopPropagation()}
+                  onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => handleStartEditSpan(span, e)}
                   style={{
                     left: `${span.xNorm * 100}%`,
@@ -2665,7 +2742,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
                     .map((p) => `${(p.xNorm * 100).toFixed(2)},${(p.yNorm * 100).toFixed(2)}`)
                     .join(" ")}
                   className="pointer-events-auto cursor-pointer"
-                  onMouseDown={(e) => {
+                  onPointerDown={(e) => {
                     e.stopPropagation();
                     setSelectedId(pen.id);
                   }}
@@ -2712,7 +2789,8 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
             const isSelected = selectedId === el.id;
             const isEditing = editingTextId === el.id;
 
-            const startDrag = (type: "move" | "resize", e: React.MouseEvent) => {
+            const startDrag = (type: "move" | "resize", e: React.PointerEvent) => {
+              if (e.pointerType === "mouse" && e.button !== 0) return;
               e.stopPropagation();
               if (isEditing && type === "move") return;
               setSelectedId(el.id);
@@ -2738,7 +2816,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
             return (
               <div
                 key={el.id}
-                onMouseDown={(e) => startDrag("move", e)}
+                onPointerDown={(e) => startDrag("move", e)}
                 onDoubleClick={(e) => {
                   e.stopPropagation();
                   if (el.kind === "text") {
@@ -2756,7 +2834,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
                   isSelected
                     ? "ring-2 ring-amber-500 z-20"
                     : "hover:ring-1 hover:ring-amber-400/70 z-10"
-                } ${isEditing ? "cursor-text" : "cursor-move"}`}
+                } ${isEditing ? "cursor-text" : "cursor-move touch-none"}`}
               >
                 {el.kind === "whiteout" || el.kind === "highlight" || el.kind === "rect" ? (
                   <div
@@ -2837,7 +2915,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
                           // Keep selectedId intact so toolbar controls (font size, bold, color) still work on the active box,
                           // while untouched inline clicks clean up cleanly as soon as the user clicks away on the PDF stage.
                         }}
-                        onMouseDown={(e) => e.stopPropagation()}
+                        onPointerDown={(e) => e.stopPropagation()}
                         className="w-full h-full bg-transparent outline-none resize-none overflow-hidden p-0 m-0 whitespace-pre placeholder:text-slate-400"
                         style={{
                           color: "inherit",
@@ -2854,12 +2932,13 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
                   </div>
                 ) : null}
 
-                {/* Corner Resize Handle */}
+                {/* Corner Resize Handle (expanded invisible touch hit target) */}
                 {isSelected && (
                   <div
-                    onMouseDown={(e) => startDrag("resize", e)}
-                    title="Drag to resize"
-                    className="absolute -right-1.5 -bottom-1.5 w-3.5 h-3.5 rounded-full bg-amber-600 border-2 border-white shadow cursor-nwse-resize"
+                    onPointerDown={(e) => startDrag("resize", e)}
+                    data-tip="Drag to resize"
+                    data-tip-pos="top"
+                    className="absolute -right-1.5 -bottom-1.5 w-3.5 h-3.5 rounded-full bg-amber-600 border-2 border-white shadow cursor-nwse-resize touch-none before:content-[''] before:absolute before:-inset-2.5"
                   />
                 )}
               </div>

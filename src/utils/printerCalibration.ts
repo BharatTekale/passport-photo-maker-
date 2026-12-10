@@ -8,11 +8,11 @@ import { useState, useEffect, useCallback } from "react";
 export interface PrinterCalibrationProfile {
   id: string;
   name: string;
-  /** Horizontal print shift in mm (-5.0 to +5.0; positive shifts right) */
+  /** Horizontal print shift in mm (-8.0 to +8.0; positive shifts right) */
   offsetXmm: number;
-  /** Vertical print shift in mm (-5.0 to +5.0; positive shifts down) */
+  /** Vertical print shift in mm (-8.0 to +8.0; positive shifts down) */
   offsetYmm: number;
-  /** Fine scale adjustment % (97.0 to 103.0; default 100.0) */
+  /** Fine scale adjustment % (96.0 to 104.0; default 100.0) */
   scalePct: number;
 }
 
@@ -30,7 +30,15 @@ const DEFAULT_PROFILES: PrinterCalibrationProfile[] = [
   { id: "hp-laser", name: "HP / Canon Laser A4", offsetXmm: 0, offsetYmm: 0, scalePct: 100 },
 ];
 
-function clamp(val: number, min: number, max: number): number {
+export function clampCalibrationValue(
+  val: number,
+  min: number,
+  max: number,
+  fallback: number
+): number {
+  if (typeof val !== "number" || !Number.isFinite(val)) {
+    return fallback;
+  }
   return Math.max(min, Math.min(max, Math.round(val * 10) / 10));
 }
 
@@ -44,9 +52,9 @@ export function loadCalibrationState(): StoredCalibrationState {
         ? parsed.profiles.map((p) => ({
             id: String(p.id || "default"),
             name: String(p.name || "Printer"),
-            offsetXmm: clamp(Number(p.offsetXmm) || 0, -8, 8),
-            offsetYmm: clamp(Number(p.offsetYmm) || 0, -8, 8),
-            scalePct: clamp(Number(p.scalePct) || 100, 96, 104),
+            offsetXmm: clampCalibrationValue(Number(p.offsetXmm), -8, 8, 0),
+            offsetYmm: clampCalibrationValue(Number(p.offsetYmm), -8, 8, 0),
+            scalePct: clampCalibrationValue(Number(p.scalePct), 96, 104, 100),
           }))
         : DEFAULT_PROFILES;
     const activeId = profiles.some((p) => p.id === parsed.activeId)
@@ -105,11 +113,17 @@ export function usePrinterCalibration() {
           ...p,
           name: patch.name !== undefined ? patch.name : p.name,
           offsetXmm:
-            patch.offsetXmm !== undefined ? clamp(patch.offsetXmm, -8, 8) : p.offsetXmm,
+            patch.offsetXmm !== undefined
+              ? clampCalibrationValue(patch.offsetXmm, -8, 8, p.offsetXmm)
+              : p.offsetXmm,
           offsetYmm:
-            patch.offsetYmm !== undefined ? clamp(patch.offsetYmm, -8, 8) : p.offsetYmm,
+            patch.offsetYmm !== undefined
+              ? clampCalibrationValue(patch.offsetYmm, -8, 8, p.offsetYmm)
+              : p.offsetYmm,
           scalePct:
-            patch.scalePct !== undefined ? clamp(patch.scalePct, 96, 104) : p.scalePct,
+            patch.scalePct !== undefined
+              ? clampCalibrationValue(patch.scalePct, 96, 104, p.scalePct)
+              : p.scalePct,
         };
       });
       const next = { ...cur, profiles: nextProfiles };

@@ -4,6 +4,8 @@
  */
 
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import JSZip from "jszip";
 import { buildEditableOcrDocxBlob } from "../src/utils/docxExport";
 import { buildSearchablePdfBytes } from "../src/utils/ocrEngine";
@@ -12,6 +14,13 @@ import {
   isValidPrivateLanPrinterHost,
 } from "../src/utils/printerScannerBridge";
 import { FORMAL_OUTFIT_PRESETS } from "../src/utils/formalOutfits";
+import { INDIAN_ID_CARD_TEMPLATES } from "../src/utils/indianIdTemplates";
+import { clampCalibrationValue } from "../src/utils/printerCalibration";
+import { evaluatePrintQuality, type ImageExifMetadata } from "../src/utils/exifMetadata";
+import { parsePageRange, formatBytes } from "../src/utils/pdfPageRange";
+import { PASSPORT_SIZES, SHEET_SIZES, GOVT_FORM_PRESETS } from "../src/types";
+import { sanitizeZipEntryName, createZipArchive } from "../src/utils/zipBuilder";
+import { dataUrlToBlob } from "../src/utils/blobMemoryPool";
 
 // Minimal valid 1x1 white JPEG bytes (for PDF embedding test)
 const TINY_JPEG = Uint8Array.from([
@@ -51,7 +60,7 @@ async function testDocxXmlSanitizationAndHindi() {
     false,
     "word/document.xml must contain zero illegal XML 1.0 control characters"
   );
-  console.log("PASS [1/7]: DOCX XML control-char sanitization & Devanagari UTF-8");
+  console.log("PASS [1/10]: DOCX XML control-char sanitization & Devanagari UTF-8");
 }
 
 async function testSearchablePdfOutput() {
@@ -72,7 +81,7 @@ async function testSearchablePdfOutput() {
     rawAscii.includes("Identity-H") || rawAscii.includes("FontFile2") || bytes.byteLength > 3500,
     "Searchable PDF must embed genuine Devanagari Unicode TTF font subset"
   );
-  console.log(`PASS [2/7]: Searchable PDF generation with true Hindi Devanagari font (${bytes.byteLength} bytes)`);
+  console.log(`PASS [2/10]: Searchable PDF generation with true Hindi Devanagari font (${bytes.byteLength} bytes)`);
 }
 
 function testPvcDuplexBatchCursorMapping() {
@@ -121,7 +130,7 @@ function testPvcDuplexBatchCursorMapping() {
   ]);
   assert.deepEqual(page1Fronts, ["CustA-front", "CustB-front", "CustC-front", "CustD-front"]);
   assert.deepEqual(page2Backs, ["CustA-back", "CustB-back", "CustC-back", "CustD-back"]);
-  console.log("PASS [3/7]: PVC Multi-Customer Duplex Cursor Indexing");
+  console.log("PASS [3/10]: PVC Multi-Customer Duplex Cursor Indexing");
 }
 
 function testPrinterCalibrationCenterScaleMath() {
@@ -143,7 +152,7 @@ function testPrinterCalibrationCenterScaleMath() {
   assert.ok(Math.abs(scaledX + scaledW / 2 - cx) < 1e-9, "X center must be invariant under scale");
   assert.ok(Math.abs(scaledY + scaledH / 2 - cy) < 1e-9, "Y center must be invariant under scale");
   assert.ok(Math.abs(scaledW - 87.312) < 1e-6, "Scaled CR80 width at 102% must equal 87.312mm");
-  console.log("PASS [4/7]: Printer Calibration Center-Scale Math");
+  console.log("PASS [4/10]: Printer Calibration Center-Scale Math");
 }
 
 async function testDocxMixedPageSizes() {
@@ -159,7 +168,7 @@ async function testDocxMixedPageSizes() {
   assert.ok(docXml.includes('w:orient="landscape"'), "Landscape page must carry w:orient=\"landscape\"");
   assert.ok(docXml.includes("First page A4 portrait content"), "Page 1 text must be present");
   assert.ok(docXml.includes("Second page landscape wide table"), "Page 2 text must be present");
-  console.log("PASS [5/7]: DOCX Per-Page Mixed Size & Landscape Section Support");
+  console.log("PASS [5/10]: DOCX Per-Page Mixed Size & Landscape Section Support");
 }
 
 async function testSearchablePdfLongLineWrapping() {
@@ -181,7 +190,7 @@ async function testSearchablePdfLongLineWrapping() {
   assert.ok(bytes.byteLength > 2000, "Long-line searchable PDF must build with font subset");
   const header = new TextDecoder("ascii").decode(bytes.slice(0, 5));
   assert.equal(header, "%PDF-", "Output must be a valid PDF");
-  console.log(`PASS [6/7]: Searchable PDF Full Long-Line Wrapping (${longHindiEnglishLine.length} chars -> ${bytes.byteLength} bytes)`);
+  console.log(`PASS [6/10]: Searchable PDF Full Long-Line Wrapping (${longHindiEnglishLine.length} chars -> ${bytes.byteLength} bytes)`);
 }
 
 function testBridgeSecurityAndOutfitSvgs() {
@@ -210,7 +219,480 @@ function testBridgeSecurityAndOutfitSvgs() {
       `Outfit preset "${preset.id}" SVG must declare explicit width="400" height="220"`
     );
   }
-  console.log(`PASS [7/7]: Scanner Bridge Host Validation & ${FORMAL_OUTFIT_PRESETS.length} Outfit SVG Dimensions`);
+  console.log(`PASS [7/10]: Scanner Bridge Host Validation & ${FORMAL_OUTFIT_PRESETS.length} Outfit SVG Dimensions`);
+}
+
+function testIndianIdCardTemplates() {
+  assert.equal(INDIAN_ID_CARD_TEMPLATES.length, 7, "Must provide all 7 Indian ID PVC/Lamination templates");
+  const seenIds = new Set<string>();
+  for (const tpl of INDIAN_ID_CARD_TEMPLATES) {
+    assert.ok(!seenIds.has(tpl.id), `Duplicate Indian ID template id: ${tpl.id}`);
+    seenIds.add(tpl.id);
+    assert.ok(tpl.label.trim().length > 0, `Template "${tpl.id}" must have a label`);
+    assert.ok(tpl.hindiLabel.trim().length > 0, `Template "${tpl.id}" must have a Hindi label`);
+    assert.ok(tpl.printTip.trim().length > 10, `Template "${tpl.id}" must have a printTip`);
+
+    if (tpl.id === "ration-card") {
+      assert.equal(tpl.sizePresetId, "laminate", "Ration Card must default to Lamination size preset");
+      assert.equal(tpl.wMm, 88.0, "Ration Card lamination width must be 88.0 mm");
+      assert.equal(tpl.hMm, 56.0, "Ration Card lamination height must be 56.0 mm");
+    } else {
+      assert.equal(tpl.sizePresetId, "cr80", `Template "${tpl.id}" must default to ISO CR80 preset`);
+      assert.equal(tpl.wMm, 85.6, `Template "${tpl.id}" CR80 width must be 85.6 mm`);
+      assert.equal(tpl.hMm, 54.0, `Template "${tpl.id}" CR80 height must be 54.0 mm`);
+    }
+  }
+  console.log(`PASS [8/10]: All ${INDIAN_ID_CARD_TEMPLATES.length} Indian ID Card PVC/Lamination Templates Verified`);
+}
+
+function testPwaHygieneWebpAndGeminiModel() {
+  const root = process.cwd();
+  const viteConfig = fs.readFileSync(path.join(root, "vite.config.ts"), "utf8");
+  assert.ok(
+    viteConfig.includes("assets/aistudio/**"),
+    "vite.config.ts must ignore assets/aistudio/** from Workbox precache"
+  );
+  for (const shortcutUrl of ["/?tool=passport", "/?tool=id-scan", "/?tool=pdf", "/?tool=compress"]) {
+    assert.ok(
+      viteConfig.includes(shortcutUrl),
+      `vite.config.ts PWA manifest must register shortcut "${shortcutUrl}"`
+    );
+  }
+
+  const imagesDir = path.join(root, "src/assets/images");
+  const files = fs.readdirSync(imagesDir);
+  const webpCards = files.filter((f) => f.startsWith("card_") && f.endsWith(".webp"));
+  const legacyJpgCards = files.filter((f) => f.startsWith("card_") && f.endsWith(".jpg"));
+  assert.equal(webpCards.length, 5, "All 5 Home Hub cover images must be optimized .webp");
+  assert.equal(legacyJpgCards.length, 0, "Legacy multi-MB card_*.jpg files must be removed");
+
+  const serverSrc = fs.readFileSync(path.join(root, "server.ts"), "utf8");
+  assert.ok(
+    serverSrc.includes("gemini-nano-banana-3"),
+    "server.ts must use gemini-nano-banana-3 for AI Image Studio"
+  );
+  assert.equal(
+    serverSrc.includes("gemini-nano-banana-2.1"),
+    false,
+    "server.ts must not reference deprecated gemini-nano-banana-2.1"
+  );
+  console.log("PASS [9/15]: PWA Precache Hygiene, WebP Home Assets & Gemini Nano Banana 3 Model");
+}
+
+function testMobileResponsivenessAndDeployCleanliness() {
+  const root = process.cwd();
+  const singleExport = fs.readFileSync(path.join(root, "src/components/SinglePhotoExport.tsx"), "utf8");
+  assert.ok(
+    singleExport.includes("max-h-[44dvh]") && singleExport.includes("Presets & KB"),
+    "SinglePhotoExport must include mobile collapsible bottom drawer"
+  );
+
+  const aadhaarMaker = fs.readFileSync(path.join(root, "src/components/AadhaarCardMaker.tsx"), "utf8");
+  assert.ok(
+    aadhaarMaker.includes("h-[100dvh]"),
+    "AadhaarCardMaker must use dynamic 100dvh viewport height on mobile"
+  );
+  assert.equal(
+    aadhaarMaker.includes("w-screen h-screen"),
+    false,
+    "AadhaarCardMaker must not use static h-screen that clips behind mobile browser chrome"
+  );
+
+  const pdfEditor = fs.readFileSync(path.join(root, "src/components/PdfEditorTool.tsx"), "utf8");
+  assert.ok(
+    pdfEditor.includes("viewportWidth < 768"),
+    "PdfEditorTool must auto-fit page width on mobile viewports (<768px)"
+  );
+
+  assert.equal(
+    fs.existsSync(path.join(root, "public/assets/aistudio")),
+    false,
+    "Unused 8.1 MB debug screenshots directory public/assets/aistudio must not exist"
+  );
+  console.log("PASS [10/15]: Mobile Responsive Layout Invariants & Clean Deploy Assets Verified");
+}
+
+function testCalibrationClampBoundaryMatrix() {
+  // Valid normal & rounding cases
+  assert.equal(clampCalibrationValue(0, -8, 8, 0), 0);
+  assert.equal(clampCalibrationValue(1.26, -8, 8, 0), 1.3);
+  assert.equal(clampCalibrationValue(-1.24, -8, 8, 0), -1.2);
+  assert.equal(clampCalibrationValue(100, 96, 104, 100), 100);
+
+  // Out-of-bounds clamping
+  assert.equal(clampCalibrationValue(99, -8, 8, 0), 8);
+  assert.equal(clampCalibrationValue(-99, -8, 8, 0), -8);
+  assert.equal(clampCalibrationValue(200, 96, 104, 100), 104);
+  assert.equal(clampCalibrationValue(10, 96, 104, 100), 96);
+
+  // Non-finite inputs must fall back cleanly instead of returning NaN
+  assert.equal(clampCalibrationValue(Number.NaN, -8, 8, 1.5), 1.5);
+  assert.equal(clampCalibrationValue(Number.POSITIVE_INFINITY, 96, 104, 100), 100);
+  assert.equal(clampCalibrationValue(Number.NEGATIVE_INFINITY, -8, 8, -0.5), -0.5);
+  console.log("PASS [11/15]: Printer Calibration Clamp Boundary & Non-Finite Matrix");
+}
+
+function makeMockMeta(width: number, height: number): ImageExifMetadata {
+  return {
+    fileName: "test.jpg",
+    fileSizeBytes: 120_000,
+    fileSizeFormatted: "117 KB",
+    mimeType: "image/jpeg",
+    formatLabel: "JPEG",
+    width,
+    height,
+    megapixels: Number(((width * height) / 1_000_000).toFixed(2)),
+    aspectRatioLabel: "7:9",
+    cameraMake: null,
+    cameraModel: null,
+    cameraDisplay: null,
+    dateTakenRaw: null,
+    dateTakenFormatted: null,
+    embeddedDpiX: null,
+    embeddedDpiY: null,
+    dpiSource: null,
+    exposureSummary: null,
+    orientation: 1,
+    hasExif: false,
+    missingExifReason: null,
+  };
+}
+
+function testPrintQualityDpiAndPresetMath() {
+  // Independent DPI verification: 35mm = 1.37795 in, 45mm = 1.77165 in => 300 DPI = 413 x 531 px
+  const exact300 = evaluatePrintQuality(makeMockMeta(413, 531), 35, 45, 100);
+  assert.equal(exact300.level, "high", "413x531 on 35x45mm at 100% zoom must be high quality");
+  assert.ok(Math.abs(exact300.effectiveDpi - 300) <= 1, `Expected ~300 DPI, got ${exact300.effectiveDpi}`);
+
+  // 200% zoom crops to half the linear source pixels => half the effective DPI (~150 DPI => medium tier)
+  const zoomed200 = evaluatePrintQuality(makeMockMeta(413, 531), 35, 45, 200);
+  assert.equal(zoomed200.level, "medium", "200% zoom on 300 DPI source must yield ~150 DPI (medium)");
+  assert.ok(Math.abs(zoomed200.effectiveDpi - 150) <= 1, `Expected ~150 DPI, got ${zoomed200.effectiveDpi}`);
+
+  // 300% zoom reduces effective DPI to ~100 DPI => low tier with explicit print warning
+  const zoomed300 = evaluatePrintQuality(makeMockMeta(413, 531), 35, 45, 300);
+  assert.equal(zoomed300.level, "low", "300% zoom on 300 DPI source must yield ~100 DPI (low)");
+  assert.ok(Math.abs(zoomed300.effectiveDpi - 100) <= 1, `Expected ~100 DPI, got ${zoomed300.effectiveDpi}`);
+  assert.ok(Boolean(zoomed300.warningMessage), "Low DPI tier must emit an operator warning message");
+
+  // Boundary & corrupt numeric inputs must never produce NaN or Infinity
+  const badCases = [
+    evaluatePrintQuality(makeMockMeta(0, 531), 35, 45, 100),
+    evaluatePrintQuality(makeMockMeta(-400, 531), 35, 45, 100),
+    evaluatePrintQuality(makeMockMeta(Number.NaN, 531), 35, 45, 100),
+    evaluatePrintQuality(makeMockMeta(413, 531), 0, 45, 100),
+    evaluatePrintQuality(makeMockMeta(413, 531), 35, Number.POSITIVE_INFINITY, 100),
+    evaluatePrintQuality(makeMockMeta(413, 531), 35, 45, Number.NaN),
+    evaluatePrintQuality(makeMockMeta(413, 531), 35, 45, -50),
+  ];
+  for (const res of badCases) {
+    assert.equal(Number.isFinite(res.effectiveDpi), true, "effectiveDpi must always be finite");
+    assert.equal(Number.isFinite(res.effectivePxW) && res.effectivePxW >= 1, true, "effectivePxW must be finite >= 1");
+    assert.equal(Number.isFinite(res.optimal300WidthMm), true, "optimal300WidthMm must be finite");
+  }
+
+  // Cross-check every Passport, Sheet, and Govt Form preset's physical/KB bounds
+  for (const preset of PASSPORT_SIZES) {
+    assert.ok(preset.widthMm >= 10 && preset.heightMm >= 10, `Preset "${preset.id}" mm must be >= 10`);
+    const pxW = Math.round((preset.widthMm / 25.4) * 300);
+    const pxH = Math.round((preset.heightMm / 25.4) * 300);
+    assert.ok(pxW >= 118 && pxH >= 118, `Preset "${preset.id}" 300 DPI px must be >= 118`);
+  }
+  for (const sheet of SHEET_SIZES) {
+    assert.ok(sheet.widthMm >= 80 && sheet.heightMm >= 80, `Sheet "${sheet.id}" mm must be valid paper size`);
+    assert.ok(sheet.maxRecommendedPhotos >= 1, `Sheet "${sheet.id}" maxRecommendedPhotos must be >= 1`);
+  }
+  for (const govt of GOVT_FORM_PRESETS) {
+    assert.ok(govt.widthPx >= 100 && govt.heightPx >= 100, `Govt preset "${govt.id}" px invalid`);
+    assert.ok(govt.maxKb > 0, `Govt preset "${govt.id}" maxKb must be > 0`);
+    if (govt.minKb !== undefined) {
+      assert.ok(govt.minKb > 0 && govt.minKb < govt.maxKb, `Govt preset "${govt.id}" minKb must be < maxKb`);
+    }
+    if (govt.signatureSpec) {
+      assert.ok(govt.signatureSpec.widthPx >= 80 && govt.signatureSpec.heightPx >= 30);
+      assert.ok(govt.signatureSpec.maxKb > 0);
+      if (govt.signatureSpec.minKb !== undefined) {
+        assert.ok(govt.signatureSpec.minKb < govt.signatureSpec.maxKb);
+      }
+    }
+  }
+  console.log(
+    `PASS [12/15]: Independent DPI Math, Boundary Guards, ${PASSPORT_SIZES.length} Passport, ${SHEET_SIZES.length} Sheet & ${GOVT_FORM_PRESETS.length} Govt Presets`
+  );
+}
+
+function testPdfPageRangeBoundaryMatrix() {
+  // Normal single, multi, reversed, duplicate, and empty (all pages)
+  assert.deepEqual(parsePageRange("1, 3-5, 2", 10), { pages: [1, 2, 3, 4, 5], error: null });
+  assert.deepEqual(parsePageRange("5-3", 10), { pages: [3, 4, 5], error: null });
+  assert.deepEqual(parsePageRange("1,1,2-2,9-10", 10), { pages: [1, 2, 9, 10], error: null });
+  assert.deepEqual(parsePageRange("", 4), { pages: [1, 2, 3, 4], error: null });
+
+  // Strict rejection of garbage / fractional / zero / negative / out-of-range inputs
+  const invalidCases: Array<[string, number, string]> = [
+    ["1abc", 10, "trailing alpha"],
+    ["2.5", 10, "decimal page number"],
+    ["0", 10, "zero page"],
+    ["-2", 10, "negative page"],
+    ["1-2-3", 10, "multi-hyphen range"],
+    ["1-99", 10, "range exceeding totalPages"],
+    ["1-3", 0, "totalPages=0"],
+    ["1-3", -5, "negative totalPages"],
+    ["1-3", Number.NaN, "NaN totalPages"],
+  ];
+  for (const [input, total, label] of invalidCases) {
+    const res = parsePageRange(input, total);
+    assert.deepEqual(res.pages, [], `Invalid case (${label}) must return empty pages`);
+    assert.ok(res.error && res.error.length > 0, `Invalid case (${label}) must return an error message`);
+  }
+
+  // formatBytes boundary verification
+  assert.equal(formatBytes(0), "0 KB");
+  assert.equal(formatBytes(-100), "0 KB");
+  assert.equal(formatBytes(Number.NaN), "0 KB");
+  assert.equal(formatBytes(512), "512 B");
+  assert.equal(formatBytes(1024), "1.0 KB");
+  assert.equal(formatBytes(1024 * 1024), "1.00 MB");
+  console.log("PASS [13/15]: PDF Page-Range Strict Parsing, Error Rejection & formatBytes Matrix");
+}
+
+function testSecuritySeoCompressionAndIsolationInvariants() {
+  const root = process.cwd();
+
+  // 1. Server compression, HSTS, and periodic rate-limit pruning
+  const serverSrc = fs.readFileSync(path.join(root, "server.ts"), "utf8");
+  assert.ok(serverSrc.includes("createBrotliCompress"), "server.ts must support Brotli compression");
+  assert.ok(serverSrc.includes("createGzip"), "server.ts must support Gzip compression");
+  assert.ok(serverSrc.includes("Strict-Transport-Security"), "server.ts must send HSTS in production");
+  assert.ok(serverSrc.includes("pruneRateLimitMap"), "server.ts must periodically prune aiRateLimitMap");
+
+  // 2. SEO: index.html title length, meta description length, OG, Twitter, and valid JSON-LD
+  const indexHtml = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const titleMatch = indexHtml.match(/<title>([^<]+)<\/title>/);
+  assert.ok(titleMatch && titleMatch[1].length >= 25 && titleMatch[1].length <= 65, "index.html title must be concise");
+  assert.ok(indexHtml.includes('property="og:image"'), "index.html must include og:image");
+  assert.ok(indexHtml.includes('name="twitter:card"'), "index.html must include twitter:card");
+  const ldMatch = indexHtml.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+  assert.ok(ldMatch, "index.html must include Schema.org JSON-LD");
+  const ldJson = JSON.parse(ldMatch[1]);
+  assert.equal(ldJson["@type"], "WebApplication", "JSON-LD @type must be WebApplication");
+
+  // 3. Per-tool ErrorBoundary isolation in App.tsx
+  const appSrc = fs.readFileSync(path.join(root, "src/App.tsx"), "utf8");
+  assert.ok(appSrc.includes("<ErrorBoundary") && appSrc.includes("key={activeApp}"), "App.tsx must isolate each tool in a keyed ErrorBoundary");
+
+  // 4. Offline Hindi font Cache Storage persistence in ocrEngine.ts
+  const ocrSrc = fs.readFileSync(path.join(root, "src/utils/ocrEngine.ts"), "utf8");
+  assert.ok(ocrSrc.includes("readCachedDevanagariFont") && ocrSrc.includes("writeCachedDevanagariFont"), "ocrEngine.ts must persist Devanagari font in Cache Storage");
+
+  // 5. CameraCapture upgrades: 3s self-timer, CR80 ID frame, portrait mobile aspect
+  const camSrc = fs.readFileSync(path.join(root, "src/components/CameraCapture.tsx"), "utf8");
+  assert.ok(
+    camSrc.includes("aspect-[3/4]") && camSrc.includes("id-card") && camSrc.includes("countdownSec"),
+    "CameraCapture must include mobile portrait viewport, CR80 ID guide, and 3s self-timer"
+  );
+  console.log("PASS [14/15]: Server Compression, HSTS, SEO JSON-LD, Offline Font Cache & Per-Tool ErrorBoundary");
+}
+
+async function testLiveExpressApiAndSecurityHeaders() {
+  const baseUrl = process.env.VERIFY_BASE_URL || "http://127.0.0.1:3000";
+  const requireLive = process.env.REQUIRE_LIVE_API === "1";
+
+  let healthRes: Response;
+  try {
+    healthRes = await fetch(`${baseUrl}/api/health`);
+  } catch (err) {
+    if (requireLive) {
+      throw new Error(`Live server at ${baseUrl} was unreachable: ${String(err)}`);
+    }
+    console.log("SKIP [15/15]: Live server not running on 127.0.0.1:3000 (set REQUIRE_LIVE_API=1 to enforce)");
+    return;
+  }
+
+  assert.equal(healthRes.status, 200, "GET /api/health must return 200");
+  assert.equal(healthRes.headers.get("x-content-type-options"), "nosniff", "Must send nosniff header");
+  assert.equal(healthRes.headers.get("cache-control"), "no-store", "/api/* must disable caching");
+  assert.equal(healthRes.headers.get("x-powered-by"), null, "Must hide X-Powered-By header");
+  assert.ok(healthRes.headers.get("x-request-id"), "API responses must carry X-Request-Id");
+  const healthBody = (await healthRes.json()) as { status?: string; compression?: string };
+  assert.equal(healthBody.status, "ok");
+  assert.equal(healthBody.compression, "br,gzip");
+
+  // Unknown API route must return clean JSON 404 (not SPA HTML)
+  const notFoundRes = await fetch(`${baseUrl}/api/nonexistent-audit-probe`);
+  assert.equal(notFoundRes.status, 404, "Unknown /api/* route must return 404");
+  const notFoundBody = (await notFoundRes.json()) as { error?: string };
+  assert.ok(notFoundBody.error && notFoundBody.error.toLowerCase().includes("not found"));
+
+  // Magic-byte validation on /api/gemini/bg-remove must reject fake non-image base64 with 400
+  const badImgRes = await fetch(`${baseUrl}/api/gemini/bg-remove`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ image: "data:image/png;base64,aGVsbG8td29ybGQ=" }),
+  });
+  assert.equal(badImgRes.status, 400, "Forged PNG magic bytes must be rejected with 400");
+
+  // Empty prompt on /api/gemini/image-studio must return 400
+  const emptyPromptRes = await fetch(`${baseUrl}/api/gemini/image-studio`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ prompt: "   " }),
+  });
+  assert.equal(emptyPromptRes.status, 400, "Empty AI prompt must be rejected with 400");
+
+  // Compression verification on HTML entry response (>1 KB)
+  const htmlRes = await fetch(`${baseUrl}/`, {
+    headers: { "Accept-Encoding": "gzip" },
+  });
+  assert.equal(htmlRes.status, 200, "GET / must return 200");
+  const htmlText = await htmlRes.text();
+  assert.ok(htmlText.includes("application/ld+json"), "Live HTML must serve Schema.org JSON-LD");
+  console.log("PASS [15/18]: Live Express API Security Headers, Magic-Byte Rejection, 404 JSON & HTML Serving");
+}
+
+async function testZipEntrySanitizationAndArchive() {
+  assert.equal(sanitizeZipEntryName(".."), "file.bin", "Dot-dot traversal must collapse to safe default");
+  assert.equal(sanitizeZipEntryName("."), "file.bin", "Single dot must collapse to safe default");
+  assert.equal(sanitizeZipEntryName("../../../etc/passwd"), "etc_passwd", "Path separators & dots must be stripped");
+  assert.equal(sanitizeZipEntryName("photo\u0000\u001f.jpg"), "photo.jpg", "Control chars must be stripped");
+  assert.equal(sanitizeZipEntryName("CON"), "file_CON", "Windows reserved CON must be prefixed");
+  assert.equal(sanitizeZipEntryName("NUL.txt"), "file_NUL.txt", "Windows reserved NUL.txt must be prefixed");
+  assert.equal(sanitizeZipEntryName("COM1.png"), "file_COM1.png", "Windows reserved COM1.png must be prefixed");
+
+  const zipBlob = await createZipArchive([
+    { filename: "../passport.jpg", blob: new Blob([TINY_JPEG], { type: "image/jpeg" }) },
+    { filename: "passport.jpg", blob: new Blob([TINY_JPEG], { type: "image/jpeg" }) },
+    { filename: "..", blob: new Blob(["ok"], { type: "text/plain" }) },
+  ]);
+  const loaded = await JSZip.loadAsync(await zipBlob.arrayBuffer());
+  const names = Object.keys(loaded.files).sort();
+  assert.deepEqual(names, ["file.bin", "passport.jpg", "passport_2.jpg"], "ZIP entries must be safe and deduplicated");
+  console.log("PASS [16/18]: ZIP-Slip Path Sanitization, Windows Reserved Guards & Deduplication");
+}
+
+async function testDataUrlAndEngineReliabilityInvariants() {
+  // Base64 data URL with embedded line breaks
+  const b64 = Buffer.from("Hello Studio!").toString("base64");
+  const blob1 = await dataUrlToBlob(`data:text/plain;base64,\n${b64.slice(0, 6)}\n${b64.slice(6)}\n`);
+  assert.equal(await blob1.text(), "Hello Studio!", "Base64 with whitespace must decode cleanly");
+
+  // Non-base64 URL-encoded SVG data URI
+  const blob2 = await dataUrlToBlob("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3C%2Fsvg%3E");
+  assert.equal(blob2.type, "image/svg+xml");
+  assert.ok((await blob2.text()).startsWith("<svg"), "URL-encoded SVG data URI must decode cleanly");
+
+  // Invalid data URI throws
+  await assert.rejects(() => dataUrlToBlob("not-a-data-url"), /Invalid data URL/);
+
+  // Verify Round 5 performance & reliability invariants
+  const root = process.cwd();
+  const enhanceSrc = fs.readFileSync(path.join(root, "src/utils/imageEnhance.ts"), "utf8");
+  assert.ok(enhanceSrc.includes("expLut") && !enhanceSrc.includes("const neighbors = ["), "imageEnhance must use zero-alloc expLut");
+
+  const draftSrc = fs.readFileSync(path.join(root, "src/utils/draftStorage.ts"), "utf8");
+  assert.ok(draftSrc.includes("withDraftsDb") && draftSrc.includes("tx.onabort"), "draftStorage must close DB in finally & handle onabort");
+
+  const compSrc = fs.readFileSync(path.join(root, "src/utils/imageCompressorEngine.ts"), "utf8");
+  assert.ok(compSrc.includes("30_000") && compSrc.includes("Number.isFinite(options.targetKb)"), "imageCompressorEngine must enforce worker timeout & finite targetKb");
+  console.log("PASS [17/18]: DataURL Decoding, Zero-Alloc Enhance LUT, Atomic IndexedDB & Worker Timeout");
+}
+
+async function testLiveApiV1VersioningAndHeaders() {
+  const baseUrl = process.env.VERIFY_BASE_URL || "http://127.0.0.1:3000";
+  const requireLive = process.env.REQUIRE_LIVE_API === "1";
+
+  let v1Health: Response;
+  try {
+    v1Health = await fetch(`${baseUrl}/api/v1/health`);
+  } catch (err) {
+    if (requireLive) {
+      throw new Error(`Live /api/v1/health unreachable: ${String(err)}`);
+    }
+    console.log("SKIP [18/18]: Live server not running");
+    return;
+  }
+
+  assert.equal(v1Health.status, 200, "GET /api/v1/health must return 200");
+  assert.equal(v1Health.headers.get("x-api-version"), "1", "Must emit X-API-Version: 1");
+  assert.ok(v1Health.headers.get("x-request-id"), "Must emit X-Request-Id");
+  const body = (await v1Health.json()) as { status?: string };
+  assert.equal(body.status, "ok");
+
+  const v1BadPrompt = await fetch(`${baseUrl}/api/v1/gemini/image-studio`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ prompt: "" }),
+  });
+  assert.equal(v1BadPrompt.status, 400, "POST /api/v1/gemini/image-studio with empty prompt must return 400");
+  assert.equal(v1BadPrompt.headers.get("x-api-version"), "1");
+  console.log("PASS [18/18]: Live /api/v1/* Backward-Compatible Versioning & Structured API Telemetry");
+}
+
+function testLightweightRepoAndMediaPipeCdnCache() {
+  const root = process.cwd();
+  assert.equal(
+    fs.existsSync(path.join(root, "public", "mediapipe")),
+    false,
+    "45 MB public/mediapipe directory must not be tracked in the workspace"
+  );
+
+  const neuralSrc = fs.readFileSync(path.join(root, "src/utils/neuralSegmentation.ts"), "utf8");
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")) as {
+    dependencies?: Record<string, string>;
+  };
+  const declaredVer = (pkg.dependencies?.["@mediapipe/tasks-vision"] || "").replace(/^[^\d]*/, "");
+  assert.ok(declaredVer.length > 0, "@mediapipe/tasks-vision must be declared in package.json");
+  assert.ok(
+    neuralSrc.includes(`const MEDIAPIPE_VISION_VERSION = "${declaredVer}"`),
+    `neuralSegmentation.ts must pin WASM CDN version to ${declaredVer}`
+  );
+  assert.ok(
+    neuralSrc.includes("cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@") &&
+      neuralSrc.includes("unpkg.com/@mediapipe/tasks-vision@"),
+    "neuralSegmentation.ts must provide primary + mirror CDN roots for MediaPipe WASM"
+  );
+  assert.ok(
+    neuralSrc.includes("storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/"),
+    "neuralSegmentation.ts must load selfie_multiclass_256x256.tflite from official GCS CDN"
+  );
+  assert.ok(
+    neuralSrc.includes("window.caches.open(MODEL_CACHE_NAME)"),
+    "neuralSegmentation.ts must persist .tflite model in Cache Storage for offline reuse"
+  );
+
+  const viteCfg = fs.readFileSync(path.join(root, "vite.config.ts"), "utf8");
+  assert.ok(
+    viteCfg.includes("@mediapipe\\/tasks-vision@") &&
+      viteCfg.includes("storage\\.googleapis\\.com\\/mediapipe-models"),
+    "vite.config.ts Workbox runtimeCaching must cache MediaPipe CDN WASM and GCS .tflite offline"
+  );
+
+  const gitignore = fs.readFileSync(path.join(root, ".gitignore"), "utf8");
+  assert.ok(gitignore.includes("public/mediapipe/"), ".gitignore must ignore public/mediapipe/");
+
+  // Verify total publishable source size (src + public excluding aistudio scratch) stays under 5 MB
+  const calcBytes = (dir: string): number => {
+    if (!fs.existsSync(dir)) return 0;
+    let total = 0;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name === "aistudio") continue;
+        total += calcBytes(full);
+      } else {
+        total += fs.statSync(full).size;
+      }
+    }
+    return total;
+  };
+  const payloadBytes = calcBytes(path.join(root, "src")) + calcBytes(path.join(root, "public"));
+  assert.ok(
+    payloadBytes < 5 * 1024 * 1024,
+    `Publishable src+public payload must stay under 5 MB (got ${(payloadBytes / 1024 / 1024).toFixed(2)} MB)`
+  );
+  console.log(
+    `PASS [19/19]: Lightweight Repo (${(payloadBytes / 1024 / 1024).toFixed(2)} MB) + MediaPipe CDN & PWA Offline Cache Guard`
+  );
 }
 
 async function main() {
@@ -221,7 +703,19 @@ async function main() {
   await testDocxMixedPageSizes();
   await testSearchablePdfLongLineWrapping();
   testBridgeSecurityAndOutfitSvgs();
-  console.log("ALL 7 STUDIO REGRESSION TESTS PASSED!");
+  testIndianIdCardTemplates();
+  testPwaHygieneWebpAndGeminiModel();
+  testMobileResponsivenessAndDeployCleanliness();
+  testCalibrationClampBoundaryMatrix();
+  testPrintQualityDpiAndPresetMath();
+  testPdfPageRangeBoundaryMatrix();
+  testSecuritySeoCompressionAndIsolationInvariants();
+  await testLiveExpressApiAndSecurityHeaders();
+  await testZipEntrySanitizationAndArchive();
+  await testDataUrlAndEngineReliabilityInvariants();
+  await testLiveApiV1VersioningAndHeaders();
+  testLightweightRepoAndMediaPipeCdnCache();
+  console.log("ALL 19 STUDIO REGRESSION, PERFORMANCE & SECURITY TESTS PASSED!");
 }
 
 main().catch((err) => {

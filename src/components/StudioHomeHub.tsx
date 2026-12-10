@@ -24,11 +24,11 @@ import {
 } from "lucide-react";
 import type { PdfToolkitTool } from "./PdfToolkit";
 
-import passportCardImg from "../assets/images/card_passport_photo_1795577076785.jpg";
-import pdfSuiteCardImg from "../assets/images/card_pdf_suite_1795577075873.jpg";
-import idScannerCardImg from "../assets/images/card_id_scanner_1795577079155.jpg";
-import imageCompressCardImg from "../assets/images/card_image_compress_1795577081065.jpg";
-import aiStudioCardImg from "../assets/images/card_ai_studio_1795577079963.jpg";
+import passportCardImg from "../assets/images/card_passport_photo_1795577076785.webp";
+import pdfSuiteCardImg from "../assets/images/card_pdf_suite_1795577075873.webp";
+import idScannerCardImg from "../assets/images/card_id_scanner_1795577079155.webp";
+import imageCompressCardImg from "../assets/images/card_image_compress_1795577081065.webp";
+import aiStudioCardImg from "../assets/images/card_ai_studio_1795577079963.webp";
 
 export type StudioLaunchTarget =
   | { app: "passport" }

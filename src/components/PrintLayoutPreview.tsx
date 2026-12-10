@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useRef, useEffect, useState, useMemo } from "react";
+import React, { useRef, useEffect, useState, useMemo, useCallback } from "react";
 import { PDFDocument } from "@cantoo/pdf-lib";
 import {
   PassportSize,
@@ -19,6 +19,7 @@ import { usePrinterCalibration } from "../utils/printerCalibration";
 import { PrinterCalibrationControl } from "./PrinterCalibrationControl";
 import { useStudioShortcuts } from "../utils/useStudioShortcuts";
 import { saveReprintJob } from "../utils/draftStorage";
+import { useRegisterStudioHistory } from "../utils/studioUndoBus";
 import {
   Printer,
   Download,
@@ -45,7 +46,10 @@ import {
   Maximize2,
   AlignVerticalJustifyStart,
   AlignVerticalJustifyCenter,
+  Share2,
+  Store,
 } from "lucide-react";
+import { shareOrDownloadDataUrl } from "../utils/shareOutput";
 
 interface PrintLayoutPreviewProps {
   processedImage: string;
@@ -77,8 +81,11 @@ interface PrintLayoutPreviewProps {
     heightMm: number;
   }) => void;
   onBackToFilters?: () => void;
+  onBackToCrop?: () => void;
   dopStripEnabled?: boolean;
   onRequestEnableDopStrip?: () => void;
+  mobileToolsOpen?: boolean;
+  onSetMobileToolsOpen?: (open: boolean) => void;
 
   onChangeConfig: (updates: {
     sheetSize?: SheetSize;
@@ -93,6 +100,8 @@ interface PrintLayoutPreviewProps {
 interface ComputedGridLayout {
   marginMm: number;
   actualGapMm: number;
+  cellWidthMm: number;
+  cellHeightMm: number;
   cols: number;
   rows: number;
   maxCols: number;
@@ -104,13 +113,6 @@ type SheetColorMode = "color" | "bw" | "bw-sharp";
 type SheetOrientation = "portrait" | "landscape";
 type SheetVerticalAlign = "top" | "center";
 type PreviewZoomMode = "fit" | 75 | 100 | 125;
-
-const BORDER_COLOR_OPTIONS = [
-  { hex: "#ffffff", label: "White", swatchClass: "bg-white" },
-  { hex: "#cbd5e1", label: "Light Grey", swatchClass: "bg-slate-300" },
-  { hex: "#000000", label: "Black", swatchClass: "bg-black" },
-  { hex: "#1e3a8a", label: "Navy", swatchClass: "bg-blue-900" },
-];
 
 const SHEET_COMPACT_LABELS: Record<string, string> = {
   a4: "A4",
@@ -231,6 +233,8 @@ function computeSheetLayout(
 ): ComputedGridLayout {
   let marginMm = 6;
   let actualGapMm = requestedGapMm;
+  let cellWidthMm = photoW;
+  let cellHeightMm = photoH;
 
   if (sheetId === "a6" || sheetId === "4x6") {
     marginMm = 1.5;
@@ -238,13 +242,38 @@ function computeSheetLayout(
     if (photoW === 35 && photoH === 45) {
       actualGapMm = Math.min(1.5, requestedGapMm);
     }
+
+    // True photo-lab 2x2 inch (50.8mm) packing on 4x6" (152.4x101.6mm -> 6 photos 3x2) & A6 (148x105mm -> 4 photos 2x2)
+    const isTwoByTwo = Math.abs(photoW - 51) <= 0.5 && Math.abs(photoH - 51) <= 0.5;
+    if (isTwoByTwo && sheetId === "4x6") {
+      // Exact 2.00" = 50.8mm fits 3x2 (or 2x3 portrait) cleanly edge-to-edge on 4x6 photo paper
+      cellWidthMm = 50.8;
+      cellHeightMm = 50.8;
+      marginMm = 0;
+      actualGapMm = 0;
+    } else if (isTwoByTwo && sheetId === "a6") {
+      marginMm = 1.0;
+      actualGapMm = Math.min(1.0, requestedGapMm);
+    } else {
+      // For any other photo size on small photo paper, tighten margin/gap if doing so fits more photos cleanly
+      const baseCols = Math.max(1, Math.floor((Math.max(photoW, paperW - 2 * marginMm) + actualGapMm) / (photoW + actualGapMm)));
+      const baseRows = Math.max(1, Math.floor((Math.max(photoH, paperH - 2 * marginMm) + actualGapMm) / (photoH + actualGapMm)));
+      const tightMargin = 0.8;
+      const tightGap = Math.min(1.0, requestedGapMm);
+      const tightCols = Math.max(1, Math.floor((Math.max(photoW, paperW - 2 * tightMargin) + tightGap) / (photoW + tightGap)));
+      const tightRows = Math.max(1, Math.floor((Math.max(photoH, paperH - 2 * tightMargin) + tightGap) / (photoH + tightGap)));
+      if (tightCols * tightRows > baseCols * baseRows) {
+        marginMm = tightMargin;
+        actualGapMm = tightGap;
+      }
+    }
   }
 
-  const availableWidth = Math.max(photoW, paperW - 2 * marginMm);
-  const availableHeight = Math.max(photoH, paperH - 2 * marginMm);
+  const availableWidth = Math.max(cellWidthMm, paperW - 2 * marginMm);
+  const availableHeight = Math.max(cellHeightMm, paperH - 2 * marginMm);
 
-  const maxCols = Math.max(1, Math.floor((availableWidth + actualGapMm) / (photoW + actualGapMm)));
-  const maxRows = Math.max(1, Math.floor((availableHeight + actualGapMm) / (photoH + actualGapMm)));
+  const maxCols = Math.max(1, Math.floor((availableWidth + actualGapMm + 0.05) / (cellWidthMm + actualGapMm)));
+  const maxRows = Math.max(1, Math.floor((availableHeight + actualGapMm + 0.05) / (cellHeightMm + actualGapMm)));
   const maxCapacity = maxCols * maxRows;
 
   let cols = maxCols;
@@ -268,7 +297,7 @@ function computeSheetLayout(
           const capacity = c * r;
           if (capacity >= safeRequested) {
             const unused = capacity - safeRequested;
-            const gridRatio = (c * photoW) / (r * photoH);
+            const gridRatio = (c * cellWidthMm) / (r * cellHeightMm);
             const aspectDiff = Math.abs(gridRatio - sheetRatio);
             if (unused < minUnused || (unused === minUnused && aspectDiff < bestAspectDiff)) {
               minUnused = unused;
@@ -287,6 +316,8 @@ function computeSheetLayout(
   return {
     marginMm,
     actualGapMm,
+    cellWidthMm,
+    cellHeightMm,
     cols,
     rows,
     maxCols,
@@ -315,8 +346,11 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
   photoMetadata,
   onApplyOptimalSize,
   onBackToFilters,
-  dopStripEnabled,
+  onBackToCrop,
+  dopStripEnabled = false,
   onRequestEnableDopStrip,
+  mobileToolsOpen: controlledMobileToolsOpen,
+  onSetMobileToolsOpen,
   onChangeConfig,
 }) => {
   const { activeProfile: printerCalib } = usePrinterCalibration();
@@ -325,8 +359,22 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
   const quickAddInputRef = useRef<HTMLInputElement | null>(null);
   const drawSeqRef = useRef<number>(0);
   const prevSheetIdRef = useRef<string>(sheetSize.id);
+  const lastBorderWidthRef = useRef<number>(Math.max(1, borderWidthPx || 1));
+
+  const isBorderEnabled = borderWidthPx > 0 && borderColor !== "none";
+  if (isBorderEnabled && borderWidthPx > 0) {
+    lastBorderWidthRef.current = borderWidthPx;
+  }
 
   const [exportMode, setExportMode] = useState<"sheet" | "preview" | "single">("sheet");
+  const [internalMobileSheetToolsOpen, setInternalMobileSheetToolsOpen] = useState<boolean>(false);
+  const mobileSheetToolsOpen =
+    controlledMobileToolsOpen !== undefined ? controlledMobileToolsOpen : internalMobileSheetToolsOpen;
+  const setMobileSheetToolsOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === "function" ? next(mobileSheetToolsOpen) : next;
+    if (onSetMobileToolsOpen) onSetMobileToolsOpen(resolved);
+    else setInternalMobileSheetToolsOpen(resolved);
+  };
   const [orientation, setOrientation] = useState<SheetOrientation>(() =>
     defaultOrientationForSheet(sheetSize.id)
   );
@@ -338,6 +386,35 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
   const [isAddingPhotos, setIsAddingPhotos] = useState(false);
   const [showSafeZone, setShowSafeZone] = useState<boolean>(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [showCustomerLabels, setShowCustomerLabels] = useState<boolean>(false);
+  const [shopHeader, setShopHeader] = useState<{
+    enabled: boolean;
+    shopName: string;
+    phone: string;
+  }>(() => {
+    try {
+      const raw = window.localStorage.getItem("studio_shop_header_v1");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          enabled: Boolean(parsed.enabled),
+          shopName: typeof parsed.shopName === "string" ? parsed.shopName.slice(0, 60) : "",
+          phone: typeof parsed.phone === "string" ? parsed.phone.slice(0, 30) : "",
+        };
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return { enabled: false, shopName: "", phone: "" };
+  });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("studio_shop_header_v1", JSON.stringify(shopHeader));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [shopHeader]);
 
   const photoW = selectedSize.id === "custom" ? customSize.widthMm : selectedSize.widthMm;
   const photoH = selectedSize.id === "custom" ? customSize.heightMm : selectedSize.heightMm;
@@ -398,17 +475,34 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
   }, [sheetPhotos, activeSheetPhotoId, processedImage, sheetSize.id]);
 
   // Expand each photo by its manual copy count into the ordered print slot list
-  const slotUrls = useMemo<string[]>(() => {
-    const slots: string[] = [];
+  const slotEntries = useMemo<Array<{ url: string; label: string }>>(() => {
+    const slots: Array<{ url: string; label: string }> = [];
     for (const item of resolvedPhotos) {
       const count = Math.max(0, Math.min(200, Math.floor(Number(item.copies) || 0)));
       if (!item.dataUrl || count <= 0) continue;
       for (let i = 0; i < count; i++) {
-        slots.push(item.dataUrl);
+        slots.push({ url: item.dataUrl, label: item.label });
       }
     }
     return slots;
   }, [resolvedPhotos]);
+
+  const slotUrls = useMemo<string[]>(
+    () => slotEntries.map((s) => s.url),
+    [slotEntries]
+  );
+
+  const updatePhotoLabel = (photoId: string, nextLabel: string) => {
+    const clean = nextLabel.slice(0, 28);
+    onUpdateSheetPhotos((prev) => {
+      if (prev.length === 0) {
+        return resolvedPhotos.map((p) =>
+          p.id === photoId ? { ...p, label: clean } : p
+        );
+      }
+      return prev.map((p) => (p.id === photoId ? { ...p, label: clean } : p));
+    });
+  };
 
   const capacityProbe = computeSheetLayout(
     paperDetails.widthMm,
@@ -457,10 +551,16 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     }
   }, [activePageIndex, totalSheets]);
 
+  const skipNextAutoSheetDefaultsRef = useRef<boolean>(false);
+
   // Sync smart default orientation when switching sheet size; adjust single-photo default count only if 1 photo
   useEffect(() => {
     if (prevSheetIdRef.current === sheetSize.id) return;
     prevSheetIdRef.current = sheetSize.id;
+    if (skipNextAutoSheetDefaultsRef.current) {
+      skipNextAutoSheetDefaultsRef.current = false;
+      return;
+    }
 
     const nextOrient = defaultOrientationForSheet(sheetSize.id);
     setOrientation(nextOrient);
@@ -497,6 +597,156 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
       );
     }
   }, [sheetSize.id, customSheetSize.widthMm, customSheetSize.heightMm, photoW, photoH, gapMm, sheetPhotos.length, onUpdateSheetPhotos]);
+
+  // Universal Top-Navbar Undo/Redo History for Print Sheet Setup
+  interface PrintSheetHistorySnapshot {
+    sheetSizeId: string;
+    customSheetSize: { widthMm: number; heightMm: number };
+    orientation: SheetOrientation;
+    verticalAlign: SheetVerticalAlign;
+    colorMode: SheetColorMode;
+    borderWidthPx: number;
+    borderColor: string;
+    gapMm: number;
+    showCuttingLines: boolean;
+    photoCopies: Array<{ id: string; copies: number }>;
+  }
+
+  const sheetHistoryRef = useRef<{
+    past: PrintSheetHistorySnapshot[];
+    present: PrintSheetHistorySnapshot | null;
+    future: PrintSheetHistorySnapshot[];
+  }>({ past: [], present: null, future: [] });
+  const isRestoringSheetHistoryRef = useRef<boolean>(false);
+  const [, setSheetHistoryTick] = useState(0);
+
+  const photoCopiesSignature = useMemo(
+    () => sheetPhotos.map((p) => `${p.id}:${p.copies}`).join(","),
+    [sheetPhotos]
+  );
+
+  const sheetSnapshotKey = `${sheetSize.id}|${customSheetSize.widthMm}x${customSheetSize.heightMm}|${orientation}|${verticalAlign}|${colorMode}|${borderWidthPx}|${borderColor}|${gapMm}|${showCuttingLines ? 1 : 0}|${photoCopiesSignature}`;
+
+  const latestSheetSnapshotRef = useRef<PrintSheetHistorySnapshot>({
+    sheetSizeId: sheetSize.id,
+    customSheetSize: { ...customSheetSize },
+    orientation,
+    verticalAlign,
+    colorMode,
+    borderWidthPx,
+    borderColor,
+    gapMm,
+    showCuttingLines,
+    photoCopies: sheetPhotos.map((p) => ({ id: p.id, copies: p.copies })),
+  });
+  latestSheetSnapshotRef.current = {
+    sheetSizeId: sheetSize.id,
+    customSheetSize: { ...customSheetSize },
+    orientation,
+    verticalAlign,
+    colorMode,
+    borderWidthPx,
+    borderColor,
+    gapMm,
+    showCuttingLines,
+    photoCopies: sheetPhotos.map((p) => ({ id: p.id, copies: p.copies })),
+  };
+
+  const sheetSnapKeyOf = (s: PrintSheetHistorySnapshot) =>
+    `${s.sheetSizeId}|${s.customSheetSize.widthMm}x${s.customSheetSize.heightMm}|${s.orientation}|${s.verticalAlign}|${s.colorMode}|${s.borderWidthPx}|${s.borderColor}|${s.gapMm}|${s.showCuttingLines ? 1 : 0}|${s.photoCopies.map((p) => `${p.id}:${p.copies}`).join(",")}`;
+
+  useEffect(() => {
+    if (isRestoringSheetHistoryRef.current) {
+      isRestoringSheetHistoryRef.current = false;
+      return;
+    }
+    const snap = latestSheetSnapshotRef.current;
+    const h = sheetHistoryRef.current;
+    if (!h.present) {
+      h.present = snap;
+      return;
+    }
+    if (sheetSnapKeyOf(h.present) === sheetSnapshotKey) return;
+
+    const timer = window.setTimeout(() => {
+      const curr = latestSheetSnapshotRef.current;
+      const hist = sheetHistoryRef.current;
+      if (!hist.present) {
+        hist.present = curr;
+        return;
+      }
+      if (sheetSnapKeyOf(hist.present) === sheetSnapKeyOf(curr)) return;
+      hist.past = [...hist.past.slice(-39), hist.present];
+      hist.present = curr;
+      hist.future = [];
+      setSheetHistoryTick((t) => t + 1);
+    }, 280);
+    return () => window.clearTimeout(timer);
+  }, [sheetSnapshotKey]);
+
+  const applySheetHistorySnapshot = useCallback(
+    (snap: PrintSheetHistorySnapshot) => {
+      isRestoringSheetHistoryRef.current = true;
+      const targetSheet = SHEET_SIZES.find((s) => s.id === snap.sheetSizeId);
+      if (targetSheet && targetSheet.id !== sheetSize.id) {
+        skipNextAutoSheetDefaultsRef.current = true;
+      }
+      setOrientation(snap.orientation);
+      setVerticalAlign(snap.verticalAlign);
+      setColorMode(snap.colorMode);
+      onChangeConfig({
+        ...(targetSheet ? { sheetSize: targetSheet } : {}),
+        customSheetSize: { ...snap.customSheetSize },
+        borderWidthPx: snap.borderWidthPx,
+        borderColor: snap.borderColor,
+        gapMm: snap.gapMm,
+        showCuttingLines: snap.showCuttingLines,
+      });
+      if (snap.photoCopies.length > 0) {
+        const copiesById = new Map(snap.photoCopies.map((p) => [p.id, p.copies]));
+        onUpdateSheetPhotos((prev) =>
+          prev.map((item) =>
+            copiesById.has(item.id) ? { ...item, copies: copiesById.get(item.id)! } : item
+          )
+        );
+      }
+    },
+    [sheetSize.id, onChangeConfig, onUpdateSheetPhotos]
+  );
+
+  const handleSheetUndo = useCallback(() => {
+    const h = sheetHistoryRef.current;
+    if (h.past.length === 0 || !h.present) return;
+    const previous = h.past[h.past.length - 1];
+    h.past = h.past.slice(0, -1);
+    h.future = [h.present, ...h.future.slice(0, 39)];
+    h.present = previous;
+    applySheetHistorySnapshot(previous);
+    setSheetHistoryTick((t) => t + 1);
+  }, [applySheetHistorySnapshot]);
+
+  const handleSheetRedo = useCallback(() => {
+    const h = sheetHistoryRef.current;
+    if (h.future.length === 0 || !h.present) return;
+    const next = h.future[0];
+    h.future = h.future.slice(1);
+    h.past = [...h.past.slice(-39), h.present];
+    h.present = next;
+    applySheetHistorySnapshot(next);
+    setSheetHistoryTick((t) => t + 1);
+  }, [applySheetHistorySnapshot]);
+
+  useRegisterStudioHistory(
+    exportMode !== "single"
+      ? {
+          canUndo: sheetHistoryRef.current.past.length > 0,
+          canRedo: sheetHistoryRef.current.future.length > 0,
+          undo: handleSheetUndo,
+          redo: handleSheetRedo,
+          label: "Print Sheet",
+        }
+      : null
+  );
 
   const setPhotoCopies = (photoId: string, nextCopies: number) => {
     const clamped = Math.max(0, Math.min(99, Math.floor(Number.isFinite(nextCopies) ? nextCopies : 0)));
@@ -642,10 +892,17 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     printerCalib.offsetXmm,
     printerCalib.offsetYmm,
     printerCalib.scalePct,
+    shopHeader.enabled,
+    shopHeader.shopName,
+    shopHeader.phone,
+    showCustomerLabels,
+    slotEntries,
   ]);
 
   useStudioShortcuts({
     onPrint: () => setExportMode((m) => (m === "preview" ? "sheet" : "preview")),
+    onUndo: exportMode !== "single" ? handleSheetUndo : undefined,
+    onRedo: exportMode !== "single" ? handleSheetRedo : undefined,
     onPrevPage:
       exportMode === "preview" && totalSheets > 1
         ? () => setActivePageIndex((p) => Math.max(0, p - 1))
@@ -675,7 +932,8 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     const currentSeq = isHighResExport ? 0 : ++drawSeqRef.current;
 
     const pageStart = pageIndex * maxAllowedPhotos;
-    const pageSlots = slotUrls.slice(pageStart, pageStart + maxAllowedPhotos);
+    const pageEntries = slotEntries.slice(pageStart, pageStart + maxAllowedPhotos);
+    const pageSlots = pageEntries.map((s) => s.url);
     const pageLayout = computeSheetLayout(
       paperDetails.widthMm,
       paperDetails.heightMm,
@@ -732,8 +990,8 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
       return canvas;
     }
 
-    const photoWidthPx = photoW * pxPerMm;
-    const photoHeightPx = photoH * pxPerMm;
+    const photoWidthPx = pageLayout.cellWidthMm * pxPerMm;
+    const photoHeightPx = pageLayout.cellHeightMm * pxPerMm;
     const gapPx = pageLayout.actualGapMm * pxPerMm;
     const borderPx =
       borderWidthPx > 0 ? Math.max(1, Math.round(borderWidthPx * (dpi / 96))) : 0;
@@ -820,16 +1078,54 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
         }
         ctx.restore();
 
-        if (borderPx > 0) {
+        if (borderPx > 0 && borderColor !== "none") {
           ctx.save();
-          ctx.strokeStyle = borderColor;
+          ctx.strokeStyle = "#000000";
           ctx.lineWidth = borderPx;
           ctx.strokeRect(x, y, photoWidthPx, photoHeightPx);
           ctx.restore();
         }
 
+        // Optional micro customer name label beneath photo for multi-customer batch sheets
+        const slotLabel = pageEntries[drawnCount]?.label?.trim();
+        if (showCustomerLabels && slotLabel) {
+          const labelFontPx = Math.max(7, Math.round(1.9 * pxPerMm));
+          ctx.save();
+          ctx.font = `600 ${labelFontPx}px "Plus Jakarta Sans", Arial, sans-serif`;
+          ctx.fillStyle = "#334155";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "top";
+          const maxLabelW = Math.max(20, photoWidthPx - 4);
+          let displayLabel = slotLabel;
+          while (displayLabel.length > 2 && ctx.measureText(displayLabel).width > maxLabelW) {
+            displayLabel = displayLabel.slice(0, -1);
+          }
+          if (displayLabel !== slotLabel) displayLabel += "…";
+          const labelY = Math.min(canvasHeight - labelFontPx - 2, y + photoHeightPx + Math.max(1, 0.35 * pxPerMm));
+          ctx.fillText(displayLabel, x + photoWidthPx / 2, labelY);
+          ctx.restore();
+        }
+
         drawnCount++;
       }
+    }
+
+    // Optional Studio / Shop Header strip printed crisply in top margin
+    if (shopHeader.enabled && (shopHeader.shopName.trim() || shopHeader.phone.trim())) {
+      const headerParts = [shopHeader.shopName.trim(), shopHeader.phone.trim()].filter(Boolean);
+      const sheetTag = totalSheets > 1 ? ` · Sheet ${pageIndex + 1}/${totalSheets}` : "";
+      const headerText = `${headerParts.join("  ·  ")}${sheetTag}`;
+      const headerFontPx = Math.max(8, Math.round(2.6 * pxPerMm));
+      ctx.save();
+      ctx.font = `700 ${headerFontPx}px "Plus Jakarta Sans", Arial, sans-serif`;
+      ctx.fillStyle = "#0f172a";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      const headerY = Math.max(2, Math.min(startY - headerFontPx - 1.2 * pxPerMm, 1.8 * pxPerMm));
+      if (headerY >= 1) {
+        ctx.fillText(headerText, canvasWidth / 2, headerY, Math.max(60, canvasWidth - 8 * pxPerMm));
+      }
+      ctx.restore();
     }
 
     if (showCuttingLines) {
@@ -979,6 +1275,35 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     } catch (err) {
       console.error("Print-ready PDF export failed:", err);
       setStatusNotice("PDF export failed. Please try PNG download.");
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const handleSharePng = async () => {
+    if (totalRequestedPhotos === 0) {
+      setStatusNotice("Please set at least 1 copy before sharing.");
+      return;
+    }
+    setIsGenerating(true);
+    setStatusNotice(null);
+    try {
+      const exportCanvas = await drawSheetOnCanvas({ mode: "export", pageIndex: safePageIndex });
+      if (!exportCanvas) return;
+      const pngUrl = exportCanvas.toDataURL("image/png");
+      const filename = `PassportSheet_${sheetSize.id.toUpperCase()}_${totalRequestedPhotos}photos_300DPI.png`;
+      const outcome = await shareOrDownloadDataUrl(
+        pngUrl,
+        filename,
+        `Passport Print Sheet (${paperDetails.shortName})`,
+        `${totalRequestedPhotos} photos ready to print at 300 DPI`
+      );
+      if (outcome === "downloaded") {
+        setStatusNotice("Saved 300 DPI PNG (direct share is supported on mobile browsers).");
+      }
+    } catch (err) {
+      console.error("Share PNG failed:", err);
+      setStatusNotice("Could not share PNG. Please use 300 DPI PNG download.");
     } finally {
       setIsGenerating(false);
     }
@@ -1152,13 +1477,15 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
 
   if (exportMode === "single") {
     return (
-      <div id="print-layout-component" className="w-full lg:h-full">
+      <div id="print-layout-component" className="w-full flex-1 h-full min-h-0 flex flex-col overflow-hidden">
         <SinglePhotoExport
           processedImage={processedImage}
           headerSwitcher={modeSwitcher}
           onBackToFilters={onBackToFilters}
           dopStripEnabled={dopStripEnabled}
           onRequestEnableDopStrip={onRequestEnableDopStrip}
+          mobileToolsOpen={mobileSheetToolsOpen}
+          onSetMobileToolsOpen={setMobileSheetToolsOpen}
         />
       </div>
     );
@@ -1183,7 +1510,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     return (
       <div
         id="print-layout-component"
-        className="w-full lg:h-full lg:min-h-0 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl overflow-hidden flex flex-col"
+        className="w-full flex-1 h-full min-h-0 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl overflow-hidden flex flex-col"
       >
         {/* Top Proofing Toolbar: Mode Switcher + Quick Paper/Orient/Align/Tone + Zoom */}
         <div className="px-3.5 py-2 border-b border-slate-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-white dark:bg-zinc-900">
@@ -1310,6 +1637,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                   onClick={() => setActivePageIndex((p) => Math.max(0, p - 1))}
                   className="p-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-300 disabled:opacity-30 cursor-pointer"
                   aria-label="Previous sheet"
+                  data-tip="Previous Sheet"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
                 </button>
@@ -1322,6 +1650,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                   onClick={() => setActivePageIndex((p) => Math.min(totalSheets - 1, p + 1))}
                   className="p-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-300 disabled:opacity-30 cursor-pointer"
                   aria-label="Next sheet"
+                  data-tip="Next Sheet"
                 >
                   <ChevronRight className="w-3.5 h-3.5" />
                 </button>
@@ -1334,7 +1663,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                 onClick={() => cyclePreviewZoom(-1)}
                 disabled={previewZoom === "fit"}
                 className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-300 disabled:opacity-30 cursor-pointer"
-                title="Zoom Out"
+                data-tip="Zoom Out"
                 aria-label="Zoom out preview"
               >
                 <ZoomOut className="w-3.5 h-3.5" />
@@ -1347,7 +1676,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                     ? "bg-white dark:bg-zinc-800 text-slate-900 dark:text-zinc-100 shadow-xs"
                     : "text-slate-500 dark:text-zinc-400"
                 }`}
-                title="Fit full sheet in viewport"
+                data-tip="Fit Sheet in View"
               >
                 {previewZoom === "fit" ? "Fit" : `${previewZoom}%`}
               </button>
@@ -1356,7 +1685,8 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                 onClick={() => cyclePreviewZoom(1)}
                 disabled={previewZoom === 125}
                 className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-300 disabled:opacity-30 cursor-pointer"
-                title="Zoom In"
+                data-tip="Zoom In"
+                data-tip-align="right"
                 aria-label="Zoom in preview"
               >
                 <ZoomIn className="w-3.5 h-3.5" />
@@ -1368,7 +1698,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
         </div>
 
         {/* Print Proofing Paper Viewport */}
-        <div className="flex-1 min-h-[380px] overflow-auto bg-slate-200/80 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] p-4 sm:p-6 flex flex-col items-center">
+        <div className="flex-1 min-h-0 md:min-h-[380px] overflow-auto bg-slate-200/80 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] p-4 sm:p-6 flex flex-col items-center">
           {/* Paper Spec Header right above the physical sheet */}
           <div className="w-full max-w-4xl flex flex-wrap items-center justify-between gap-2 mb-2.5 text-[11px] font-mono tabular-nums text-slate-600 dark:text-zinc-400">
             <div className="flex items-center gap-2 font-sans font-semibold text-slate-700 dark:text-zinc-200">
@@ -1401,7 +1731,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                 style={zoomWidthPx ? { width: `${zoomWidthPx}px`, height: "auto" } : undefined}
                 className={
                   previewZoom === "fit"
-                    ? "block bg-white max-h-[calc(100vh-255px)] max-w-full w-auto h-auto object-contain"
+                    ? "block bg-white max-h-full md:max-h-[calc(100dvh-205px)] max-w-full w-auto h-auto object-contain"
                     : "block bg-white max-w-none"
                 }
               />
@@ -1481,7 +1811,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
   return (
     <div
       id="print-layout-component"
-      className="flex flex-col lg:flex-row gap-3 w-full lg:h-full lg:min-h-0"
+      className="flex flex-col md:flex-row gap-1.5 md:gap-2.5 lg:gap-3 w-full flex-1 h-full min-h-0 overflow-hidden"
     >
       {/* Hidden multi-file input for instant multi-photo adding */}
       <input
@@ -1493,9 +1823,26 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
         className="hidden"
       />
 
-      {/* LEFT COMPACT CONTROLS SIDEBAR */}
-      <div className="lg:w-[350px] xl:w-[372px] shrink-0 lg:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex flex-col overflow-hidden">
-        <div className="p-3.5 space-y-3 flex-1 overflow-y-auto">
+      {/* LEFT COMPACT CONTROLS SIDEBAR (Collapsible bottom drawer on mobile so live Print Sheet stays pinned on top) */}
+      <div
+        className={`${
+          mobileSheetToolsOpen ? "flex" : "hidden md:flex"
+        } order-2 md:order-1 max-h-[42dvh] md:max-h-none md:w-[270px] lg:w-[320px] xl:w-[364px] shrink-0 md:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex-col overflow-hidden`}
+      >
+        <div className="flex md:hidden items-center justify-between px-3 py-1.5 border-b border-slate-100 dark:border-zinc-800 bg-slate-50/90 dark:bg-zinc-950/60 shrink-0">
+          <span className="text-[11px] font-bold text-slate-800 dark:text-zinc-100">
+            Print Sheet Settings (Paper · Qty · Border)
+          </span>
+          <button
+            type="button"
+            onClick={() => setMobileSheetToolsOpen(false)}
+            className="px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-zinc-800 text-[10px] font-bold text-slate-700 dark:text-zinc-200 flex items-center gap-0.5 cursor-pointer"
+          >
+            <ChevronDown className="w-3 h-3" />
+            <span>Hide</span>
+          </button>
+        </div>
+        <div className="p-3 sm:p-3.5 space-y-3 flex-1 overflow-y-auto">
           {/* 1. Compact Paper Sheet Size + Orientation */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-[11px]">
@@ -1685,14 +2032,20 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                       )}
                     </div>
 
-                    {/* Label + Edit trigger */}
+                    {/* Editable Customer Label + Edit trigger */}
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[11px] font-bold text-slate-800 dark:text-zinc-100 truncate">
-                          {item.label || makePhotoLabel(idx)}
-                        </span>
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="text"
+                          value={item.label}
+                          placeholder={makePhotoLabel(idx)}
+                          onChange={(e) => updatePhotoLabel(item.id, e.target.value)}
+                          aria-label={`Customer name for ${makePhotoLabel(idx)}`}
+                          data-tip="Rename customer label"
+                          className="w-full min-w-0 bg-transparent text-[11px] font-bold text-slate-800 dark:text-zinc-100 rounded px-1 -mx-1 py-0.5 hover:bg-slate-200/60 dark:hover:bg-zinc-800/80 focus:bg-white dark:focus:bg-zinc-900 focus:outline-none focus:ring-1 focus:ring-amber-500 truncate"
+                        />
                         {isLive && (
-                          <span className="text-[9px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-400">
+                          <span className="text-[9px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-400 shrink-0">
                             Active
                           </span>
                         )}
@@ -1849,6 +2202,34 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                   Optimal 4×2 grid (8 photos) fitted on 1 sheet.
                 </p>
               )}
+
+            {totalSheets > 1 && (() => {
+              const a4Preset = SHEET_SIZES.find((s) => s.id === "a4");
+              const a4Layout = computeSheetLayout(210, 297, photoW, photoH, "a4", gapMm, totalRequestedPhotos, verticalAlign);
+              const a4Cap = a4Layout.maxCols * a4Layout.maxRows;
+              return (
+                <div className="p-2 rounded-lg bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-800/60 space-y-1.5 text-[10.5px] text-amber-900 dark:text-amber-200">
+                  <div className="leading-snug">
+                    <span className="font-bold">
+                      {maxAllowedPhotos} photos fit per {SHEET_COMPACT_LABELS[sheetSize.id] || sheetSize.name} sheet
+                    </span>{" "}
+                    for {photoW}×{photoH}mm ({totalSheets} sheets total · viewing Sheet {activePageIndex + 1}/{totalSheets}).
+                  </div>
+                  {sheetSize.id !== "a4" && a4Preset && a4Cap > maxAllowedPhotos && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOrientation("portrait");
+                        onChangeConfig({ sheetSize: a4Preset });
+                      }}
+                      className="w-full py-1 px-2 rounded-md bg-amber-600 hover:bg-amber-500 text-white font-semibold text-[10.5px] cursor-pointer transition-colors"
+                    >
+                      Switch to A4 Paper (Fits up to {a4Cap} on 1 Sheet)
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
           {/* 3. Print Tone (Color / Black & White) */}
@@ -1882,64 +2263,93 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
             </div>
           </div>
 
-          {/* 4. Border + Color Swatches */}
+          {/* 4. Outline Border (Default Black / Optional None) */}
           <div className="space-y-2 pt-2.5 border-t border-slate-100 dark:border-zinc-800">
             <div className="flex items-center justify-between text-[11px]">
               <span className="font-semibold text-slate-700 dark:text-zinc-300">
                 Outline Border / बॉर्डर
               </span>
               <span className="font-mono tabular-nums font-bold text-amber-700 dark:text-amber-400">
-                {borderWidthPx}px
+                {isBorderEnabled ? `Black · ${borderWidthPx}px` : "None"}
               </span>
             </div>
-            <div className="flex items-center gap-1.5">
+
+            <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800">
               <button
                 type="button"
-                onClick={() => onChangeConfig({ borderWidthPx: Math.max(0, borderWidthPx - 1) })}
-                className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
+                onClick={() =>
+                  onChangeConfig({
+                    borderColor: "#000000",
+                    borderWidthPx: Math.max(1, lastBorderWidthRef.current || 1),
+                  })
+                }
+                className={`py-1 px-2 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  isBorderEnabled
+                    ? "bg-amber-600 text-white shadow-xs"
+                    : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
+                }`}
               >
-                <Minus className="w-3 h-3" />
+                <span className="w-2.5 h-2.5 rounded-full bg-black border border-white/70 shrink-0" />
+                <span>Black</span>
               </button>
-              <input
-                type="range"
-                min="0"
-                max="8"
-                value={borderWidthPx}
-                onChange={(e) => onChangeConfig({ borderWidthPx: parseInt(e.target.value, 10) })}
-                className="flex-1 h-1.5 bg-slate-200 dark:bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-amber-600"
-              />
               <button
                 type="button"
-                onClick={() => onChangeConfig({ borderWidthPx: Math.min(8, borderWidthPx + 1) })}
-                className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
+                onClick={() => {
+                  if (borderWidthPx > 0) lastBorderWidthRef.current = borderWidthPx;
+                  onChangeConfig({ borderColor: "none", borderWidthPx: 0 });
+                }}
+                className={`py-1 px-2 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  !isBorderEnabled
+                    ? "bg-slate-800 dark:bg-zinc-200 text-white dark:text-zinc-900 shadow-xs"
+                    : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
+                }`}
               >
-                <Plus className="w-3 h-3" />
+                <span>None</span>
               </button>
             </div>
 
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-medium text-slate-500 dark:text-zinc-400">
-                Border Color
-              </span>
-              <div className="flex items-center gap-2">
-                {BORDER_COLOR_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.hex}
-                    type="button"
-                    onClick={() => onChangeConfig({ borderColor: opt.hex })}
-                    className={`w-4 h-4 rounded-full border border-slate-300 dark:border-zinc-600 cursor-pointer transition-transform ${
-                      opt.swatchClass
-                    } ${
-                      borderColor === opt.hex
-                        ? "ring-2 ring-amber-500 ring-offset-1 ring-offset-white dark:ring-offset-zinc-900 scale-110"
-                        : "opacity-80 hover:scale-105"
-                    }`}
-                    title={opt.label}
-                    aria-label={`Border color ${opt.label}`}
-                  />
-                ))}
+            {isBorderEnabled && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = Math.max(1, borderWidthPx - 1);
+                    lastBorderWidthRef.current = next;
+                    onChangeConfig({ borderColor: "#000000", borderWidthPx: next });
+                  }}
+                  disabled={borderWidthPx <= 1}
+                  className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0 disabled:opacity-40"
+                  aria-label="Decrease border thickness"
+                >
+                  <Minus className="w-3 h-3" />
+                </button>
+                <input
+                  type="range"
+                  min="1"
+                  max="6"
+                  value={Math.max(1, Math.min(6, borderWidthPx))}
+                  onChange={(e) => {
+                    const next = parseInt(e.target.value, 10);
+                    lastBorderWidthRef.current = next;
+                    onChangeConfig({ borderColor: "#000000", borderWidthPx: next });
+                  }}
+                  className="flex-1 h-1.5 bg-slate-200 dark:bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-amber-600"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = Math.min(6, borderWidthPx + 1);
+                    lastBorderWidthRef.current = next;
+                    onChangeConfig({ borderColor: "#000000", borderWidthPx: next });
+                  }}
+                  disabled={borderWidthPx >= 6}
+                  className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0 disabled:opacity-40"
+                  aria-label="Increase border thickness"
+                >
+                  <Plus className="w-3 h-3" />
+                </button>
               </div>
-            </div>
+            )}
           </div>
 
           {/* 5. Spacing Gap */}
@@ -2016,6 +2426,64 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
             </label>
           </div>
 
+          {/* 6b. Studio Shop Header & Multi-Customer Name Labels */}
+          <div className="pt-2.5 border-t border-slate-100 dark:border-zinc-800 space-y-2">
+            <div className="grid grid-cols-2 gap-1.5">
+              <label className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={shopHeader.enabled}
+                  onChange={(e) =>
+                    setShopHeader((prev) => ({ ...prev, enabled: e.target.checked }))
+                  }
+                  className="w-3.5 h-3.5 rounded accent-amber-600 cursor-pointer shrink-0"
+                />
+                <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 flex items-center gap-1 whitespace-nowrap truncate">
+                  <Store className="w-3 h-3 text-amber-600 shrink-0" />
+                  Shop Header
+                </span>
+              </label>
+
+              <label className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={showCustomerLabels}
+                  onChange={(e) => setShowCustomerLabels(e.target.checked)}
+                  className="w-3.5 h-3.5 rounded accent-amber-600 cursor-pointer shrink-0"
+                />
+                <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 flex items-center gap-1 whitespace-nowrap truncate">
+                  <Users className="w-3 h-3 text-slate-400 shrink-0" />
+                  Name Tags
+                </span>
+              </label>
+            </div>
+
+            {shopHeader.enabled && (
+              <div className="p-2 rounded-xl border border-amber-200/70 dark:border-amber-900/50 bg-amber-50/40 dark:bg-amber-950/20 space-y-1.5">
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={shopHeader.shopName}
+                  onChange={(e) =>
+                    setShopHeader((prev) => ({ ...prev, shopName: e.target.value }))
+                  }
+                  placeholder="Studio / CSC Name (e.g. Sharma Photo Studio)"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-[11px] text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 focus:outline-none focus:border-amber-500"
+                />
+                <input
+                  type="text"
+                  maxLength={30}
+                  value={shopHeader.phone}
+                  onChange={(e) =>
+                    setShopHeader((prev) => ({ ...prev, phone: e.target.value }))
+                  }
+                  placeholder="Phone / WhatsApp (e.g. +91 98765 43210)"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-[11px] text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 focus:outline-none focus:border-amber-500"
+                />
+              </div>
+            )}
+          </div>
+
           {/* 7. Pre-Print Quality Indicator & EXIF Readiness Summary */}
           {photoMetadata && (
             <div className="pt-2.5 border-t border-slate-100 dark:border-zinc-800">
@@ -2047,12 +2515,25 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
         )}
       </div>
 
-      {/* RIGHT DOMINANT PRINT CANVAS STAGE */}
-      <div className="flex-1 min-w-0 lg:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl overflow-hidden flex flex-col">
+      {/* RIGHT DOMINANT PRINT CANVAS STAGE (Pinned on top on mobile for zero-scroll preview) */}
+      <div className="order-1 md:order-2 flex-1 min-w-0 min-h-0 h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl overflow-hidden flex flex-col">
         {/* Stage Header Bar with Mode Switcher + Sheet Specs + Multi-Page Switcher */}
-        <div className="px-4 py-2 border-b border-slate-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 shrink-0 min-h-[44px]">
-          <div className="flex items-center gap-2 flex-wrap">
+        <div className="px-2.5 sm:px-4 py-1.5 sm:py-2 border-b border-slate-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 shrink-0 min-h-[40px] sm:min-h-[44px]">
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
             {modeSwitcher}
+            <button
+              type="button"
+              onClick={() => setMobileSheetToolsOpen((v) => !v)}
+              className={`md:hidden px-2 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                mobileSheetToolsOpen
+                  ? "bg-amber-600 border-amber-600 text-white"
+                  : "bg-slate-50 dark:bg-zinc-950 border-slate-200 dark:border-zinc-800 text-slate-700 dark:text-zinc-200"
+              }`}
+            >
+              <SlidersHorizontal className="w-3 h-3" />
+              <span>{mobileSheetToolsOpen ? "Hide" : "Sheet Setup"}</span>
+              {mobileSheetToolsOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
+            </button>
             {totalSheets > 1 && (
               <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 text-[11px] font-mono tabular-nums">
                 <button
@@ -2061,6 +2542,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                   onClick={() => setActivePageIndex((p) => Math.max(0, p - 1))}
                   className="p-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-300 disabled:opacity-30 cursor-pointer"
                   aria-label="Previous sheet"
+                  data-tip="Previous Sheet"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
                 </button>
@@ -2073,6 +2555,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                   onClick={() => setActivePageIndex((p) => Math.min(totalSheets - 1, p + 1))}
                   className="p-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-300 disabled:opacity-30 cursor-pointer"
                   aria-label="Next sheet"
+                  data-tip="Next Sheet"
                 >
                   <ChevronRight className="w-3.5 h-3.5" />
                 </button>
@@ -2097,11 +2580,11 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
         </div>
 
         {/* Large Studio Drafting-Mat Viewport */}
-        <div className="flex-1 min-h-[340px] flex items-center justify-center p-4 sm:p-6 bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] overflow-hidden">
+        <div className="flex-1 min-h-0 md:min-h-[340px] flex items-center justify-center p-4 sm:p-6 bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] overflow-hidden">
           <div className="bg-white rounded-sm shadow-[0_20px_50px_-14px_rgba(15,23,42,0.3)] dark:shadow-[0_24px_60px_-14px_rgba(0,0,0,0.9)] ring-1 ring-slate-900/12 dark:ring-white/12 overflow-hidden max-w-full max-h-full flex items-center justify-center">
             <canvas
               ref={previewCanvasRef}
-              className="block bg-white max-h-[calc(100vh-235px)] max-w-full w-auto h-auto object-contain"
+              className="block bg-white max-h-full md:max-h-[calc(100dvh-190px)] max-w-full w-auto h-auto object-contain"
             />
           </div>
         </div>
@@ -2132,36 +2615,56 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                   (300 DPI).
                 </div>
               </div>
-              {onApplyOptimalSize &&
-                (printQuality.optimal300WidthMm < photoW ||
-                  printQuality.optimal300HeightMm < photoH) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const preset = printQuality.suggestedPassportPreset;
-                      const usePreset =
-                        preset && preset.widthMm * preset.heightMm < photoW * photoH
-                          ? preset
-                          : null;
-                      if (usePreset) {
-                        onApplyOptimalSize({
-                          preset: usePreset,
-                          widthMm: usePreset.widthMm,
-                          heightMm: usePreset.heightMm,
-                        });
-                      } else {
-                        onApplyOptimalSize({
-                          preset: null,
-                          widthMm: Math.max(15, printQuality.optimal300WidthMm),
-                          heightMm: Math.max(15, printQuality.optimal300HeightMm),
-                        });
-                      }
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-zinc-900 border border-red-300 dark:border-red-800/70 hover:bg-red-100/60 dark:hover:bg-red-950/60 text-red-700 dark:text-red-300 font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-                  >
-                    Use Optimal Size
-                  </button>
-                )}
+              {(() => {
+                const preset = printQuality.suggestedPassportPreset;
+                const usePreset =
+                  preset && preset.widthMm * preset.heightMm < photoW * photoH ? preset : null;
+                const canResizeUsefully =
+                  Boolean(usePreset) ||
+                  (printQuality.optimal300WidthMm >= 20 &&
+                    printQuality.optimal300HeightMm >= 20 &&
+                    (printQuality.optimal300WidthMm < photoW ||
+                      printQuality.optimal300HeightMm < photoH));
+
+                if (!canResizeUsefully && onBackToCrop) {
+                  return (
+                    <button
+                      type="button"
+                      onClick={onBackToCrop}
+                      className="px-2.5 py-1 rounded-lg bg-white dark:bg-zinc-900 border border-red-300 dark:border-red-800/70 hover:bg-red-100/60 dark:hover:bg-red-950/60 text-red-700 dark:text-red-300 font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                    >
+                      AI HD Enhance (Step 1)
+                    </button>
+                  );
+                }
+
+                if (onApplyOptimalSize && canResizeUsefully) {
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (usePreset) {
+                          onApplyOptimalSize({
+                            preset: usePreset,
+                            widthMm: usePreset.widthMm,
+                            heightMm: usePreset.heightMm,
+                          });
+                        } else {
+                          onApplyOptimalSize({
+                            preset: null,
+                            widthMm: Math.max(20, printQuality.optimal300WidthMm),
+                            heightMm: Math.max(20, printQuality.optimal300HeightMm),
+                          });
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-white dark:bg-zinc-900 border border-red-300 dark:border-red-800/70 hover:bg-red-100/60 dark:hover:bg-red-950/60 text-red-700 dark:text-red-300 font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                    >
+                      {usePreset ? `Use ${usePreset.name}` : "Use Optimal Size"}
+                    </button>
+                  );
+                }
+                return null;
+              })()}
             </div>
           )}
 
@@ -2171,52 +2674,73 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
             </div>
           )}
 
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <div className="flex flex-col lg:flex-row lg:flex-wrap items-stretch lg:items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               disabled={isGenerating || totalRequestedPhotos === 0}
               onClick={handleDownloadPdf}
-              className="flex-1 py-2.5 px-4 bg-amber-600 hover:bg-amber-500 active:scale-[0.99] text-white font-semibold rounded-xl text-xs shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50 whitespace-nowrap"
+              className="lg:flex-1 min-w-[200px] py-2 sm:py-2.5 px-3.5 sm:px-4 bg-amber-600 hover:bg-amber-500 active:scale-[0.99] text-white font-semibold rounded-xl text-xs shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50 whitespace-nowrap"
             >
               <FileText className="w-4 h-4 shrink-0" />
-              <span>
+              <span className="truncate">
                 {isGenerating
                   ? "Generating 300 DPI Sheet..."
                   : totalSheets > 1
-                  ? `Download ${totalSheets}-Page Print PDF (Exact mm)`
-                  : "Download Print-Ready PDF (Exact mm Scale)"}
+                  ? `Download ${totalSheets}-Page Print PDF`
+                  : "Download Print-Ready PDF (Exact mm)"}
               </span>
             </button>
 
-            <button
-              type="button"
-              disabled={totalRequestedPhotos === 0}
-              onClick={() => setExportMode("preview")}
-              className="py-2.5 px-3.5 border border-emerald-500/60 bg-emerald-50/70 hover:bg-emerald-100/80 dark:bg-emerald-950/30 dark:hover:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 font-semibold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
-            >
-              <Maximize2 className="w-3.5 h-3.5 shrink-0" />
-              <span>Print Preview</span>
-            </button>
+            <div className="grid grid-cols-4 lg:flex lg:flex-wrap items-center gap-1.5 sm:gap-2">
+              <button
+                type="button"
+                disabled={totalRequestedPhotos === 0}
+                onClick={() => setExportMode("preview")}
+                data-tip="Full-Page Print Preview"
+                data-tip-pos="top"
+                className="py-2 sm:py-2.5 px-2 sm:px-3 border border-emerald-500/60 bg-emerald-50/70 hover:bg-emerald-100/80 dark:bg-emerald-950/30 dark:hover:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 font-semibold rounded-xl text-[11px] sm:text-xs flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
+              >
+                <Maximize2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Preview</span>
+              </button>
 
-            <button
-              type="button"
-              disabled={isGenerating || totalRequestedPhotos === 0}
-              onClick={handleDownloadPng}
-              className="py-2.5 px-3.5 border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 font-semibold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
-            >
-              <Download className="w-3.5 h-3.5 shrink-0" />
-              <span>{totalSheets > 1 ? `Sheet ${safePageIndex + 1} PNG` : "300 DPI PNG"}</span>
-            </button>
+              <button
+                type="button"
+                disabled={isGenerating || totalRequestedPhotos === 0}
+                onClick={handleDownloadPng}
+                data-tip="Download 300 DPI PNG Sheet"
+                data-tip-pos="top"
+                className="py-2 sm:py-2.5 px-2 sm:px-3 border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 font-semibold rounded-xl text-[11px] sm:text-xs flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>{totalSheets > 1 ? `P${safePageIndex + 1} PNG` : "PNG"}</span>
+              </button>
 
-            <button
-              type="button"
-              disabled={isGenerating || totalRequestedPhotos === 0}
-              onClick={handlePrint}
-              className="py-2.5 px-3.5 border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 font-semibold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
-            >
-              <Printer className="w-3.5 h-3.5 shrink-0" />
-              <span>{totalSheets > 1 ? `Print ${totalSheets} Sheets` : "Print Sheet"}</span>
-            </button>
+              <button
+                type="button"
+                disabled={isGenerating || totalRequestedPhotos === 0}
+                onClick={handleSharePng}
+                data-tip="Share 300 DPI Sheet to WhatsApp / Apps"
+                data-tip-pos="top"
+                className="py-2 sm:py-2.5 px-2 sm:px-3 border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 font-semibold rounded-xl text-[11px] sm:text-xs flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
+              >
+                <Share2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Share</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={isGenerating || totalRequestedPhotos === 0}
+                onClick={handlePrint}
+                data-tip="Print Sheet Directly"
+                data-tip-pos="top"
+                data-tip-align="right"
+                className="py-2 sm:py-2.5 px-2 sm:px-3 border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 font-semibold rounded-xl text-[11px] sm:text-xs flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
+              >
+                <Printer className="w-3.5 h-3.5 shrink-0" />
+                <span>Print</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>

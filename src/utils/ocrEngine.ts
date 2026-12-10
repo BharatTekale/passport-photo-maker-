@@ -231,11 +231,59 @@ const DEVANAGARI_FONT_URLS = [
   "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/hind/Hind-Regular.ttf",
   "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/notosansdevanagari/NotoSansDevanagari%5Bwdth%2Cwght%5D.ttf",
 ];
+const DEVANAGARI_FONT_CACHE_NAME = "offline-ocr-tesseract-cache";
 let cachedDevanagariFontBytes: Uint8Array | null = null;
 let lastDevanagariFontFailAt = 0;
 
+async function readCachedDevanagariFont(): Promise<Uint8Array | null> {
+  if (typeof caches === "undefined") return null;
+  try {
+    const cache = await caches.open(DEVANAGARI_FONT_CACHE_NAME);
+    for (const url of DEVANAGARI_FONT_URLS) {
+      const hit = await cache.match(url);
+      if (hit && hit.ok) {
+        const buf = await hit.arrayBuffer();
+        if (buf.byteLength > 20_000) {
+          return new Uint8Array(buf);
+        }
+      }
+    }
+  } catch {
+    // Cache Storage unavailable (e.g., restricted context)
+  }
+  return null;
+}
+
+async function writeCachedDevanagariFont(url: string, bytes: Uint8Array): Promise<void> {
+  if (typeof caches === "undefined") return;
+  try {
+    const cache = await caches.open(DEVANAGARI_FONT_CACHE_NAME);
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    await cache.put(
+      url,
+      new Response(copy.buffer, {
+        headers: { "Content-Type": "font/ttf", "Cache-Control": "public, max-age=31536000" },
+      })
+    );
+  } catch {
+    // Non-fatal if cache quota exceeded
+  }
+}
+
 async function loadDevanagariFontBytes(): Promise<Uint8Array | null> {
   if (cachedDevanagariFontBytes) return cachedDevanagariFontBytes;
+
+  // 1. Offline-first: check persistent Cache Storage before network fetch
+  const fromCache = await readCachedDevanagariFont();
+  if (fromCache) {
+    cachedDevanagariFontBytes = fromCache;
+    return cachedDevanagariFontBytes;
+  }
+
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return null;
+  }
   if (Date.now() - lastDevanagariFontFailAt < 30_000) return null;
 
   for (const url of DEVANAGARI_FONT_URLS) {
@@ -247,7 +295,9 @@ async function loadDevanagariFontBytes(): Promise<Uint8Array | null> {
         if (!res.ok) continue;
         const buf = await res.arrayBuffer();
         if (buf.byteLength > 20_000) {
-          cachedDevanagariFontBytes = new Uint8Array(buf);
+          const bytes = new Uint8Array(buf);
+          cachedDevanagariFontBytes = bytes;
+          void writeCachedDevanagariFont(url, bytes);
           return cachedDevanagariFontBytes;
         }
       } finally {
@@ -259,6 +309,15 @@ async function loadDevanagariFontBytes(): Promise<Uint8Array | null> {
   }
   lastDevanagariFontFailAt = Date.now();
   return null;
+}
+
+/**
+ * Warms the Devanagari TTF font into Cache Storage silently while online
+ * so future offline Hindi searchable PDF exports embed real Devanagari glyphs.
+ */
+export async function prewarmDevanagariFontCache(): Promise<boolean> {
+  const bytes = await loadDevanagariFontBytes();
+  return Boolean(bytes && bytes.byteLength > 20_000);
 }
 
 function hasNonAsciiChars(text: string): boolean {

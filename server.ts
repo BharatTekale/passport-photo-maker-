@@ -4,8 +4,10 @@
  */
 
 import express, { Request, Response, NextFunction } from "express";
+import crypto from "crypto";
 import http from "http";
 import path from "path";
+import zlib from "zlib";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import dotenv from "dotenv";
@@ -14,7 +16,9 @@ import dotenv from "dotenv";
 dotenv.config();
 
 const app = express();
-const PORT = Number(process.env.PORT) || 3000;
+app.disable("x-powered-by");
+app.set("trust proxy", 1);
+const PORT = 3000;
 
 const ALLOWED_IMAGE_MIMES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
 const MAX_PROMPT_LENGTH = 1500;
@@ -27,21 +31,27 @@ const RATE_LIMIT_MAX_REQUESTS = 25;
 // Lightweight in-memory per-IP rate limiter for AI endpoints
 const aiRateLimitMap = new Map<string, number[]>();
 
+function pruneRateLimitMap(now: number): void {
+  for (const [key, timestamps] of aiRateLimitMap.entries()) {
+    const fresh = timestamps.filter((t) => now - t < RATE_LIMIT_WINDOW_MS);
+    if (fresh.length === 0) aiRateLimitMap.delete(key);
+    else aiRateLimitMap.set(key, fresh);
+  }
+}
+
+// Periodic background cleanup so stale IP records are evicted even under steady low traffic
+setInterval(() => {
+  if (aiRateLimitMap.size > 0) {
+    pruneRateLimitMap(Date.now());
+  }
+}, RATE_LIMIT_WINDOW_MS).unref();
+
 function aiRateLimiter(req: Request, res: Response, next: NextFunction): void {
   const now = Date.now();
-  const forwarded = req.headers["x-forwarded-for"];
-  const rawIp =
-    (typeof forwarded === "string" ? forwarded.split(",")[0]?.trim() : undefined) ||
-    req.socket.remoteAddress ||
-    "unknown";
+  const rawIp = req.ip || req.socket.remoteAddress || "unknown";
 
-  // Periodically prune stale IP entries to keep memory bounded
   if (aiRateLimitMap.size > 500) {
-    for (const [key, timestamps] of aiRateLimitMap.entries()) {
-      const fresh = timestamps.filter((t) => now - t < RATE_LIMIT_WINDOW_MS);
-      if (fresh.length === 0) aiRateLimitMap.delete(key);
-      else aiRateLimitMap.set(key, fresh);
-    }
+    pruneRateLimitMap(now);
   }
 
   const recent = (aiRateLimitMap.get(rawIp) || []).filter((t) => now - t < RATE_LIMIT_WINDOW_MS);
@@ -60,17 +70,183 @@ function aiRateLimiter(req: Request, res: Response, next: NextFunction): void {
   next();
 }
 
-// Baseline response security headers (iframe-compatible)
+const COMPRESSIBLE_CONTENT_TYPE_RE =
+  /^(?:text\/|application\/(?:javascript|x-javascript|json|wasm|manifest\+json|xml)|image\/svg\+xml)/i;
+
+// Zero-dependency streaming Brotli/Gzip compression for JS, CSS, JSON, SVG, and WASM payloads
+app.use((req: Request, res: Response, next: NextFunction) => {
+  if (req.method !== "GET" && req.method !== "POST") {
+    next();
+    return;
+  }
+  if (req.headers.range) {
+    next();
+    return;
+  }
+
+  const acceptEncoding = String(req.headers["accept-encoding"] || "").toLowerCase();
+  const encoding: "br" | "gzip" | null = acceptEncoding.includes("br")
+    ? "br"
+    : acceptEncoding.includes("gzip")
+    ? "gzip"
+    : null;
+
+  if (!encoding) {
+    next();
+    return;
+  }
+
+  const origWrite = res.write.bind(res) as (...args: any[]) => boolean;
+  const origEnd = res.end.bind(res) as (...args: any[]) => Response;
+  const origWriteHead = res.writeHead.bind(res) as (...args: any[]) => Response;
+
+  let compressor: zlib.BrotliCompress | zlib.Gzip | null = null;
+  let compressionDecided = false;
+
+  const decideCompression = (): boolean => {
+    if (compressionDecided) return compressor !== null;
+    compressionDecided = true;
+
+    const status = res.statusCode;
+    if (status < 200 || status >= 300 || status === 204) return false;
+    if (res.getHeader("Content-Encoding")) return false;
+
+    const contentType = String(res.getHeader("Content-Type") || "");
+    if (!COMPRESSIBLE_CONTENT_TYPE_RE.test(contentType)) return false;
+
+    const rawLength = res.getHeader("Content-Length");
+    if (rawLength !== undefined && Number(rawLength) < 1024) return false;
+
+    res.removeHeader("Content-Length");
+    res.setHeader("Content-Encoding", encoding);
+    const existingVary = String(res.getHeader("Vary") || "");
+    if (!existingVary.toLowerCase().includes("accept-encoding")) {
+      res.setHeader("Vary", existingVary ? `${existingVary}, Accept-Encoding` : "Accept-Encoding");
+    }
+
+    compressor =
+      encoding === "br"
+        ? zlib.createBrotliCompress({
+            params: {
+              [zlib.constants.BROTLI_PARAM_QUALITY]: 4,
+            },
+          })
+        : zlib.createGzip({ level: 6 });
+
+    compressor.on("data", (chunk: Buffer) => {
+      if (!res.writableEnded && !res.destroyed) {
+        origWrite(chunk);
+      }
+    });
+    compressor.on("drain", () => {
+      if (!res.writableEnded && !res.destroyed) {
+        res.emit("drain");
+      }
+    });
+    compressor.on("end", () => {
+      if (!res.writableEnded && !res.destroyed) {
+        origEnd();
+      }
+    });
+    compressor.on("error", () => {
+      if (!res.writableEnded && !res.destroyed) origEnd();
+    });
+    res.once("close", () => {
+      if (compressor && !compressor.destroyed) {
+        compressor.destroy();
+      }
+    });
+
+    return true;
+  };
+
+  res.writeHead = function patchedWriteHead(
+    statusCode: number,
+    reasonOrHeaders?: any,
+    maybeHeaders?: any
+  ): Response {
+    res.statusCode = statusCode;
+    const headersObj =
+      typeof reasonOrHeaders === "object" && reasonOrHeaders !== null
+        ? reasonOrHeaders
+        : typeof maybeHeaders === "object" && maybeHeaders !== null
+        ? maybeHeaders
+        : null;
+    if (headersObj) {
+      for (const [k, v] of Object.entries(headersObj)) {
+        if (v !== undefined) res.setHeader(k, v as any);
+      }
+    }
+    decideCompression();
+    return origWriteHead(statusCode);
+  } as any;
+
+  res.write = function patchedWrite(chunk: any, encodingOrCb?: any, cb?: any): boolean {
+    if (decideCompression() && compressor) {
+      return compressor.write(chunk, encodingOrCb, cb);
+    }
+    return origWrite(chunk, encodingOrCb, cb);
+  } as any;
+
+  res.end = function patchedEnd(chunk?: any, encodingOrCb?: any, cb?: any): Response {
+    if (!compressionDecided && chunk !== undefined && typeof chunk !== "function") {
+      const byteLen = Buffer.isBuffer(chunk) ? chunk.length : Buffer.byteLength(String(chunk));
+      if (byteLen < 1024 && !res.getHeader("Content-Length")) {
+        compressionDecided = true;
+        return origEnd(chunk, encodingOrCb, cb);
+      }
+    }
+    if (decideCompression() && compressor) {
+      if (typeof chunk === "function") {
+        compressor.end(chunk);
+      } else {
+        compressor.end(chunk, encodingOrCb, cb);
+      }
+      return res;
+    }
+    return origEnd(chunk, encodingOrCb, cb);
+  } as any;
+
+  next();
+});
+
+// Forward-compatible API versioning: map /api/v1/* seamlessly to /api/* handlers
+app.use((req: Request, _res: Response, next: NextFunction) => {
+  if (req.url === "/api/v1" || req.url.startsWith("/api/v1/")) {
+    req.url = req.url.replace(/^\/api\/v1(?=\/|$)/, "/api");
+  }
+  next();
+});
+
+// Baseline response security headers (iframe-compatible) & lightweight structured API request telemetry
 app.use((req: Request, res: Response, next: NextFunction) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-  if (req.path.startsWith("/mediapipe/")) {
-    res.setHeader("Cache-Control", "public, max-age=86400");
-    if (req.path.endsWith(".wasm")) {
-      res.setHeader("Content-Type", "application/wasm");
-    } else if (req.path.endsWith(".tflite")) {
-      res.setHeader("Content-Type", "application/octet-stream");
-    }
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+  res.setHeader("Permissions-Policy", "camera=(self), microphone=(), geolocation=()");
+  if (process.env.NODE_ENV === "production") {
+    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  }
+  if (req.path.startsWith("/api/")) {
+    const requestId = crypto.randomBytes(6).toString("hex");
+    const startedAt = process.hrtime.bigint();
+    res.setHeader("X-Request-Id", requestId);
+    res.setHeader("X-API-Version", "1");
+    res.setHeader("Cache-Control", "no-store");
+    res.once("finish", () => {
+      const durationMs = Number(process.hrtime.bigint() - startedAt) / 1e6;
+      console.log(
+        JSON.stringify({
+          level: res.statusCode >= 500 ? "error" : res.statusCode >= 400 ? "warn" : "info",
+          event: "api_request",
+          requestId,
+          method: req.method,
+          path: req.path,
+          status: res.statusCode,
+          durationMs: Math.round(durationMs * 10) / 10,
+        })
+      );
+    });
   }
   next();
 });
@@ -118,6 +294,42 @@ function getGeminiClient(): GoogleGenAI {
   return aiClient;
 }
 
+function detectImageMagicMime(base64Data: string): string | null {
+  try {
+    const headerBuf = Buffer.from(base64Data.slice(0, 32), "base64");
+    if (headerBuf.length < 12) return null;
+    // JPEG: FF D8 FF
+    if (headerBuf[0] === 0xff && headerBuf[1] === 0xd8 && headerBuf[2] === 0xff) {
+      return "image/jpeg";
+    }
+    // PNG: 89 50 4E 47 0D 0A 1A 0A
+    if (
+      headerBuf[0] === 0x89 &&
+      headerBuf[1] === 0x50 &&
+      headerBuf[2] === 0x4e &&
+      headerBuf[3] === 0x47
+    ) {
+      return "image/png";
+    }
+    // WEBP: RIFF....WEBP
+    if (
+      headerBuf[0] === 0x52 &&
+      headerBuf[1] === 0x49 &&
+      headerBuf[2] === 0x46 &&
+      headerBuf[3] === 0x46 &&
+      headerBuf[8] === 0x57 &&
+      headerBuf[9] === 0x45 &&
+      headerBuf[10] === 0x42 &&
+      headerBuf[11] === 0x50
+    ) {
+      return "image/webp";
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 function parseBase64Image(image: string): { mimeType: string; base64Data: string } | null {
   if (typeof image !== "string" || image.length === 0 || image.length > MAX_BASE64_LENGTH) {
     return null;
@@ -130,18 +342,23 @@ function parseBase64Image(image: string): { mimeType: string; base64Data: string
     if (!ALLOWED_IMAGE_MIMES.has(rawMime)) {
       return null;
     }
-    const normalizedMime = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
+    const cleanBase64 = dataUriMatch[2].replace(/\s+/g, "");
+    const detectedMime = detectImageMagicMime(cleanBase64);
+    if (!detectedMime) return null;
     return {
-      mimeType: normalizedMime,
-      base64Data: dataUriMatch[2].replace(/\s+/g, ""),
+      mimeType: detectedMime,
+      base64Data: cleanBase64,
     };
   }
 
-  // Raw base64 payload fallback (validated strictly for base64 alphabet)
+  // Raw base64 payload fallback (validated strictly for base64 alphabet + magic bytes)
   if (/^[A-Za-z0-9+/=\s]+$/.test(trimmed)) {
+    const cleanBase64 = trimmed.replace(/\s+/g, "");
+    const detectedMime = detectImageMagicMime(cleanBase64);
+    if (!detectedMime) return null;
     return {
-      mimeType: "image/jpeg",
-      base64Data: trimmed.replace(/\s+/g, ""),
+      mimeType: detectedMime,
+      base64Data: cleanBase64,
     };
   }
 
@@ -238,6 +455,31 @@ function extractImageFromResponse(response: any): { image: string | null; text: 
   return { image, text };
 }
 
+function getGeminiErrorStatus(error: any): number {
+  const msg = String(error?.message || error);
+  if (msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED") || msg.toLowerCase().includes("quota")) {
+    return 429;
+  }
+  if (msg.includes("DEADLINE_EXCEEDED") || msg.toLowerCase().includes("timed out")) {
+    return 504;
+  }
+  if (msg.includes("503") || msg.includes("UNAVAILABLE")) {
+    return 503;
+  }
+  if (msg.includes("SAFETY") || msg.includes("BLOCKED")) {
+    return 422;
+  }
+  if (
+    msg.includes("403") ||
+    msg.includes("PERMISSION_DENIED") ||
+    msg.includes("API_KEY_INVALID") ||
+    msg.includes("GEMINI_API_KEY is not configured")
+  ) {
+    return 503;
+  }
+  return 500;
+}
+
 function formatGeminiError(error: any): string {
   const msg = error?.message || String(error);
   if (
@@ -246,6 +488,9 @@ function formatGeminiError(error: any): string {
     msg.toLowerCase().includes("quota")
   ) {
     return "AI Quota Exceeded (एआई कोटा समाप्त हो गया है). You can use our instant offline Auto-Remove BG, HD Deblur, and Magic Eraser tools with zero delay.";
+  }
+  if (msg.includes("DEADLINE_EXCEEDED") || msg.toLowerCase().includes("timed out")) {
+    return "AI server took too long to respond. Please retry or use our instant offline Auto-Enhance & BG tools.";
   }
   if (
     msg.includes("403") ||
@@ -266,6 +511,8 @@ app.get("/api/health", (_req: Request, res: Response) => {
   res.json({
     status: "ok",
     hasApiKey: !!process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== "MY_GEMINI_API_KEY",
+    uptimeSec: Math.round(process.uptime()),
+    compression: "br,gzip",
     timestamp: new Date().toISOString(),
   });
 });
@@ -319,7 +566,7 @@ Do not alter facial features, skin texture, gaze, or expression. Keep the portra
     }
   } catch (error: any) {
     console.error("AI Background Removal failed:", error);
-    res.status(500).json({ error: formatGeminiError(error) });
+    res.status(getGeminiErrorStatus(error)).json({ error: formatGeminiError(error) });
   }
 });
 
@@ -336,10 +583,11 @@ app.post("/api/gemini/enhance", async (req: Request, res: Response) => {
     const ai = getGeminiClient();
     const targetAspect = normalizeAspectRatio(aspectRatio);
 
-    const prompt = `Enhance this portrait to crisp professional passport-studio photo quality:
-- Balance uneven shadows on the face and neck with soft, diffused front studio lighting.
-- Improve image sharpness, clarity, and natural true-to-life skin color balance without plastic airbrushing.
-- Remove glare on glasses or harsh reflections while keeping the person's exact identity, facial features, hairstyle, clothing, and background completely faithful to the original.`;
+    const prompt = `Restore and upscale this portrait photo to razor-sharp, crystal-clear professional passport-studio DSLR quality:
+- Reconstruct crisp natural focus on the eyes, eyelashes, eyebrows, lips, hairline, and clothing edges, eliminating blur, low-resolution pixelation, JPEG compression blocks, and scanned-photo softness.
+- Remove dull milky haze and unnatural yellow, green, or dim indoor color casts; apply clean, even, diffused front studio lighting with balanced natural skin tones and subtle studio contrast.
+- Remove harsh glare on glasses or uneven shadows on the face and neck without plastic airbrushing.
+- STRICT IDENTITY RULE: Keep the exact same person — preserve identical facial geometry, eye shape, nose, mouth, bindi/marks, hairstyle, clothing design, expression, and background without changing who the person is.`;
 
     const response = await generateImageWithRetry(ai, {
       model: "gemini-3.1-flash-lite-image",
@@ -368,11 +616,11 @@ app.post("/api/gemini/enhance", async (req: Request, res: Response) => {
     }
   } catch (error: any) {
     console.error("AI Studio Enhance failed:", error);
-    res.status(500).json({ error: formatGeminiError(error) });
+    res.status(getGeminiErrorStatus(error)).json({ error: formatGeminiError(error) });
   }
 });
 
-// API: Create & Edit Images with Text Prompts (gemini-nano-banana-2.1)
+// API: Create & Edit Images with Text Prompts (gemini-nano-banana-3)
 app.post("/api/gemini/image-studio", async (req: Request, res: Response) => {
   try {
     const { prompt, image, aspectRatio, imageSize } = req.body ?? {};
@@ -398,7 +646,7 @@ app.post("/api/gemini/image-studio", async (req: Request, res: Response) => {
     parts.push({ text: sanitizedPrompt });
 
     const response = await generateImageWithRetry(ai, {
-      model: "gemini-nano-banana-2.1",
+      model: "gemini-nano-banana-3",
       contents: { parts },
       config: {
         imageConfig: {
@@ -414,7 +662,7 @@ app.post("/api/gemini/image-studio", async (req: Request, res: Response) => {
         success: true,
         image: generatedImage,
         text: captionText,
-        model: "gemini-nano-banana-2.1",
+        model: "gemini-nano-banana-3",
       });
     } else {
       res.status(502).json({
@@ -425,7 +673,7 @@ app.post("/api/gemini/image-studio", async (req: Request, res: Response) => {
     }
   } catch (error: any) {
     console.error("Image Studio generation failed:", error);
-    res.status(500).json({ error: formatGeminiError(error) });
+    res.status(getGeminiErrorStatus(error)).json({ error: formatGeminiError(error) });
   }
 });
 
@@ -475,7 +723,7 @@ Rules:
     });
   } catch (error: any) {
     console.error("AI HD OCR failed:", error);
-    res.status(500).json({ error: formatGeminiError(error) });
+    res.status(getGeminiErrorStatus(error)).json({ error: formatGeminiError(error) });
   }
 });
 
@@ -514,15 +762,42 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), "dist");
-    app.use(express.static(distPath));
+    app.use(
+      "/assets",
+      express.static(path.join(distPath, "assets"), {
+        maxAge: "1y",
+        immutable: true,
+      })
+    );
+    app.use(
+      express.static(distPath, {
+        setHeaders(res, filePath) {
+          if (filePath.endsWith("index.html") || filePath.endsWith("sw.js")) {
+            res.setHeader("Cache-Control", "no-cache");
+          }
+        },
+      })
+    );
     app.get("*", (_req: Request, res: Response) => {
+      res.setHeader("Cache-Control", "no-cache");
       res.sendFile(path.join(distPath, "index.html"));
     });
   }
 
+  // Prevent premature connection drops on large high-DPI image uploads
+  httpServer.keepAliveTimeout = 65_000;
+  httpServer.headersTimeout = 66_000;
+
   httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on port ${PORT}`);
   });
+
+  const gracefulShutdown = () => {
+    httpServer.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
+  process.once("SIGTERM", gracefulShutdown);
+  process.once("SIGINT", gracefulShutdown);
 }
 
 startServer();

@@ -1,10 +1,10 @@
 /**
- * Offline Neural Multi-Background Portrait Segmentation Engine
+ * Neural Multi-Background Portrait Segmentation Engine (CDN + PWA Offline Cache)
  *
- * Uses MediaPipe's multiclass selfie segmentation model (locally hosted in /mediapipe/)
- * combined with an O(N) separable Guided Filter and connected-component cleanup to cleanly
- * separate people (hair, hats/beanies, glasses, fur collars, jackets) from ANY complex
- * multi-color outdoor or indoor background completely offline in the browser.
+ * Uses MediaPipe's multiclass selfie segmentation model fetched from version-locked
+ * CDN endpoints and cached persistently in Browser Cache Storage + PWA Workbox
+ * CacheFirst storage so subsequent runs work 100% offline while keeping the Git
+ * repository lightweight (~2 MB instead of 47 MB).
  */
 
 import { FilesetResolver, ImageSegmenter } from "@mediapipe/tasks-vision";
@@ -16,19 +16,100 @@ export interface NeuralMatteResult {
   height: number;
 }
 
-const WASM_ROOT = "/mediapipe/wasm";
-const MODEL_PATH = "/mediapipe/selfie_multiclass_256x256.tflite";
+const MEDIAPIPE_VISION_VERSION = "1.2.3";
+export const MEDIAPIPE_WASM_CDN_ROOTS = [
+  `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_VISION_VERSION}/wasm`,
+  `https://unpkg.com/@mediapipe/tasks-vision@${MEDIAPIPE_VISION_VERSION}/wasm`,
+] as const;
+
+export const MEDIAPIPE_MODEL_CDN_URL =
+  "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite";
+
+const MODEL_CACHE_NAME = "mediapipe-portrait-model-cache";
+
+type VisionFileset = Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>>;
 
 let segmenterPromise: Promise<ImageSegmenter> | null = null;
 let segmenterInstance: ImageSegmenter | null = null;
 
-async function createSegmenter(delegate: "GPU" | "CPU"): Promise<ImageSegmenter> {
-  const vision = await FilesetResolver.forVisionTasks(WASM_ROOT);
+/**
+ * Loads the MediaPipe portrait `.tflite` model bytes with Cache Storage persistence
+ * so offline repeat runs work immediately even outside Workbox navigation scope.
+ */
+async function loadCachedModelBuffer(): Promise<Uint8Array | null> {
+  const canUseCache = typeof window !== "undefined" && "caches" in window;
+  if (canUseCache) {
+    try {
+      const cache = await window.caches.open(MODEL_CACHE_NAME);
+      const cached = await cache.match(MEDIAPIPE_MODEL_CDN_URL);
+      if (cached && cached.ok) {
+        const buf = await cached.arrayBuffer();
+        if (buf.byteLength > 100_000) {
+          return new Uint8Array(buf);
+        }
+      }
+    } catch {
+      // Ignore cache read failures (e.g. private browsing restrictions)
+    }
+  }
+
+  try {
+    const res = await fetch(MEDIAPIPE_MODEL_CDN_URL, { mode: "cors" });
+    if (!res.ok) {
+      throw new Error(`Model CDN HTTP ${res.status}`);
+    }
+    if (canUseCache) {
+      try {
+        const cache = await window.caches.open(MODEL_CACHE_NAME);
+        await cache.put(MEDIAPIPE_MODEL_CDN_URL, res.clone());
+      } catch {
+        // Ignore quota/storage errors; Workbox or memory still handles runtime
+      }
+    }
+    const buf = await res.arrayBuffer();
+    return buf.byteLength > 100_000 ? new Uint8Array(buf) : null;
+  } catch (err) {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      throw new Error(
+        "Portrait AI model is not cached offline yet. Connect online once to cache it automatically, or use the offline Magic Wand / Brush cutout tools."
+      );
+    }
+    throw err;
+  }
+}
+
+/**
+ * Resolves the MediaPipe WASM fileset using the primary CDN with automatic mirror fallback.
+ */
+async function resolveVisionFileset(): Promise<VisionFileset> {
+  let lastErr: unknown = null;
+  for (const wasmRoot of MEDIAPIPE_WASM_CDN_ROOTS) {
+    try {
+      return await FilesetResolver.forVisionTasks(wasmRoot);
+    } catch (err) {
+      lastErr = err;
+      console.warn(`MediaPipe WASM root failed (${wasmRoot}), trying mirror:`, err);
+    }
+  }
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    throw new Error(
+      "Portrait AI runtime is not cached offline yet. Connect online once to cache it automatically, or use the offline Magic Wand / Brush cutout tools."
+    );
+  }
+  throw lastErr ?? new Error("Unable to load MediaPipe Vision WASM runtime from CDN.");
+}
+
+async function createSegmenter(
+  vision: VisionFileset,
+  modelBytes: Uint8Array | null,
+  delegate: "GPU" | "CPU"
+): Promise<ImageSegmenter> {
+  const baseOptions = modelBytes
+    ? { modelAssetBuffer: new Uint8Array(modelBytes), delegate }
+    : { modelAssetPath: MEDIAPIPE_MODEL_CDN_URL, delegate };
+
   return ImageSegmenter.createFromOptions(vision, {
-    baseOptions: {
-      modelAssetPath: MODEL_PATH,
-      delegate,
-    },
+    baseOptions,
     runningMode: "IMAGE",
     outputCategoryMask: false,
     outputConfidenceMasks: true,
@@ -36,20 +117,25 @@ async function createSegmenter(delegate: "GPU" | "CPU"): Promise<ImageSegmenter>
 }
 
 /**
- * Lazily initializes and caches the local MediaPipe ImageSegmenter.
- * Automatically falls back from GPU WebGL delegate to CPU WASM if needed.
+ * Lazily initializes and caches the MediaPipe ImageSegmenter.
+ * Uses version-locked CDN + PWA Cache Storage for offline reuse and falls back
+ * cleanly from WebGL GPU delegate to CPU WASM if needed.
  */
 export async function getPortraitSegmenter(): Promise<ImageSegmenter> {
   if (segmenterInstance) return segmenterInstance;
   if (!segmenterPromise) {
     segmenterPromise = (async () => {
+      const [vision, modelBytes] = await Promise.all([
+        resolveVisionFileset(),
+        loadCachedModelBuffer(),
+      ]);
       try {
-        const gpuSeg = await createSegmenter("GPU");
+        const gpuSeg = await createSegmenter(vision, modelBytes, "GPU");
         segmenterInstance = gpuSeg;
         return gpuSeg;
       } catch (gpuErr) {
         console.warn("MediaPipe GPU delegate unavailable, falling back to CPU:", gpuErr);
-        const cpuSeg = await createSegmenter("CPU");
+        const cpuSeg = await createSegmenter(vision, modelBytes, "CPU");
         segmenterInstance = cpuSeg;
         return cpuSeg;
       }

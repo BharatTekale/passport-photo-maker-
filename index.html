@@ -2,31 +2,77 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Passport Photo Maker — Studio & Secure PDF Suite</title>
     <meta
       name="description"
-      content="एक क्लिक में बैकग्राउंड बदलें, ब्लर फोटो को HD क्लियर करें, ऑटो-क्रॉप करें और A4/A6 शीट पर 300 DPI कटिंग लाइन्स के साथ प्रिंट लेआउट बनाएं। Professional passport photo maker, offline HD deblur, Govt form KB compressor, and e-Aadhaar PDF studio."
+      content="Offline-first 300 DPI Passport Photo Maker, HD deblur, Govt exam KB compressor, CR80 PVC ID scanner, and e-Aadhaar PDF studio. Free & private on-device."
     />
+    <meta name="robots" content="index, follow" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="en_IN" />
+    <meta property="og:site_name" content="Passport Photo Maker Studio" />
     <meta property="og:title" content="Passport Photo Maker — Studio & Secure PDF Suite" />
     <meta
       property="og:description"
-      content="Professional passport photo maker with offline HD deblur, edge defringe, studio backdrop palette, Govt form KB compressor, 300 DPI print sheets, and e-Aadhaar PDF signature studio."
+      content="Create 300 DPI passport photo sheets, offline HD deblur, Govt exam KB compression, CR80 PVC ID cards, and signed e-Aadhaar PDFs privately in your browser."
     />
-    <meta name="theme-color" content="#d97706" />
+    <meta property="og:image" content="/pwa-512x512.png" />
+    <meta property="og:image:alt" content="Passport Photo Maker Studio and Secure PDF Suite icon" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Passport Photo Maker — Studio & Secure PDF Suite" />
+    <meta
+      name="twitter:description"
+      content="Offline-first 300 DPI Passport Photo Maker, Govt exam KB compressor, CR80 PVC ID card studio, and e-Aadhaar PDF toolkit."
+    />
+    <meta name="twitter:image" content="/pwa-512x512.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Passport Photo Maker — Studio & Secure PDF Suite",
+        "applicationCategory": "DesignApplication",
+        "operatingSystem": "Any",
+        "browserRequirements": "Requires JavaScript and HTML5 Canvas",
+        "inLanguage": ["en", "hi"],
+        "description": "Offline-first 300 DPI Passport Photo Maker, HD deblur, Government exam KB photo compressor, CR80 PVC ID card scanner, and e-Aadhaar PDF studio.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "INR"
+        },
+        "featureList": [
+          "300 DPI Passport Photo & Multi-Photo Print Sheets (A4, A6, 4x6)",
+          "Offline Neural Background Removal & Studio Backdrop Palette",
+          "Indian Government Exam Exact KB Photo & Signature Compressor",
+          "CR80 PVC Aadhaar & PAN Smart Card Maker with Printer Calibration",
+          "Hybrid Hindi & English OCR with Searchable PDF Export",
+          "Secure Client-Side PDF Editor, Merge, Split, Lock, and e-Aadhaar Studio"
+        ]
+      }
+    </script>
+    <meta name="theme-color" content="#ffffff" />
+    <script>
+      (function () {
+        try {
+          var stored = window.localStorage.getItem("studio-theme");
+          var isDark =
+            stored === "dark" ||
+            (!stored && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+          if (isDark) {
+            document.documentElement.classList.add("dark");
+          }
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute("content", isDark ? "#09090b" : "#ffffff");
+        } catch (e) {}
+      })();
+    </script>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="PhotoStudio" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <script>
-      window.__deferredPWAInstallPrompt = null;
-      window.addEventListener("beforeinstallprompt", function (e) {
-        e.preventDefault();
-        window.__deferredPWAInstallPrompt = e;
-      });
-    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

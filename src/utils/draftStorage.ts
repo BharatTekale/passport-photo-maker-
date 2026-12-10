@@ -68,6 +68,19 @@ function openDraftsDb(): Promise<IDBDatabase> {
   });
 }
 
+async function withDraftsDb<T>(fn: (db: IDBDatabase) => Promise<T>): Promise<T> {
+  const db = await openDraftsDb();
+  try {
+    return await fn(db);
+  } finally {
+    try {
+      db.close();
+    } catch {
+      // ignore close errors
+    }
+  }
+}
+
 export async function saveWorkspaceDraft<T>(
   key: DraftWorkspaceKey,
   label: string,
@@ -75,22 +88,24 @@ export async function saveWorkspaceDraft<T>(
   payload: T
 ): Promise<void> {
   try {
-    const db = await openDraftsDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readwrite");
-      const store = tx.objectStore(STORE_NAME);
-      const record: SavedDraftRecord<T> = {
-        key,
-        updatedAt: Date.now(),
-        itemCount,
-        label,
-        payload,
-      };
-      store.put(record);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-    db.close();
+    await withDraftsDb(
+      (db) =>
+        new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(STORE_NAME, "readwrite");
+          const store = tx.objectStore(STORE_NAME);
+          const record: SavedDraftRecord<T> = {
+            key,
+            updatedAt: Date.now(),
+            itemCount,
+            label,
+            payload,
+          };
+          store.put(record);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error || new Error("IndexedDB write error"));
+          tx.onabort = () => reject(tx.error || new Error("IndexedDB write aborted"));
+        })
+    );
   } catch {
     // Gracefully ignore storage quota / private mode failures
   }
@@ -100,16 +115,17 @@ export async function loadWorkspaceDraft<T>(
   key: DraftWorkspaceKey
 ): Promise<SavedDraftRecord<T> | null> {
   try {
-    const db = await openDraftsDb();
-    const record = await new Promise<SavedDraftRecord<T> | null>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readonly");
-      const store = tx.objectStore(STORE_NAME);
-      const req = store.get(key);
-      req.onsuccess = () => resolve((req.result as SavedDraftRecord<T>) || null);
-      req.onerror = () => reject(req.error);
-    });
-    db.close();
-    return record;
+    return await withDraftsDb(
+      (db) =>
+        new Promise<SavedDraftRecord<T> | null>((resolve, reject) => {
+          const tx = db.transaction(STORE_NAME, "readonly");
+          const store = tx.objectStore(STORE_NAME);
+          const req = store.get(key);
+          req.onsuccess = () => resolve((req.result as SavedDraftRecord<T>) || null);
+          req.onerror = () => reject(req.error);
+          tx.onabort = () => reject(tx.error || new Error("IndexedDB read aborted"));
+        })
+    );
   } catch {
     return null;
   }
@@ -117,15 +133,17 @@ export async function loadWorkspaceDraft<T>(
 
 export async function listSavedDraftSummaries(): Promise<DraftSummary[]> {
   try {
-    const db = await openDraftsDb();
-    const records = await new Promise<SavedDraftRecord[]>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readonly");
-      const store = tx.objectStore(STORE_NAME);
-      const req = store.getAll();
-      req.onsuccess = () => resolve((req.result as SavedDraftRecord[]) || []);
-      req.onerror = () => reject(req.error);
-    });
-    db.close();
+    const records = await withDraftsDb(
+      (db) =>
+        new Promise<SavedDraftRecord[]>((resolve, reject) => {
+          const tx = db.transaction(STORE_NAME, "readonly");
+          const store = tx.objectStore(STORE_NAME);
+          const req = store.getAll();
+          req.onsuccess = () => resolve((req.result as SavedDraftRecord[]) || []);
+          req.onerror = () => reject(req.error);
+          tx.onabort = () => reject(tx.error || new Error("IndexedDB list aborted"));
+        })
+    );
     return records
       .filter((r) => r && r.itemCount > 0)
       .sort((a, b) => b.updatedAt - a.updatedAt)
@@ -142,14 +160,16 @@ export async function listSavedDraftSummaries(): Promise<DraftSummary[]> {
 
 export async function clearWorkspaceDraft(key: DraftWorkspaceKey): Promise<void> {
   try {
-    const db = await openDraftsDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readwrite");
-      tx.objectStore(STORE_NAME).delete(key);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-    db.close();
+    await withDraftsDb(
+      (db) =>
+        new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(STORE_NAME, "readwrite");
+          tx.objectStore(STORE_NAME).delete(key);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error || new Error("IndexedDB delete aborted"));
+        })
+    );
   } catch {
     // ignore
   }
@@ -159,35 +179,39 @@ export async function saveReprintJob(
   job: Omit<LocalReprintJob, "id" | "createdAt" | "sizeBytes">
 ): Promise<void> {
   try {
-    const db = await openDraftsDb();
-    const existing = await new Promise<LocalReprintJob[]>((resolve, reject) => {
-      const tx = db.transaction(REPRINT_STORE, "readonly");
-      const req = tx.objectStore(REPRINT_STORE).getAll();
-      req.onsuccess = () => resolve((req.result as LocalReprintJob[]) || []);
-      req.onerror = () => reject(req.error);
-    });
+    await withDraftsDb(
+      (db) =>
+        new Promise<void>((resolve, reject) => {
+          // Single atomic readwrite transaction eliminates race conditions between read & prune
+          const tx = db.transaction(REPRINT_STORE, "readwrite");
+          const store = tx.objectStore(REPRINT_STORE);
+          const getReq = store.getAll();
 
-    const record: LocalReprintJob = {
-      ...job,
-      id: `reprint-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      createdAt: Date.now(),
-      sizeBytes: job.blob.size,
-    };
+          getReq.onsuccess = () => {
+            const existing = (getReq.result as LocalReprintJob[]) || [];
+            const record: LocalReprintJob = {
+              ...job,
+              id: `reprint-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              createdAt: Date.now(),
+              sizeBytes: job.blob.size,
+            };
 
-    const sortedOld = existing.sort((a, b) => b.createdAt - a.createdAt);
-    const toDelete = sortedOld.slice(MAX_REPRINT_JOBS - 1).map((r) => r.id);
+            const sortedOld = existing.sort((a, b) => b.createdAt - a.createdAt);
+            const toDelete = sortedOld.slice(MAX_REPRINT_JOBS - 1).map((r) => r.id);
 
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(REPRINT_STORE, "readwrite");
-      const store = tx.objectStore(REPRINT_STORE);
-      store.put(record);
-      for (const oldId of toDelete) {
-        store.delete(oldId);
-      }
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-    db.close();
+            store.put(record);
+            for (const oldId of toDelete) {
+              store.delete(oldId);
+            }
+          };
+
+          getReq.onerror = () => reject(getReq.error);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error || new Error("IndexedDB reprint save failed"));
+          tx.onabort = () => reject(tx.error || new Error("IndexedDB reprint save aborted"));
+        })
+    );
+
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent(REPRINT_EVENT));
     }
@@ -198,14 +222,16 @@ export async function saveReprintJob(
 
 export async function listReprintJobs(): Promise<LocalReprintJob[]> {
   try {
-    const db = await openDraftsDb();
-    const records = await new Promise<LocalReprintJob[]>((resolve, reject) => {
-      const tx = db.transaction(REPRINT_STORE, "readonly");
-      const req = tx.objectStore(REPRINT_STORE).getAll();
-      req.onsuccess = () => resolve((req.result as LocalReprintJob[]) || []);
-      req.onerror = () => reject(req.error);
-    });
-    db.close();
+    const records = await withDraftsDb(
+      (db) =>
+        new Promise<LocalReprintJob[]>((resolve, reject) => {
+          const tx = db.transaction(REPRINT_STORE, "readonly");
+          const req = tx.objectStore(REPRINT_STORE).getAll();
+          req.onsuccess = () => resolve((req.result as LocalReprintJob[]) || []);
+          req.onerror = () => reject(req.error);
+          tx.onabort = () => reject(tx.error || new Error("IndexedDB reprint list aborted"));
+        })
+    );
     return records.sort((a, b) => b.createdAt - a.createdAt);
   } catch {
     return [];
@@ -214,14 +240,16 @@ export async function listReprintJobs(): Promise<LocalReprintJob[]> {
 
 export async function deleteReprintJob(id: string): Promise<void> {
   try {
-    const db = await openDraftsDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(REPRINT_STORE, "readwrite");
-      tx.objectStore(REPRINT_STORE).delete(id);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-    db.close();
+    await withDraftsDb(
+      (db) =>
+        new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(REPRINT_STORE, "readwrite");
+          tx.objectStore(REPRINT_STORE).delete(id);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error || new Error("IndexedDB reprint delete aborted"));
+        })
+    );
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent(REPRINT_EVENT));
     }
@@ -232,15 +260,17 @@ export async function deleteReprintJob(id: string): Promise<void> {
 
 export async function clearAllWorkspaceDrafts(): Promise<void> {
   try {
-    const db = await openDraftsDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction([STORE_NAME, REPRINT_STORE], "readwrite");
-      tx.objectStore(STORE_NAME).clear();
-      tx.objectStore(REPRINT_STORE).clear();
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-    db.close();
+    await withDraftsDb(
+      (db) =>
+        new Promise<void>((resolve, reject) => {
+          const tx = db.transaction([STORE_NAME, REPRINT_STORE], "readwrite");
+          tx.objectStore(STORE_NAME).clear();
+          tx.objectStore(REPRINT_STORE).clear();
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error || new Error("IndexedDB clear aborted"));
+        })
+    );
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent(REPRINT_EVENT));
     }

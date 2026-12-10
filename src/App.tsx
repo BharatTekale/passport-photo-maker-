@@ -16,13 +16,22 @@ import {
 } from "./types";
 import { FilterControls } from "./components/FilterControls";
 import { CameraCapture } from "./components/CameraCapture";
-import { PrintLayoutPreview } from "./components/PrintLayoutPreview";
+import type {
+  FullImageCropStageHandle,
+  NormalizedCropRect,
+} from "./components/FullImageCropStage";
 import type { PdfToolkitTool } from "./components/PdfToolkit";
 import type { StudioLaunchTarget } from "./components/StudioHomeHub";
 import { ShortcutHelpModal } from "./components/ShortcutHelpModal";
+import { CommandPaletteModal } from "./components/CommandPaletteModal";
 import { QuickReprintPopover } from "./components/QuickReprintPopover";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { useTheme } from "./hooks/useTheme";
-import { PWAInstallButton, OfflineIndicator } from "./components/PWAInstallButton";
+import {
+  PWAInstallButton,
+  OfflineIndicator,
+  PWAUpdatePrompt,
+} from "./components/PWAInstallButton";
 import {
   applySmartBoundaryMatting,
   refineCutoutAndDecontaminate,
@@ -44,7 +53,9 @@ import {
 import { PhotoMetadataPanel } from "./components/PhotoMetadataPanel";
 import {
   DraftSummary,
+  LocalReprintJob,
   listSavedDraftSummaries,
+  listReprintJobs,
   saveWorkspaceDraft,
   loadWorkspaceDraft,
   clearWorkspaceDraft,
@@ -52,6 +63,10 @@ import {
 } from "./utils/draftStorage";
 import { urlOrDataToBlob, blobToDataUrl } from "./utils/blobMemoryPool";
 import { useStudioShortcuts } from "./utils/useStudioShortcuts";
+import {
+  useRegisterStudioHistory,
+  useStudioHistoryState,
+} from "./utils/studioUndoBus";
 import {
   FORMAL_OUTFIT_PRESETS,
   getFormalOutfitImage,
@@ -76,6 +91,16 @@ const IdCardScannerStudio = lazy(() =>
 );
 const StudioHomeHub = lazy(() =>
   import("./components/StudioHomeHub").then((m) => ({ default: m.StudioHomeHub }))
+);
+const PrintLayoutPreview = lazy(() =>
+  import("./components/PrintLayoutPreview").then((m) => ({
+    default: m.PrintLayoutPreview,
+  }))
+);
+const FullImageCropStage = lazy(() =>
+  import("./components/FullImageCropStage").then((m) => ({
+    default: m.FullImageCropStage,
+  }))
 );
 import {
   Upload,
@@ -123,6 +148,13 @@ import {
   ScanFace,
   Shirt,
   ShieldAlert,
+  Lock,
+  Unlock,
+  Maximize2,
+  Search,
+  ChevronUp,
+  MoreHorizontal,
+  Download,
 } from "lucide-react";
 
 interface SerializedSheetPhotoDraft {
@@ -193,8 +225,23 @@ function getTodayDDMMYYYY(): string {
 export default function App() {
   const { theme, toggleTheme } = useTheme();
 
-  // Primary State
-  const [activeApp, setActiveApp] = useState<"home" | "passport" | "image-studio" | "pdf" | "id-scan" | "compress">("home");
+  // Primary State (supports PWA App Shortcuts via ?tool=passport|id-scan|pdf|compress|image-studio)
+  const [activeApp, setActiveApp] = useState<
+    "home" | "passport" | "image-studio" | "pdf" | "id-scan" | "compress"
+  >(() => {
+    if (typeof window === "undefined") return "home";
+    const param = new URLSearchParams(window.location.search).get("tool");
+    if (
+      param === "passport" ||
+      param === "image-studio" ||
+      param === "pdf" ||
+      param === "id-scan" ||
+      param === "compress"
+    ) {
+      return param;
+    }
+    return "home";
+  });
   const [incomingPdfForStudio, setIncomingPdfForStudio] = useState<{ id: number; file: File } | null>(null);
   const [pdfViewRequest, setPdfViewRequest] = useState<{
     id: number;
@@ -239,8 +286,55 @@ export default function App() {
   // Camera Capture state
   const [showCamera, setShowCamera] = useState(false);
 
-  // Studio-wide upgrades: Shortcut modal, Auto Face-Center, PDF Compress handoff, Crash Recovery bar
+  // Studio-wide upgrades: Shortcut modal, Command Palette, Tool Switcher, Auto Face-Center, Crash Recovery bar
   const [showShortcutHelp, setShowShortcutHelp] = useState(false);
+  const [showCommandPalette, setShowCommandPalette] = useState(false);
+  const [showToolSwitcherMenu, setShowToolSwitcherMenu] = useState(false);
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+  const [showMobileMoreSheet, setShowMobileMoreSheet] = useState(false);
+  const [mobileReprints, setMobileReprints] = useState<LocalReprintJob[]>([]);
+  const [showMobileReprintsList, setShowMobileReprintsList] = useState(false);
+  const toolSwitcherRef = useRef<HTMLDivElement | null>(null);
+  const activeHistory = useStudioHistoryState();
+
+  useEffect(() => {
+    setShowMobileMoreSheet(false);
+    setShowMobileReprintsList(false);
+  }, [activeApp]);
+
+  useEffect(() => {
+    if (!showMobileMoreSheet) return;
+    let cancelled = false;
+    listReprintJobs()
+      .then((jobs) => {
+        if (!cancelled) setMobileReprints(jobs.slice(0, 5));
+      })
+      .catch(() => {
+        // ignore storage read error
+      });
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowMobileMoreSheet(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [showMobileMoreSheet]);
+
+  // Lightweight Passport parameter history (Crop + BG Color + Color Adjust) so Undo/Redo works across Steps 1, 2 & 3
+  interface PassportParamSnapshot {
+    cropScale: number;
+    cropRotate: number;
+    cropX: number;
+    cropY: number;
+    backgroundColor: string;
+    filters: PhotoFilters;
+  }
+  const paramHistoryRef = useRef<PassportParamSnapshot[]>([]);
+  const paramHistoryIdxRef = useRef<number>(-1);
+  const isRestoringParamRef = useRef<boolean>(false);
+  const [, setParamHistoryTick] = useState(0);
   const [isAutoCenteringFace, setIsAutoCenteringFace] = useState(false);
   const [faceCenterNotice, setFaceCenterNotice] = useState<string | null>(null);
   const [incomingCompressPdf, setIncomingCompressPdf] = useState<{ id: number; file: File } | null>(null);
@@ -254,6 +348,46 @@ export default function App() {
   useStudioShortcuts({
     onToggleHelp: () => setShowShortcutHelp((v) => !v),
   });
+
+  // Global desktop shortcuts: Ctrl+K (Quick Tool Switcher) & Alt+H (Close Tool / All Tools)
+  useEffect(() => {
+    const onGlobalKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setShowToolSwitcherMenu(false);
+        setShowCommandPalette((v) => !v);
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "h") {
+        if (activeApp !== "home") {
+          e.preventDefault();
+          setShowToolSwitcherMenu(false);
+          setActiveApp("home");
+        }
+      }
+    };
+    window.addEventListener("keydown", onGlobalKeyDown);
+    return () => window.removeEventListener("keydown", onGlobalKeyDown);
+  }, [activeApp]);
+
+  // Close desktop tool-switcher menu on outside click or Escape
+  useEffect(() => {
+    if (!showToolSwitcherMenu) return;
+    const onDocPointerDown = (e: MouseEvent) => {
+      if (toolSwitcherRef.current && !toolSwitcherRef.current.contains(e.target as Node)) {
+        setShowToolSwitcherMenu(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowToolSwitcherMenu(false);
+    };
+    document.addEventListener("mousedown", onDocPointerDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocPointerDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [showToolSwitcherMenu]);
 
   // Check IndexedDB for any auto-saved drafts on startup so accidental refreshes never lose customer work
   useEffect(() => {
@@ -269,11 +403,18 @@ export default function App() {
   }, []);
 
   // Crop & Straighten transform states
-  const [cropScale, setCropScale] = useState(100); // 30% to 240%
+  const [cropScale, setCropScale] = useState(100); // 30% to 500%
   const [cropRotate, setCropRotate] = useState(0); // -180 to 180 degrees
   const [cropX, setCropX] = useState(0); // offsets
   const [cropY, setCropY] = useState(0);
   const [showArGuides, setShowArGuides] = useState(true);
+
+  // Full-Image Interactive Mouse Crop mode
+  const [cropViewMode, setCropViewMode] = useState<"mouse-crop" | "passport-frame">("mouse-crop");
+  const [fullCropLockAspect, setFullCropLockAspect] = useState<boolean>(true);
+  const [fullCropRotation90, setFullCropRotation90] = useState<0 | 90 | 180 | 270>(0);
+  const [lastFullCropRect, setLastFullCropRect] = useState<NormalizedCropRect | null>(null);
+  const fullCropStageRef = useRef<FullImageCropStageHandle | null>(null);
 
   // Before / After split comparison overlay
   const [showBeforeAfter, setShowBeforeAfter] = useState(false);
@@ -398,7 +539,7 @@ export default function App() {
   const [sheetSize, setSheetSize] = useState<SheetSize>(SHEET_SIZES[1]); // Default A6 paper
   const [customSheetSize, setCustomSheetSize] = useState({ widthMm: 105, heightMm: 148 });
   const [borderWidthPx, setBorderWidthPx] = useState(1);
-  const [borderColor, setBorderColor] = useState("#e2e8f0");
+  const [borderColor, setBorderColor] = useState("#000000");
   const [gapMm, setGapMm] = useState(3);
   const [showCuttingLines, setShowCuttingLines] = useState(true);
 
@@ -414,8 +555,8 @@ export default function App() {
   const originalUploadedImgRef = useRef<HTMLImageElement | null>(null);
   const lastSizeKeyRef = useRef<string>(`${PASSPORT_SIZES[0].id}:${PASSPORT_SIZES[0].widthMm}x${PASSPORT_SIZES[0].heightMm}`);
   const undoRedoRef = useRef<{ undo: () => void; redo: () => void }>({ undo: () => {}, redo: () => {} });
-  const wheelStateRef = useRef({ currentStep, showBeforeAfter });
-  wheelStateRef.current = { currentStep, showBeforeAfter };
+  const wheelStateRef = useRef({ currentStep, showBeforeAfter, cropViewMode });
+  wheelStateRef.current = { currentStep, showBeforeAfter, cropViewMode };
 
   // Recalculate or redraw active crop canvas
   useEffect(() => {
@@ -496,10 +637,16 @@ export default function App() {
     const canvas = editorCanvasRef.current;
     if (!canvas) return;
     const onNativeWheel = (e: WheelEvent) => {
-      if (wheelStateRef.current.currentStep !== "crop" || wheelStateRef.current.showBeforeAfter) return;
+      if (
+        wheelStateRef.current.currentStep !== "crop" ||
+        wheelStateRef.current.cropViewMode !== "passport-frame" ||
+        wheelStateRef.current.showBeforeAfter
+      ) {
+        return;
+      }
       e.preventDefault();
       const delta = e.deltaY < 0 ? 5 : -5;
-      setCropScale((prev) => Math.max(30, Math.min(240, prev + delta)));
+      setCropScale((prev) => Math.max(30, Math.min(500, prev + delta)));
     };
     canvas.addEventListener("wheel", onNativeWheel, { passive: false });
     return () => canvas.removeEventListener("wheel", onNativeWheel);
@@ -744,6 +891,9 @@ export default function App() {
   const resetEditorStates = () => {
     resetCropAndMaskAfterAi();
     lastBgActionRef.current = null;
+    setLastFullCropRect(null);
+    setFullCropRotation90(0);
+    setCropViewMode("mouse-crop");
     setIsBgRemoved(false);
     setBgMethod("none");
     setBgTool("magic-wand");
@@ -897,10 +1047,31 @@ export default function App() {
     }
   };
 
+  const handleApplyFullImageCrop = (
+    croppedDataUrl: string,
+    rect: NormalizedCropRect
+  ) => {
+    setLastFullCropRect(rect);
+    setImageBase64(croppedDataUrl);
+    resetCropAndMaskAfterAi();
+    setIsBgRemoved(false);
+    setBgMethod("none");
+    setAiError(null);
+    setFaceCenterNotice(null);
+    extractMetadataForDataUrl(
+      croppedDataUrl,
+      "cropped-passport.png",
+      "Cropped from full original image via interactive Mouse Crop."
+    );
+    setCropViewMode("passport-frame");
+  };
+
   const revertToOriginalImage = () => {
     if (!originalUploadedImage) return;
     setImageBase64(originalUploadedImage);
     resetCropAndMaskAfterAi();
+    setLastFullCropRect(null);
+    setFullCropRotation90(0);
     setIsBgRemoved(false);
     setBgMethod("none");
     setAiError(null);
@@ -1838,8 +2009,8 @@ export default function App() {
     if (showBeforeAfter) return;
     if (isDragging.current && currentStep === "crop") {
       const scaleFactor = cropScale / 100;
-      const nextX = Math.max(-200, Math.min(200, Math.round((e.clientX - dragStart.current.x) / scaleFactor)));
-      const nextY = Math.max(-200, Math.min(200, Math.round((e.clientY - dragStart.current.y) / scaleFactor)));
+      const nextX = Math.max(-500, Math.min(500, Math.round((e.clientX - dragStart.current.x) / scaleFactor)));
+      const nextY = Math.max(-500, Math.min(500, Math.round((e.clientY - dragStart.current.y) / scaleFactor)));
       setCropX(nextX);
       setCropY(nextY);
     } else if (currentStep === "bg-clothes" && bgMethod === "canvas") {
@@ -1868,8 +2039,23 @@ export default function App() {
     setBrushCursor(null);
   };
 
+  const pinchStateRef = useRef<{ startDist: number; startScale: number } | null>(null);
+
   const handleCanvasTouchStart = (e: React.TouchEvent<HTMLCanvasElement>) => {
-    if (showBeforeAfter || e.touches.length !== 1) return;
+    if (showBeforeAfter) return;
+    // Two-finger pinch-to-zoom on mobile/tablet during Crop step
+    if (e.touches.length === 2 && currentStep === "crop") {
+      isDragging.current = false;
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      pinchStateRef.current = {
+        startDist: Math.max(10, Math.hypot(dx, dy)),
+        startScale: cropScale,
+      };
+      return;
+    }
+    if (e.touches.length !== 1) return;
+    pinchStateRef.current = null;
     const touch = e.touches[0];
     if (currentStep === "crop") {
       isDragging.current = true;
@@ -1901,12 +2087,22 @@ export default function App() {
   };
 
   const handleCanvasTouchMove = (e: React.TouchEvent<HTMLCanvasElement>) => {
-    if (showBeforeAfter || e.touches.length !== 1) return;
+    if (showBeforeAfter) return;
+    if (e.touches.length === 2 && pinchStateRef.current && currentStep === "crop") {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const curDist = Math.max(10, Math.hypot(dx, dy));
+      const ratio = curDist / pinchStateRef.current.startDist;
+      const nextScale = Math.max(50, Math.min(300, Math.round(pinchStateRef.current.startScale * ratio)));
+      setCropScale(nextScale);
+      return;
+    }
+    if (e.touches.length !== 1) return;
     const touch = e.touches[0];
     if (isDragging.current && currentStep === "crop") {
       const scaleFactor = cropScale / 100;
-      const nextX = Math.max(-200, Math.min(200, Math.round((touch.clientX - dragStart.current.x) / scaleFactor)));
-      const nextY = Math.max(-200, Math.min(200, Math.round((touch.clientY - dragStart.current.y) / scaleFactor)));
+      const nextX = Math.max(-500, Math.min(500, Math.round((touch.clientX - dragStart.current.x) / scaleFactor)));
+      const nextY = Math.max(-500, Math.min(500, Math.round((touch.clientY - dragStart.current.y) / scaleFactor)));
       setCropX(nextX);
       setCropY(nextY);
     } else if (isBrushing.current && currentStep === "bg-clothes" && bgMethod === "canvas") {
@@ -1915,6 +2111,7 @@ export default function App() {
   };
 
   const handleCanvasTouchEnd = () => {
+    pinchStateRef.current = null;
     handleCanvasMouseUp();
   };
 
@@ -2871,6 +3068,11 @@ export default function App() {
       if (response.ok && data.success) {
         setImageBase64(data.image);
         resetCropAndMaskAfterAi();
+        extractMetadataForDataUrl(
+          data.image,
+          "ai-hd-restored-passport.png",
+          "AI HD Face Restore — super-resolution deblur & studio lighting applied."
+        );
       } else {
         setAiError(data.error || "Server failed to enhance studio lighting.");
       }
@@ -2885,9 +3087,6 @@ export default function App() {
     }
   };
 
-  // Keep latest undo/redo closures fresh for global keyboard shortcuts
-  undoRedoRef.current = { undo: handleUndoMask, redo: handleRedoMask };
-
   const isPassportEditorActive = activeApp === "passport" && Boolean(imageBase64) && currentStep !== "upload";
   const isCompactStudioActive =
     isPassportEditorActive ||
@@ -2895,6 +3094,135 @@ export default function App() {
     activeApp === "pdf" ||
     activeApp === "id-scan" ||
     activeApp === "compress";
+
+  // Reset Passport parameter history whenever a brand new photo is loaded
+  useEffect(() => {
+    if (!imageBase64) {
+      paramHistoryRef.current = [];
+      paramHistoryIdxRef.current = -1;
+      setParamHistoryTick((t) => t + 1);
+      return;
+    }
+    paramHistoryRef.current = [
+      {
+        cropScale,
+        cropRotate,
+        cropX,
+        cropY,
+        backgroundColor,
+        filters: { ...filters },
+      },
+    ];
+    paramHistoryIdxRef.current = 0;
+    setParamHistoryTick((t) => t + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [imageBase64]);
+
+  // Debounced parameter snapshot recording for Step 1 (Crop) & Step 3 (Color Adjust) Undo/Redo
+  useEffect(() => {
+    if (!isPassportEditorActive) return;
+    if (isRestoringParamRef.current) {
+      isRestoringParamRef.current = false;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const snap: PassportParamSnapshot = {
+        cropScale,
+        cropRotate,
+        cropX,
+        cropY,
+        backgroundColor,
+        filters: { ...filters },
+      };
+      const cur = paramHistoryRef.current[paramHistoryIdxRef.current];
+      const isSame =
+        cur &&
+        cur.cropScale === snap.cropScale &&
+        cur.cropRotate === snap.cropRotate &&
+        cur.cropX === snap.cropX &&
+        cur.cropY === snap.cropY &&
+        cur.backgroundColor === snap.backgroundColor &&
+        JSON.stringify(cur.filters) === JSON.stringify(snap.filters);
+      if (isSame) return;
+
+      const sliced = paramHistoryRef.current.slice(0, paramHistoryIdxRef.current + 1);
+      sliced.push(snap);
+      if (sliced.length > 30) sliced.shift();
+      paramHistoryRef.current = sliced;
+      paramHistoryIdxRef.current = sliced.length - 1;
+      setParamHistoryTick((t) => t + 1);
+    }, 260);
+    return () => window.clearTimeout(timer);
+  }, [
+    isPassportEditorActive,
+    cropScale,
+    cropRotate,
+    cropX,
+    cropY,
+    backgroundColor,
+    filters,
+  ]);
+
+  const applyParamSnapshot = (snap: PassportParamSnapshot) => {
+    isRestoringParamRef.current = true;
+    setCropScale(snap.cropScale);
+    setCropRotate(snap.cropRotate);
+    setCropX(snap.cropX);
+    setCropY(snap.cropY);
+    setBackgroundColor(snap.backgroundColor);
+    setFilters({ ...snap.filters });
+  };
+
+  const canParamUndo = paramHistoryIdxRef.current > 0;
+  const canParamRedo =
+    paramHistoryIdxRef.current >= 0 &&
+    paramHistoryIdxRef.current < paramHistoryRef.current.length - 1;
+
+  const canPassportUndo = (currentStep === "bg-clothes" && canUndo) || canParamUndo;
+  const canPassportRedo = (currentStep === "bg-clothes" && canRedo) || canParamRedo;
+
+  const handlePassportUndo = () => {
+    if (currentStep === "bg-clothes" && canUndo) {
+      handleUndoMask();
+      return;
+    }
+    if (paramHistoryIdxRef.current > 0) {
+      paramHistoryIdxRef.current -= 1;
+      applyParamSnapshot(paramHistoryRef.current[paramHistoryIdxRef.current]);
+      setParamHistoryTick((t) => t + 1);
+    }
+  };
+
+  const handlePassportRedo = () => {
+    if (currentStep === "bg-clothes" && canRedo) {
+      handleRedoMask();
+      return;
+    }
+    if (
+      paramHistoryIdxRef.current >= 0 &&
+      paramHistoryIdxRef.current < paramHistoryRef.current.length - 1
+    ) {
+      paramHistoryIdxRef.current += 1;
+      applyParamSnapshot(paramHistoryRef.current[paramHistoryIdxRef.current]);
+      setParamHistoryTick((t) => t + 1);
+    }
+  };
+
+  // Keep latest undo/redo closures fresh for global keyboard shortcuts
+  undoRedoRef.current = { undo: handlePassportUndo, redo: handlePassportRedo };
+
+  // Register Passport Photo Undo/Redo into the universal top-navbar history bus
+  useRegisterStudioHistory(
+    isPassportEditorActive && currentStep !== "print"
+      ? {
+          canUndo: canPassportUndo,
+          canRedo: canPassportRedo,
+          undo: handlePassportUndo,
+          redo: handlePassportRedo,
+          label: currentStep === "bg-clothes" ? "Mask / Edit" : "Photo Edit",
+        }
+      : null
+  );
 
   // Studio keyboard shortcuts (Ctrl/Cmd+Z Undo, Ctrl/Cmd+Y or Shift+Z Redo, [ / ] Brush Size)
   useEffect(() => {
@@ -2940,11 +3268,8 @@ export default function App() {
         e.key.toLowerCase() === "m"
       ) {
         e.preventDefault();
-        setPreviewMatte((prev) => {
-          const next = !prev;
-          if (next) setShowBeforeAfter(false);
-          return next;
-        });
+        setPreviewMatte((prev) => !prev);
+        setShowBeforeAfter(false);
       }
     };
 
@@ -2953,16 +3278,16 @@ export default function App() {
   }, [isPassportEditorActive, currentStep]);
 
   const togglePreviewMatte = () => {
-    setPreviewMatte((prev) => {
-      const next = !prev;
-      if (next) setShowBeforeAfter(false);
-      return next;
-    });
+    const next = !previewMatte;
+    setPreviewMatte(next);
+    if (next) setShowBeforeAfter(false);
   };
 
   const activeToolHint =
     currentStep === "crop"
-      ? "Drag photo to pan · Scroll wheel to zoom"
+      ? cropViewMode === "mouse-crop"
+        ? "Drag mouse on full photo to draw or resize crop box · Press Enter to apply"
+        : "Drag photo to pan · Scroll wheel to zoom"
       : currentStep === "bg-clothes"
       ? previewMatte
         ? isBgRemoved && bgMethod === "canvas"
@@ -2983,31 +3308,103 @@ export default function App() {
 
   return (
     <div
-      className={`min-h-screen bg-slate-50 dark:bg-zinc-950 text-gray-900 dark:text-zinc-100 flex flex-col font-sans selection:bg-amber-100 dark:selection:bg-amber-900/40 ${
-        isCompactStudioActive ? "lg:h-screen lg:overflow-hidden" : ""
+      className={`min-h-[100dvh] bg-slate-50 dark:bg-zinc-950 text-gray-900 dark:text-zinc-100 flex flex-col font-sans selection:bg-amber-100 dark:selection:bg-amber-900/40 ${
+        isCompactStudioActive ? "h-[100dvh] overflow-hidden" : ""
       }`}
     >
-      {/* 1. Compact Pro Studio Top Bar (48px) */}
-      <header className="bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border-b border-slate-200 dark:border-zinc-800 sticky top-0 z-40 shrink-0">
-        <div className="max-w-[1440px] mx-auto px-3 sm:px-5 h-auto md:h-12 py-2 md:py-0 flex flex-col md:flex-row items-center justify-between gap-2 md:gap-4">
-          {/* Left: Single-line Brand Identity (Click returns to Visual All-Tools Home Hub) */}
-          <div className="flex items-center justify-between w-full md:w-auto gap-3">
-            <button
-              type="button"
-              onClick={() => setActiveApp("home")}
-              title="All Tools Home"
-              className="flex items-center gap-2 cursor-pointer group rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-            >
-              <div className="bg-gradient-to-tr from-amber-500 to-amber-600 text-white p-1.5 rounded-lg shadow-xs shadow-amber-500/20 group-hover:brightness-105 transition-all">
-                <Printer className="w-4 h-4 stroke-[2.25]" />
-              </div>
-              <h1 className="text-sm font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap group-hover:text-amber-700 dark:group-hover:text-amber-400 transition-colors">
-                Photo &amp; PDF Studio
-              </h1>
-            </button>
+      {/* 1. Adaptive Desktop Header: Full All-Tools Navigation on Home, Focused Single-Row Studio Command Bar when a Tool is Open */}
+      {activeApp === "home" ? (
+        <header className="bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border-b border-slate-200 dark:border-zinc-800 sticky top-0 z-40 shrink-0">
+          <div className="max-w-[1440px] mx-auto px-3 sm:px-5 h-auto md:h-13 py-2 md:py-0 flex flex-col md:flex-row items-center justify-between gap-2 md:gap-6">
+            {/* Zone 1: Brand Wordmark */}
+            <div className="flex items-center justify-between w-full md:w-auto gap-3">
+              <button
+                type="button"
+                onClick={() => setActiveApp("home")}
+                title="All Tools Home"
+                className="flex items-center gap-2 cursor-pointer group rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+              >
+                <div className="bg-gradient-to-tr from-amber-500 to-amber-600 text-white p-1.5 rounded-lg shadow-xs shadow-amber-500/20 group-hover:brightness-105 transition-all">
+                  <Printer className="w-4 h-4 stroke-[2.25]" />
+                </div>
+                <h1 className="text-sm font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap group-hover:text-amber-700 dark:group-hover:text-amber-400 transition-colors">
+                  Photo &amp; PDF Studio
+                </h1>
+              </button>
 
-            {/* Mobile right actions */}
-            <div className="flex md:hidden items-center gap-1.5">
+              {/* Mobile right actions */}
+              <div className="flex md:hidden items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setShowCommandPalette(true)}
+                  aria-label="Quick switch tools"
+                  className="p-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900 text-slate-700 dark:text-zinc-200 cursor-pointer"
+                >
+                  <Search className="w-4 h-4" />
+                </button>
+                <QuickReprintPopover
+                  onWipedAllData={() => {
+                    setSavedDrafts([]);
+                    setDismissedRecoveryBar(true);
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={toggleTheme}
+                  aria-label="Toggle Light or Dark theme"
+                  className="p-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900 text-slate-700 dark:text-zinc-200 cursor-pointer transition-colors"
+                >
+                  {theme === "dark" ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-600" />}
+                </button>
+                <PWAInstallButton />
+              </div>
+            </div>
+
+            {/* Zone 2: Clean Single-Line All-Tools Navigation Bar (Hidden on mobile where Bottom App Dock takes over) */}
+            <nav
+              aria-label="Primary studio workspaces"
+              className="hidden md:flex items-center gap-1 sm:gap-1.5 w-full md:w-auto overflow-x-auto pb-0.5 md:pb-0"
+            >
+              {[
+                { id: "home" as const, label: "All Tools", icon: LayoutGrid },
+                { id: "passport" as const, label: "Passport Photo", icon: Printer },
+                { id: "image-studio" as const, label: "AI Studio", icon: Wand2 },
+                { id: "pdf" as const, label: "PDF Suite", icon: FileSignature },
+                { id: "id-scan" as const, label: "ID & Scan", icon: CreditCard },
+                { id: "compress" as const, label: "Compress", icon: Minimize2 },
+              ].map((navItem) => {
+                const NavIcon = navItem.icon;
+                const isActive = activeApp === navItem.id;
+                return (
+                  <button
+                    key={navItem.id}
+                    type="button"
+                    onClick={() => setActiveApp(navItem.id)}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                      isActive
+                        ? "text-amber-700 dark:text-amber-400 bg-amber-50/80 dark:bg-amber-950/35"
+                        : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 dark:text-zinc-400 dark:hover:text-zinc-100 dark:hover:bg-zinc-800/70"
+                    }`}
+                  >
+                    <NavIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{navItem.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+
+            {/* Zone 3: Quick Command, Reprints, Shortcuts, Theme & Install */}
+            <div className="hidden md:flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowCommandPalette(true)}
+                data-tip="Quick Tool Switcher (Ctrl+K)"
+                className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-300 text-xs font-medium flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
+              >
+                <Search className="w-3.5 h-3.5 text-slate-400" />
+                <span className="hidden lg:inline">Quick Jump</span>
+                <kbd className="font-mono text-[10px] text-slate-400 dark:text-zinc-500">Ctrl+K</kbd>
+              </button>
               <QuickReprintPopover
                 onWipedAllData={() => {
                   setSavedDrafts([]);
@@ -3016,126 +3413,442 @@ export default function App() {
               />
               <button
                 type="button"
+                onClick={() => setShowShortcutHelp(true)}
+                data-tip="Keyboard Shortcuts (?)"
+                aria-label="Open keyboard shortcuts cheatsheet"
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 hover:bg-slate-100 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 cursor-pointer transition-colors"
+              >
+                <Keyboard className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
                 onClick={toggleTheme}
-                aria-label="Toggle Light or Dark theme"
-                className="p-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900 text-slate-700 dark:text-zinc-200 cursor-pointer transition-colors"
+                data-tip={theme === "dark" ? "Light Mode" : "Dark Mode"}
+                data-tip-align="right"
+                aria-label={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 hover:bg-slate-100 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 cursor-pointer transition-colors"
               >
                 {theme === "dark" ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-600" />}
               </button>
               <PWAInstallButton />
             </div>
           </div>
+        </header>
+      ) : (
+        /* Focused Desktop Studio Title & Command Bar (All-Tools top row hidden while working) */
+        <header className="bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border-b border-slate-200 dark:border-zinc-800 sticky top-0 z-40 shrink-0">
+          {(() => {
+            const ACTIVE_TOOL_META: Record<
+              Exclude<typeof activeApp, "home">,
+              { title: string; subtitle: string; icon: React.ComponentType<{ className?: string }> }
+            > = {
+              passport: {
+                title: "Passport Photo",
+                subtitle: "300 DPI Biometric Studio · Auto BG & Print Sheet",
+                icon: Printer,
+              },
+              "image-studio": {
+                title: "AI Image Studio",
+                subtitle: "Generate & Retouch Studio Graphics",
+                icon: Wand2,
+              },
+              pdf: {
+                title: "PDF Suite",
+                subtitle: "Edit, Merge, Split, Compress, Lock & Verify e-Aadhaar",
+                icon: FileSignature,
+              },
+              "id-scan": {
+                title: "ID & Doc Scanner",
+                subtitle: "CR80 PVC Card & Multi-Page A4 Flattener",
+                icon: CreditCard,
+              },
+              compress: {
+                title: "Image Compressor",
+                subtitle: "Exact MB to KB Optimizer for Govt Portals",
+                icon: Minimize2,
+              },
+            };
+            const meta = ACTIVE_TOOL_META[activeApp];
+            const ActiveIcon = meta.icon;
 
-          {/* Center: Workspace Mode Switcher */}
-          <div className="bg-slate-100 dark:bg-zinc-950 p-0.5 rounded-lg border border-slate-200 dark:border-zinc-800 flex w-full md:w-auto overflow-x-auto">
-            <button
-              type="button"
-              onClick={() => setActiveApp("home")}
-              className={`flex-1 md:flex-initial py-1 px-2.5 rounded-md text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 ${
-                activeApp === "home"
-                  ? "bg-white dark:bg-zinc-800 text-amber-600 dark:text-amber-400 shadow-xs"
-                  : "text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100"
-              }`}
-            >
-              <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
-              <span>All Tools</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveApp("passport")}
-              className={`flex-1 md:flex-initial py-1 px-2.5 rounded-md text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 ${
-                activeApp === "passport"
-                  ? "bg-white dark:bg-zinc-800 text-amber-600 dark:text-amber-400 shadow-xs"
-                  : "text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100"
-              }`}
-            >
-              <Printer className="w-3.5 h-3.5 shrink-0" />
-              <span>Passport Photo</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveApp("image-studio")}
-              className={`flex-1 md:flex-initial py-1 px-2.5 rounded-md text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 ${
-                activeApp === "image-studio"
-                  ? "bg-white dark:bg-zinc-800 text-amber-600 dark:text-amber-400 shadow-xs"
-                  : "text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100"
-              }`}
-            >
-              <Wand2 className="w-3.5 h-3.5 shrink-0" />
-              <span>AI Studio</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveApp("pdf")}
-              className={`flex-1 md:flex-initial py-1 px-2.5 rounded-md text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 ${
-                activeApp === "pdf"
-                  ? "bg-white dark:bg-zinc-800 text-amber-600 dark:text-amber-400 shadow-xs"
-                  : "text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100"
-              }`}
-            >
-              <FileSignature className="w-3.5 h-3.5 shrink-0" />
-              <span>PDF Suite</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveApp("id-scan")}
-              className={`flex-1 md:flex-initial py-1 px-2.5 rounded-md text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 ${
-                activeApp === "id-scan"
-                  ? "bg-white dark:bg-zinc-800 text-amber-600 dark:text-amber-400 shadow-xs"
-                  : "text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100"
-              }`}
-            >
-              <CreditCard className="w-3.5 h-3.5 shrink-0" />
-              <span>ID &amp; Scan</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveApp("compress")}
-              className={`flex-1 md:flex-initial py-1 px-2.5 rounded-md text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 ${
-                activeApp === "compress"
-                  ? "bg-white dark:bg-zinc-800 text-amber-600 dark:text-amber-400 shadow-xs"
-                  : "text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100"
-              }`}
-            >
-              <Minimize2 className="w-3.5 h-3.5 shrink-0" />
-              <span>Compress</span>
-            </button>
-          </div>
+            return (
+              <div className="max-w-[1440px] mx-auto px-2 sm:px-3.5 h-[44px] flex flex-nowrap items-center justify-between gap-1 lg:gap-2">
+                {/* Left: Back to All Tools + Tool Switcher + Universal Top-Navbar Undo/Redo */}
+                <div className="flex items-center gap-1 min-w-0 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowToolSwitcherMenu(false);
+                      setActiveApp("home");
+                    }}
+                    data-tip="All Tools Home (Alt+H)"
+                    data-tip-align="left"
+                    aria-label="Close tool and return to All Tools"
+                    className="h-7 px-1.5 2xl:px-2 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-zinc-300 dark:hover:text-white dark:hover:bg-zinc-800 flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                    <span className={isPassportEditorActive ? "hidden 2xl:inline" : "hidden sm:inline"}>
+                      All Tools
+                    </span>
+                  </button>
 
-          {/* Right: Quick Reprints, Shortcuts, Theme Toggle & PWA Install */}
-          <div className="hidden md:flex items-center gap-2 shrink-0">
-            <QuickReprintPopover
-              onWipedAllData={() => {
-                setSavedDrafts([]);
-                setDismissedRecoveryBar(true);
-              }}
-            />
-            <button
-              type="button"
-              onClick={() => setShowShortcutHelp(true)}
-              title="Keyboard Shortcuts (?)"
-              aria-label="Open keyboard shortcuts cheatsheet"
-              className="p-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 hover:bg-slate-100 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 cursor-pointer transition-colors"
-            >
-              <Keyboard className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={toggleTheme}
-              title={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
-              className="p-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 hover:bg-slate-100 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 cursor-pointer transition-colors"
-            >
-              {theme === "dark" ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-600" />}
-            </button>
-            <PWAInstallButton />
-          </div>
-        </div>
-      </header>
+                  <span className="h-4 w-px bg-slate-200 dark:bg-zinc-800 shrink-0" aria-hidden="true" />
+
+                  <div className="relative" ref={toolSwitcherRef}>
+                    <button
+                      type="button"
+                      onClick={() => setShowToolSwitcherMenu((v) => !v)}
+                      aria-expanded={showToolSwitcherMenu}
+                      aria-haspopup="menu"
+                      data-tip="Switch Studio Tool"
+                      data-tip-align="left"
+                      className="h-7 px-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                    >
+                      <span className="p-1 rounded-md bg-amber-600 text-white shrink-0">
+                        <ActiveIcon className="w-3 h-3" />
+                      </span>
+                      <span className={`text-xs font-bold text-slate-900 dark:text-white ${isPassportEditorActive ? "hidden lg:inline" : ""}`}>
+                        {meta.title}
+                      </span>
+                      <ChevronDown className="w-3 h-3 text-slate-400 shrink-0" />
+                    </button>
+
+                    {showToolSwitcherMenu && (
+                      <div
+                        role="menu"
+                        className="absolute left-0 top-full mt-1.5 w-60 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl shadow-xl py-1.5 z-50"
+                      >
+                        <div className="px-3 py-1 text-[10px] font-semibold text-slate-400 dark:text-zinc-500">
+                          Switch Workspace
+                        </div>
+                        {(
+                          [
+                            { id: "passport", label: "Passport Photo Maker", icon: Printer },
+                            { id: "pdf", label: "Complete PDF Suite", icon: FileSignature },
+                            { id: "id-scan", label: "ID Card & Doc Scanner", icon: CreditCard },
+                            { id: "compress", label: "Image Compressor", icon: Minimize2 },
+                            { id: "image-studio", label: "AI Image Studio", icon: Wand2 },
+                          ] as const
+                        ).map((opt) => {
+                          const OptIcon = opt.icon;
+                          const isCurrent = activeApp === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setActiveApp(opt.id);
+                                setShowToolSwitcherMenu(false);
+                              }}
+                              className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                                isCurrent
+                                  ? "bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 font-bold"
+                                  : "text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800 font-medium"
+                              }`}
+                            >
+                              <span className="flex items-center gap-2 min-w-0">
+                                <OptIcon className="w-3.5 h-3.5 shrink-0" />
+                                <span className="truncate">{opt.label}</span>
+                              </span>
+                              {isCurrent && <Check className="w-3.5 h-3.5 shrink-0" />}
+                            </button>
+                          );
+                        })}
+                        <div className="my-1 border-t border-slate-100 dark:border-zinc-800" />
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setShowToolSwitcherMenu(false);
+                            setActiveApp("home");
+                          }}
+                          className="w-full px-3 py-1.5 text-left text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 flex items-center gap-2 cursor-pointer transition-colors"
+                        >
+                          <X className="w-3.5 h-3.5 shrink-0" />
+                          <span>Close Tool (All Tools Home)</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Universal Top-Navbar Undo & Redo Buttons (Active Across ALL Studio Tools) */}
+                  <span className="h-4 w-px bg-slate-200 dark:bg-zinc-800 shrink-0" aria-hidden="true" />
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => activeHistory?.undo()}
+                      disabled={!activeHistory?.canUndo}
+                      data-tip={
+                        activeHistory?.label
+                          ? `Undo ${activeHistory.label} (Ctrl+Z)`
+                          : "Undo (Ctrl+Z)"
+                      }
+                      aria-label="Undo"
+                      className={`h-7 w-7 flex items-center justify-center rounded-lg border transition-colors ${
+                        activeHistory?.canUndo
+                          ? "border-slate-200 dark:border-zinc-700 bg-slate-50 hover:bg-amber-50 hover:border-amber-400 hover:text-amber-700 dark:bg-zinc-950 dark:hover:bg-amber-950/40 dark:hover:text-amber-300 text-slate-700 dark:text-zinc-200 cursor-pointer"
+                          : "border-slate-100 dark:border-zinc-800/60 bg-transparent text-slate-300 dark:text-zinc-700 cursor-not-allowed"
+                      }`}
+                    >
+                      <Undo className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => activeHistory?.redo()}
+                      disabled={!activeHistory?.canRedo}
+                      data-tip={
+                        activeHistory?.label
+                          ? `Redo ${activeHistory.label} (Ctrl+Y)`
+                          : "Redo (Ctrl+Y)"
+                      }
+                      aria-label="Redo"
+                      className={`h-7 w-7 flex items-center justify-center rounded-lg border transition-colors ${
+                        activeHistory?.canRedo
+                          ? "border-slate-200 dark:border-zinc-700 bg-slate-50 hover:bg-amber-50 hover:border-amber-400 hover:text-amber-700 dark:bg-zinc-950 dark:hover:bg-amber-950/40 dark:hover:text-amber-300 text-slate-700 dark:text-zinc-200 cursor-pointer"
+                          : "border-slate-100 dark:border-zinc-800/60 bg-transparent text-slate-300 dark:text-zinc-700 cursor-not-allowed"
+                      }`}
+                    >
+                      <Redo className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Center: Desktop Integrated Passport 4-Step Tabs (Hidden on mobile where Bottom App Icon Dock is shown) */}
+                {isPassportEditorActive ? (
+                  <nav
+                    className="hidden md:flex items-center gap-0.5 overflow-x-auto no-scrollbar min-w-0"
+                    aria-label="Editor steps"
+                  >
+                    {[
+                      { id: "crop", num: "1", shortLabel: "Crop", medLabel: "Crop", fullLabel: "Crop & Straighten", icon: Crop },
+                      { id: "bg-clothes", num: "2", shortLabel: "BG", medLabel: "Background", fullLabel: "Background", icon: Layers },
+                      { id: "adjust", num: "3", shortLabel: "Color", medLabel: "Color", fullLabel: "Color Adjust", icon: Sliders },
+                      { id: "print", num: "4", shortLabel: "Print", medLabel: "Print Sheet", fullLabel: "Print Sheet", icon: Printer },
+                    ].map((step) => {
+                      const StepIcon = step.icon;
+                      const isCurrent = currentStep === step.id;
+                      const isPast =
+                        ["crop", "bg-clothes", "adjust", "print"].indexOf(currentStep) >
+                        ["crop", "bg-clothes", "adjust", "print"].indexOf(step.id);
+
+                      return (
+                        <button
+                          key={step.id}
+                          type="button"
+                          data-tip={`${step.num}. ${step.fullLabel}`}
+                          onClick={() => {
+                            if (step.id === "print") {
+                              renderEditorCanvas();
+                              const dataUrl = getEditorCanvasDataUrl();
+                              if (dataUrl) setFinalProcessedImage(dataUrl);
+                            }
+                            setCurrentStep(step.id as any);
+                          }}
+                          className={`relative flex items-center gap-1 px-2 xl:px-2.5 py-1.5 rounded-lg text-[11.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                            isCurrent
+                              ? "bg-amber-600 text-white shadow-xs"
+                              : isPast
+                              ? "text-emerald-700 dark:text-emerald-400 hover:bg-slate-100 dark:hover:bg-zinc-800"
+                              : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800"
+                          }`}
+                        >
+                          <StepIcon className="w-3.5 h-3.5 shrink-0" />
+                          <span className="lg:hidden">
+                            {step.num}. {step.shortLabel}
+                          </span>
+                          <span className="hidden lg:inline 2xl:hidden">
+                            {step.num}. {step.medLabel}
+                          </span>
+                          <span className="hidden 2xl:inline">
+                            {step.num}. {step.fullLabel}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </nav>
+                ) : (
+                  <p className="hidden lg:block text-xs text-slate-500 dark:text-zinc-400 truncate">
+                    {meta.subtitle}
+                  </p>
+                )}
+
+                {/* Right: Contextual Passport Utilities + Compact Desktop Window Controls + Close Tool (×) */}
+                <div className="flex items-center gap-1 lg:gap-1.5 shrink-0">
+                  {isPassportEditorActive && (
+                    <>
+                      <select
+                        aria-label="Target Passport Size"
+                        value={selectedSize.id}
+                        onChange={(e) => {
+                          const sz = PASSPORT_SIZES.find((p) => p.id === e.target.value);
+                          if (sz) setSelectedSize(sz);
+                        }}
+                        className="h-7 px-1.5 lg:px-2 border border-slate-200 dark:border-zinc-700 rounded-lg bg-slate-50 dark:bg-zinc-950 text-slate-800 dark:text-zinc-100 text-[11px] font-semibold focus:ring-1 focus:ring-amber-500 focus:outline-none cursor-pointer max-w-[110px] sm:max-w-[130px] lg:max-w-[145px] xl:max-w-[165px] 2xl:max-w-[200px]"
+                      >
+                        {PASSPORT_SIZES.map((sz) => (
+                          <option key={sz.id} value={sz.id}>
+                            {sz.name} ({sz.widthMm}×{sz.heightMm}mm)
+                          </option>
+                        ))}
+                      </select>
+
+                      {selectedSize.id === "custom" && (
+                        <div className="hidden sm:flex items-center gap-0.5">
+                          <input
+                            type="number"
+                            min={10}
+                            max={300}
+                            aria-label="Custom width mm"
+                            value={customSize.widthMm}
+                            onChange={(e) => {
+                              const parsed = parseInt(e.target.value, 10);
+                              setCustomSize({
+                                ...customSize,
+                                widthMm: Number.isFinite(parsed) ? Math.max(10, Math.min(300, parsed)) : 35,
+                              });
+                            }}
+                            className="w-10 h-7 px-1 border border-slate-200 dark:border-zinc-700 rounded-md bg-slate-50 dark:bg-zinc-950 text-[11px] text-center font-mono tabular-nums font-bold outline-none"
+                          />
+                          <span className="text-[10px] text-slate-400">×</span>
+                          <input
+                            type="number"
+                            min={10}
+                            max={300}
+                            aria-label="Custom height mm"
+                            value={customSize.heightMm}
+                            onChange={(e) => {
+                              const parsed = parseInt(e.target.value, 10);
+                              setCustomSize({
+                                ...customSize,
+                                heightMm: Number.isFinite(parsed) ? Math.max(10, Math.min(300, parsed)) : 45,
+                              });
+                            }}
+                            className="w-10 h-7 px-1 border border-slate-200 dark:border-zinc-700 rounded-md bg-slate-50 dark:bg-zinc-950 text-[11px] text-center font-mono tabular-nums font-bold outline-none"
+                          />
+                        </div>
+                      )}
+
+                      {uploadedMetadata && (
+                        <div className="hidden lg:block">
+                          <PhotoMetadataPanel
+                            metadata={uploadedMetadata}
+                            intendedWidthMm={
+                              selectedSize.id === "custom" ? customSize.widthMm : selectedSize.widthMm
+                            }
+                            intendedHeightMm={
+                              selectedSize.id === "custom" ? customSize.heightMm : selectedSize.heightMm
+                            }
+                            intendedSizeLabel={`${selectedSize.name} (${
+                              selectedSize.id === "custom" ? customSize.widthMm : selectedSize.widthMm
+                            }×${
+                              selectedSize.id === "custom" ? customSize.heightMm : selectedSize.heightMm
+                            } mm)`}
+                            cropScalePct={cropScale}
+                            variant="popover"
+                            onApplyOptimalSize={handleApplyOptimalPrintSize}
+                          />
+                        </div>
+                      )}
+
+                      {sheetPhotos.length > 1 && currentStep !== "print" && (
+                        <button
+                          type="button"
+                          onClick={() => setCurrentStep("print")}
+                          data-tip="Return to Multi-Photo Print Sheet"
+                          className="h-7 px-2 rounded-lg border border-amber-300/80 dark:border-amber-800/60 bg-amber-50 hover:bg-amber-100/80 dark:bg-amber-950/30 text-[11px] font-semibold text-amber-800 dark:text-amber-300 hidden 2xl:flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                        >
+                          <Grid className="w-3 h-3" />
+                          <span>Sheet ({sheetPhotos.length})</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={resetAll}
+                        data-tip="Load New Photo"
+                        aria-label="Load a new photo"
+                        className="h-7 px-1.5 2xl:px-2 rounded-lg border border-slate-200 dark:border-zinc-700 hover:border-amber-500 bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
+                      >
+                        <RefreshCcw className="w-3.5 h-3.5 shrink-0" />
+                        <span className="hidden 2xl:inline">New Photo</span>
+                      </button>
+
+                      <span className="hidden sm:inline h-4 w-px bg-slate-200 dark:bg-zinc-800 shrink-0" aria-hidden="true" />
+                    </>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setShowCommandPalette(true)}
+                    data-tip="Quick Jump (Ctrl+K)"
+                    aria-label="Open Quick Tool Switcher"
+                    className="hidden sm:flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-300 cursor-pointer transition-colors"
+                  >
+                    <Search className="w-3.5 h-3.5" />
+                  </button>
+
+                  <div className="hidden xl:flex items-center gap-1.5">
+                    <QuickReprintPopover
+                      onWipedAllData={() => {
+                        setSavedDrafts([]);
+                        setDismissedRecoveryBar(true);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowShortcutHelp(true)}
+                      data-tip="Keyboard Shortcuts (?)"
+                      aria-label="Open keyboard shortcuts cheatsheet"
+                      className="h-7 w-7 flex items-center justify-center rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-300 cursor-pointer transition-colors"
+                    >
+                      <Keyboard className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={toggleTheme}
+                    data-tip={theme === "dark" ? "Light Mode" : "Dark Mode"}
+                    aria-label="Toggle Light or Dark theme"
+                    className="h-7 w-7 flex items-center justify-center rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-300 cursor-pointer transition-colors"
+                  >
+                    {theme === "dark" ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5 text-slate-600" />}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowToolSwitcherMenu(false);
+                      setActiveApp("home");
+                    }}
+                    data-tip="Close Tool (Alt+H)"
+                    data-tip-align="right"
+                    aria-label="Close active tool and return to All Tools"
+                    className="h-7 px-1.5 2xl:px-2 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 hover:bg-rose-50 hover:border-rose-300 hover:text-rose-700 dark:bg-zinc-950 dark:hover:bg-rose-950/40 dark:hover:border-rose-800 dark:hover:text-rose-300 text-slate-600 dark:text-zinc-300 text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+                  >
+                    <X className="w-3.5 h-3.5 shrink-0" />
+                    <span className={isPassportEditorActive ? "hidden 2xl:inline" : "hidden sm:inline"}>
+                      Close
+                    </span>
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+        </header>
+      )}
 
       <OfflineIndicator />
+      <PWAUpdatePrompt />
 
       {/* Local IndexedDB Crash Recovery Bar (Resume Last Session) */}
-      {!dismissedRecoveryBar && savedDrafts.length > 0 && (
+      {(() => {
+        const visibleRecoveryDrafts = savedDrafts.filter(
+          (d) => !(d.key === "passport" && Boolean(imageBase64))
+        );
+        if (dismissedRecoveryBar || visibleRecoveryDrafts.length === 0) return null;
+        return (
         <div className="bg-amber-50/95 dark:bg-amber-950/35 border-b border-amber-200/80 dark:border-amber-900/50 px-3 sm:px-5 py-1.5 shrink-0">
           <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 flex-wrap">
@@ -3143,7 +3856,7 @@ export default function App() {
                 <History className="w-3.5 h-3.5 text-amber-600" />
                 <span>Auto-Saved Session Found:</span>
               </span>
-              {savedDrafts.map((d) => (
+              {visibleRecoveryDrafts.map((d) => (
                 <button
                   key={d.key}
                   type="button"
@@ -3238,173 +3951,39 @@ export default function App() {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
-      {/* 2. Integrated Studio Menu Bar (Proper Horizontal Menu + Target Passport Size + New Photo) */}
-      {isPassportEditorActive && (
-        <div className="bg-white dark:bg-zinc-900/90 border-b border-slate-200 dark:border-zinc-800 shrink-0 z-30">
-          <div className="max-w-[1440px] mx-auto px-3 sm:px-5 flex flex-wrap items-center justify-between gap-2 min-h-[42px]">
-            {/* Proper Menu Tabs */}
-            <nav className="flex items-center gap-0.5 overflow-x-auto" aria-label="Editor steps">
-              {[
-                { id: "crop", num: "1", label: "Crop & Straighten", icon: Crop },
-                { id: "bg-clothes", num: "2", label: "Background", icon: Layers },
-                { id: "adjust", num: "3", label: "Color Adjust", icon: Sliders },
-                { id: "print", num: "4", label: "Print Set Sheet", icon: Printer },
-              ].map((step) => {
-                const StepIcon = step.icon;
-                const isCurrent = currentStep === step.id;
-                const isPast =
-                  ["crop", "bg-clothes", "adjust", "print"].indexOf(currentStep) >
-                  ["crop", "bg-clothes", "adjust", "print"].indexOf(step.id);
-
-                return (
-                  <button
-                    key={step.id}
-                    type="button"
-                    onClick={() => {
-                      if (step.id === "print") {
-                        renderEditorCanvas();
-                        const dataUrl = getEditorCanvasDataUrl();
-                        if (dataUrl) setFinalProcessedImage(dataUrl);
-                      }
-                      setCurrentStep(step.id as any);
-                    }}
-                    className={`relative flex items-center gap-1.5 px-3 py-2.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 border-b-2 ${
-                      isCurrent
-                        ? "border-amber-600 text-amber-700 dark:text-amber-400 bg-amber-50/40 dark:bg-amber-950/20"
-                        : isPast
-                        ? "border-transparent text-emerald-700 dark:text-emerald-400 hover:bg-slate-50 dark:hover:bg-zinc-800/60"
-                        : "border-transparent text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800/60"
-                    }`}
-                  >
-                    <StepIcon className="w-3.5 h-3.5 shrink-0" />
-                    <span>
-                      {step.num}. {step.label}
-                    </span>
-                  </button>
-                );
-              })}
-            </nav>
-
-            {/* Right Menu Utilities: Compact Target Passport Size + New Photo */}
-            <div className="flex items-center gap-2 py-1 flex-wrap">
-              <div className="flex items-center gap-1.5">
-                <span className="hidden xl:inline text-[11px] font-medium text-slate-500 dark:text-zinc-400 whitespace-nowrap">
-                  Photo Size:
-                </span>
-                <select
-                  aria-label="Target Passport Size"
-                  value={selectedSize.id}
-                  onChange={(e) => {
-                    const sz = PASSPORT_SIZES.find((p) => p.id === e.target.value);
-                    if (sz) setSelectedSize(sz);
-                  }}
-                  className="px-2.5 py-1 border border-slate-200 dark:border-zinc-700 rounded-lg bg-slate-50 dark:bg-zinc-950 text-slate-800 dark:text-zinc-100 text-xs font-semibold focus:ring-1 focus:ring-amber-500 focus:outline-none cursor-pointer"
-                >
-                  {PASSPORT_SIZES.map((sz) => (
-                    <option key={sz.id} value={sz.id}>
-                      {sz.name} ({sz.widthMm}×{sz.heightMm} mm)
-                    </option>
-                  ))}
-                </select>
-
-                {selectedSize.id === "custom" && (
-                  <div className="flex items-center gap-1">
-                    <input
-                      type="number"
-                      min={10}
-                      max={300}
-                      aria-label="Custom width mm"
-                      value={customSize.widthMm}
-                      onChange={(e) => {
-                        const parsed = parseInt(e.target.value, 10);
-                        setCustomSize({
-                          ...customSize,
-                          widthMm: Number.isFinite(parsed) ? Math.max(10, Math.min(300, parsed)) : 35,
-                        });
-                      }}
-                      className="w-12 px-1.5 py-1 border border-slate-200 dark:border-zinc-700 rounded-md bg-slate-50 dark:bg-zinc-950 text-xs text-center font-mono font-bold outline-none"
-                    />
-                    <span className="text-[10px] text-slate-400">×</span>
-                    <input
-                      type="number"
-                      min={10}
-                      max={300}
-                      aria-label="Custom height mm"
-                      value={customSize.heightMm}
-                      onChange={(e) => {
-                        const parsed = parseInt(e.target.value, 10);
-                        setCustomSize({
-                          ...customSize,
-                          heightMm: Number.isFinite(parsed) ? Math.max(10, Math.min(300, parsed)) : 45,
-                        });
-                      }}
-                      className="w-12 px-1.5 py-1 border border-slate-200 dark:border-zinc-700 rounded-md bg-slate-50 dark:bg-zinc-950 text-xs text-center font-mono font-bold outline-none"
-                    />
-                    <span className="text-[10px] text-slate-400">mm</span>
-                  </div>
-                )}
-              </div>
-
-              {uploadedMetadata && (
-                <PhotoMetadataPanel
-                  metadata={uploadedMetadata}
-                  intendedWidthMm={
-                    selectedSize.id === "custom" ? customSize.widthMm : selectedSize.widthMm
-                  }
-                  intendedHeightMm={
-                    selectedSize.id === "custom" ? customSize.heightMm : selectedSize.heightMm
-                  }
-                  intendedSizeLabel={`${selectedSize.name} (${
-                    selectedSize.id === "custom" ? customSize.widthMm : selectedSize.widthMm
-                  }×${
-                    selectedSize.id === "custom" ? customSize.heightMm : selectedSize.heightMm
-                  } mm)`}
-                  cropScalePct={cropScale}
-                  variant="popover"
-                  onApplyOptimalSize={handleApplyOptimalPrintSize}
-                />
-              )}
-
-              {sheetPhotos.length > 1 && currentStep !== "print" && (
-                <button
-                  type="button"
-                  onClick={() => setCurrentStep("print")}
-                  className="px-2.5 py-1 rounded-lg border border-amber-300/80 dark:border-amber-800/60 bg-amber-50 hover:bg-amber-100/80 dark:bg-amber-950/30 dark:hover:bg-amber-950/50 text-xs font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-                  title="Return to Multi-Photo Print Sheet with all saved photos"
-                >
-                  <Grid className="w-3 h-3" />
-                  <span>
-                    {sheetPhotos.find((p) => p.id === activeSheetPhotoId)?.label || "Photo"} · Sheet ({sheetPhotos.length})
-                  </span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={resetAll}
-                className="px-2.5 py-1 rounded-lg border border-red-200/70 dark:border-red-900/40 bg-red-50/70 hover:bg-red-100 dark:bg-red-950/20 dark:hover:bg-red-950/40 text-xs font-semibold text-red-600 dark:text-red-400 flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-                title="Load a new photo"
-              >
-                <RefreshCcw className="w-3 h-3" />
-                <span>New Photo</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* 2. Main Content Stage (Passport step tabs are now merged directly into the single top Desktop Command Bar) */}
 
       {/* 3. Main Content Stage */}
       <main
         className={`flex-1 w-full mx-auto flex flex-col ${
           isCompactStudioActive
-            ? "max-w-[1440px] px-3 sm:px-5 py-2.5 lg:min-h-0 lg:overflow-hidden"
+            ? "max-w-[1440px] px-1.5 sm:px-4 py-1.5 md:py-2 min-h-0 overflow-hidden"
             : activeApp === "home"
-            ? "max-w-[1440px] px-4 sm:px-6 py-3"
-            : "max-w-7xl px-4 sm:px-6 lg:px-8 py-6"
+            ? "max-w-[1440px] px-4 sm:px-6 py-3 pb-24 md:pb-3"
+            : "max-w-7xl px-4 sm:px-6 lg:px-8 py-6 pb-24 md:pb-6"
         }`}
       >
+        <ErrorBoundary
+          key={activeApp}
+          compact
+          toolName={
+            activeApp === "pdf"
+              ? "PDF Studio"
+              : activeApp === "id-scan"
+              ? "ID Card & Document Scanner"
+              : activeApp === "compress"
+              ? "Image Compressor"
+              : activeApp === "image-studio"
+              ? "AI Image Studio"
+              : activeApp === "passport"
+              ? "Passport Studio"
+              : "Studio Hub"
+          }
+          onResetToHome={activeApp !== "home" ? () => setActiveApp("home") : undefined}
+        >
         {activeApp === "home" ? (
           <Suspense fallback={<StudioWorkspaceSkeleton />}>
             <StudioHomeHub
@@ -3631,36 +4210,239 @@ export default function App() {
           /* ================================================================ */
           /* ZERO-SCROLL FULL-VIEWPORT STUDIO EDITOR (IDENTICAL ACROSS 4 TABS) */
           /* ================================================================ */
-          <div className="flex flex-col lg:flex-row gap-3 w-full lg:flex-1 lg:min-h-0">
-            {/* LEFT COMPACT TOOL SIDEBAR (Steps 1-3; hidden on Print where PrintLayoutPreview mounts its matching 340px sidebar) */}
+          <div className="flex flex-col md:flex-row gap-1.5 md:gap-2.5 lg:gap-3 w-full flex-1 min-h-0 overflow-hidden">
+            {/* TOOL SIDEBAR: Left panel on Desktop (md:+); Collapsible Docked Bottom Sheet below live photo on Mobile (< md) */}
             <div
               className={`${
-                currentStep === "print" ? "hidden" : "flex"
-              } lg:w-[340px] xl:w-[360px] shrink-0 lg:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex-col overflow-hidden`}
+                currentStep === "print"
+                  ? "hidden"
+                  : mobileToolsOpen
+                  ? "flex"
+                  : "hidden md:flex"
+              } order-2 md:order-1 max-h-[42dvh] md:max-h-none md:w-[262px] lg:w-[308px] xl:w-[348px] shrink-0 md:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex-col overflow-hidden`}
             >
+              {/* Mobile Docked Tool Sheet Header (Shows active tool name + quick Hide button so photo stays unobstructed) */}
+              <div className="flex md:hidden items-center justify-between px-3 py-1.5 border-b border-slate-100 dark:border-zinc-800 bg-slate-50/90 dark:bg-zinc-950/60 shrink-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                  <span className="text-[11px] font-bold text-slate-800 dark:text-zinc-100">
+                    {currentStep === "crop"
+                      ? "1. Crop & Straighten Tools"
+                      : currentStep === "bg-clothes"
+                      ? "2. Background & Outfit Tools"
+                      : "3. Color, Enhance & DOP Tools"}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMobileToolsOpen(false)}
+                  className="px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-zinc-800 text-[10px] font-bold text-slate-700 dark:text-zinc-200 flex items-center gap-0.5 cursor-pointer"
+                >
+                  <ChevronDown className="w-3 h-3" />
+                  <span>Hide</span>
+                </button>
+              </div>
+
               {/* Compact Controls Body */}
-              <div className="p-3.5 space-y-3 flex-1 overflow-y-auto">
+              <div className="p-3 sm:p-3.5 space-y-3 flex-1 overflow-y-auto">
                 {/* TAB 1: CROP & STRAIGHTEN */}
                 {currentStep === "crop" && (
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-slate-800 dark:text-zinc-200 flex items-center gap-1.5">
-                        <Crop className="w-3.5 h-3.5 text-amber-600" />
-                        Straighten &amp; Resize
-                      </span>
+                    {/* Dual Crop Mode Switcher: Full-Image Mouse Crop vs Passport Frame */}
+                    <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800">
                       <button
                         type="button"
-                        onClick={() => {
-                          setCropScale(100);
-                          setCropRotate(0);
-                          setCropX(0);
-                          setCropY(0);
-                        }}
-                        className="text-[11px] font-semibold text-amber-600 hover:text-amber-500 cursor-pointer"
+                        onClick={() => setCropViewMode("mouse-crop")}
+                        className={`py-1.5 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                          cropViewMode === "mouse-crop"
+                            ? "bg-amber-600 text-white shadow-sm"
+                            : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200"
+                        }`}
                       >
-                        Reset
+                        <Crop className="w-3.5 h-3.5 shrink-0" />
+                        <span>Mouse Crop</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCropViewMode("passport-frame")}
+                        className={`py-1.5 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                          cropViewMode === "passport-frame"
+                            ? "bg-amber-600 text-white shadow-sm"
+                            : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200"
+                        }`}
+                      >
+                        <ScanFace className="w-3.5 h-3.5 shrink-0" />
+                        <span>Passport Frame</span>
                       </button>
                     </div>
+
+                    {cropViewMode === "mouse-crop" ? (
+                      <div className="space-y-3">
+                        <div className="p-2.5 rounded-xl bg-amber-50/80 dark:bg-amber-950/25 border border-amber-200/80 dark:border-amber-800/50 text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
+                          <p className="font-bold mb-0.5">Full Image Mouse Crop / माउस से क्रॉप करें</p>
+                          <p className="text-[10.5px] opacity-90">
+                            पूरी फोटो पर कहीं भी माउस खींचकर नया बॉक्स बनाएं, या कोनों से रीसाइज़ करके <strong>Apply Crop</strong> दबाएं।
+                          </p>
+                        </div>
+
+                        {/* Aspect Ratio Lock vs Free Crop */}
+                        <div className="space-y-1.5">
+                          <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-400 block">
+                            Crop Proportion / क्रॉप अनुपात
+                          </span>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setFullCropLockAspect(true)}
+                              className={`py-1.5 px-2 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                                fullCropLockAspect
+                                  ? "border-amber-500 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300"
+                                  : "border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 text-slate-600 dark:text-zinc-400"
+                              }`}
+                            >
+                              <Lock className="w-3 h-3 shrink-0" />
+                              <span>
+                                {selectedSize.id === "custom" ? customSize.widthMm : selectedSize.widthMm}×
+                                {selectedSize.id === "custom" ? customSize.heightMm : selectedSize.heightMm} mm
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setFullCropLockAspect(false)}
+                              className={`py-1.5 px-2 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                                !fullCropLockAspect
+                                  ? "border-amber-500 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300"
+                                  : "border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 text-slate-600 dark:text-zinc-400"
+                              }`}
+                            >
+                              <Unlock className="w-3 h-3 shrink-0" />
+                              <span>Free Crop</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Full Image 90° Rotation */}
+                        <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-zinc-800">
+                          <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-zinc-400 font-medium">
+                            <span>Rotate Full Photo / फोटो घुमाएं</span>
+                            <span className="font-mono font-bold text-amber-700 dark:text-amber-400">
+                              {fullCropRotation90}°
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFullCropRotation90(
+                                  ((((fullCropRotation90 - 90) % 360) + 360) % 360) as 0 | 90 | 180 | 270
+                                )
+                              }
+                              className="py-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 hover:bg-slate-100 dark:hover:bg-zinc-800 text-[10.5px] font-mono font-semibold text-slate-700 dark:text-zinc-300 cursor-pointer"
+                            >
+                              -90°
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setFullCropRotation90(0)}
+                              className="py-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 hover:bg-slate-100 dark:hover:bg-zinc-800 text-[10.5px] font-mono font-semibold text-slate-700 dark:text-zinc-300 cursor-pointer"
+                            >
+                              0° Upright
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFullCropRotation90(
+                                  ((fullCropRotation90 + 90) % 360) as 0 | 90 | 180 | 270
+                                )
+                              }
+                              className="py-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 hover:bg-slate-100 dark:hover:bg-zinc-800 text-[10.5px] font-mono font-semibold text-slate-700 dark:text-zinc-300 cursor-pointer"
+                            >
+                              +90°
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Guidelines Toggle */}
+                        <label className="flex items-center gap-2 px-2.5 py-2 bg-slate-50 dark:bg-zinc-950 rounded-xl border border-slate-200 dark:border-zinc-800 cursor-pointer hover:border-slate-300 dark:hover:border-zinc-700 transition-colors">
+                          <input
+                            type="checkbox"
+                            checked={showArGuides}
+                            onChange={(e) => setShowArGuides(e.target.checked)}
+                            className="w-3.5 h-3.5 rounded accent-amber-600 cursor-pointer shrink-0"
+                          />
+                          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
+                            Face Grid &amp; Oval inside Box
+                          </span>
+                        </label>
+
+                        {/* Primary Apply Crop + Reset Selection Actions */}
+                        <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-zinc-800">
+                          <button
+                            type="button"
+                            onClick={() => fullCropStageRef.current?.applyCrop()}
+                            className="w-full py-2.5 px-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-colors"
+                          >
+                            <Check className="w-4 h-4" />
+                            <span>Apply Crop / क्रॉप लागू करें</span>
+                          </button>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => fullCropStageRef.current?.resetSelection()}
+                              className="py-1.5 px-2 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 hover:bg-slate-100 dark:hover:bg-zinc-800 text-[11px] font-semibold text-slate-700 dark:text-zinc-300 flex items-center justify-center gap-1 cursor-pointer"
+                            >
+                              <Maximize2 className="w-3 h-3" />
+                              <span>Reset Box</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setCropViewMode("passport-frame")}
+                              className="py-1.5 px-2 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 hover:bg-slate-100 dark:hover:bg-zinc-800 text-[11px] font-semibold text-slate-700 dark:text-zinc-300 cursor-pointer"
+                            >
+                              Skip to Frame
+                            </button>
+                          </div>
+                          {originalUploadedImage && imageBase64 !== originalUploadedImage && (
+                            <button
+                              type="button"
+                              onClick={revertToOriginalImage}
+                              className="w-full py-1.5 px-2.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-slate-50 dark:hover:bg-zinc-800 text-[11px] font-semibold text-slate-600 dark:text-zinc-300 flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <Undo2 className="w-3.5 h-3.5" />
+                              <span>Revert to Full Original Photo</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-slate-800 dark:text-zinc-200 flex items-center gap-1.5">
+                            <Crop className="w-3.5 h-3.5 text-amber-600" />
+                            Straighten &amp; Resize
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCropScale(100);
+                              setCropRotate(0);
+                              setCropX(0);
+                              setCropY(0);
+                            }}
+                            className="text-[11px] font-semibold text-amber-600 hover:text-amber-500 cursor-pointer"
+                          >
+                            Reset
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setCropViewMode("mouse-crop")}
+                          className="w-full py-1.5 px-2.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <Crop className="w-3.5 h-3.5 text-amber-600" />
+                          <span>Re-Crop on Full Image (Mouse) / माउस क्रॉप</span>
+                        </button>
 
                     {/* 1-Click Biometric Auto Face-Centering */}
                     <div className="space-y-1">
@@ -3745,14 +4527,14 @@ export default function App() {
                         <input
                           type="range"
                           min="30"
-                          max="240"
+                          max="500"
                           value={cropScale}
                           onChange={(e) => setCropScale(parseInt(e.target.value, 10))}
                           className="flex-1 h-1.5 bg-slate-200 dark:bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-amber-600"
                         />
                         <button
                           type="button"
-                          onClick={() => setCropScale((prev) => Math.min(240, prev + 5))}
+                          onClick={() => setCropScale((prev) => Math.min(500, prev + 5))}
                           className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
                         >
                           <Plus className="w-3 h-3" />
@@ -3829,22 +4611,22 @@ export default function App() {
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => setCropX((prev) => Math.max(-200, prev - 2))}
+                            onClick={() => setCropX((prev) => Math.max(-500, prev - 4))}
                             className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
                           >
                             <Minus className="w-3 h-3" />
                           </button>
                           <input
                             type="range"
-                            min="-200"
-                            max="200"
+                            min="-500"
+                            max="500"
                             value={cropX}
                             onChange={(e) => setCropX(parseInt(e.target.value, 10))}
                             className="flex-1 h-1.5 bg-slate-200 dark:bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-amber-600"
                           />
                           <button
                             type="button"
-                            onClick={() => setCropX((prev) => Math.min(200, prev + 2))}
+                            onClick={() => setCropX((prev) => Math.min(500, prev + 4))}
                             className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
                           >
                             <Plus className="w-3 h-3" />
@@ -3862,22 +4644,22 @@ export default function App() {
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => setCropY((prev) => Math.max(-200, prev - 2))}
+                            onClick={() => setCropY((prev) => Math.max(-500, prev - 4))}
                             className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
                           >
                             <Minus className="w-3 h-3" />
                           </button>
                           <input
                             type="range"
-                            min="-200"
-                            max="200"
+                            min="-500"
+                            max="500"
                             value={cropY}
                             onChange={(e) => setCropY(parseInt(e.target.value, 10))}
                             className="flex-1 h-1.5 bg-slate-200 dark:bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-amber-600"
                           />
                           <button
                             type="button"
-                            onClick={() => setCropY((prev) => Math.min(200, prev + 2))}
+                            onClick={() => setCropY((prev) => Math.min(500, prev + 4))}
                             className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
                           >
                             <Plus className="w-3 h-3" />
@@ -4000,7 +4782,30 @@ export default function App() {
                           </button>
                         </div>
                       </div>
+
+                      {/* 1-Click AI HD Face Super-Resolution for severely blurry/low-res ID-card crops */}
+                      <button
+                        type="button"
+                        disabled={isAiLoading}
+                        onClick={handleAiStudioEnhance}
+                        className="w-full py-2 px-3 rounded-xl bg-amber-600/10 hover:bg-amber-600/20 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 border border-amber-500/40 text-amber-800 dark:text-amber-300 text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
+                        title="Reconstruct ultra-clear HD face details on severely blurry or low-resolution ID photos"
+                      >
+                        {isAiLoading ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                        ) : (
+                          <Wand2 className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span>AI HD Face Restore / भारी ब्लर HD क्लियर करें</span>
+                      </button>
+                      {aiError && (
+                        <p className="text-[10px] text-rose-600 dark:text-rose-400 leading-snug">
+                          {aiError}
+                        </p>
+                      )}
                     </div>
+                      </>
+                    )}
                   </div>
                 )}
 
@@ -4808,10 +5613,19 @@ export default function App() {
                 {currentStep === "crop" && (
                   <button
                     type="button"
-                    onClick={() => setCurrentStep("bg-clothes")}
+                    onClick={() => {
+                      if (cropViewMode === "mouse-crop") {
+                        fullCropStageRef.current?.applyCrop();
+                      }
+                      setCurrentStep("bg-clothes");
+                    }}
                     className="w-full py-2 px-4 bg-amber-600 hover:bg-amber-500 text-white font-semibold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                   >
-                    <span>Continue to Background</span>
+                    <span>
+                      {cropViewMode === "mouse-crop"
+                        ? "Apply Crop & Continue to Background"
+                        : "Continue to Background"}
+                    </span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 )}
@@ -4863,8 +5677,8 @@ export default function App() {
               </div>
             </div>
 
-            {/* RIGHT DOMINANT CANVAS STAGE (Uniform Large Size Across All 4 Tabs) */}
-            <div className="flex-1 min-w-0 lg:h-full flex flex-col">
+            {/* RIGHT DOMINANT CANVAS STAGE (Pinned on top on mobile so photo NEVER scrolls out of view) */}
+            <div className="order-1 md:order-2 flex-1 min-w-0 min-h-0 h-full flex flex-col">
               {/* Steps 1-3 Interactive Photo Canvas Stage */}
               <div
                 className={`${
@@ -4900,6 +5714,34 @@ export default function App() {
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
+                    {currentStep === "crop" && (
+                      <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800">
+                        <button
+                          type="button"
+                          onClick={() => setCropViewMode("mouse-crop")}
+                          className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                            cropViewMode === "mouse-crop"
+                              ? "bg-amber-600 text-white"
+                              : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200"
+                          }`}
+                        >
+                          <Crop className="w-3 h-3" />
+                          <span>Full Image Crop</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCropViewMode("passport-frame")}
+                          className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                            cropViewMode === "passport-frame"
+                              ? "bg-amber-600 text-white"
+                              : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200"
+                          }`}
+                        >
+                          <ScanFace className="w-3 h-3" />
+                          <span>Passport Frame</span>
+                        </button>
+                      </div>
+                    )}
                     {currentStep === "bg-clothes" && previewMatte && (
                       <button
                         type="button"
@@ -4920,10 +5762,46 @@ export default function App() {
                 </div>
 
                 {/* Large Studio Drafting-Mat Canvas Viewport */}
-                <div className="flex-1 min-h-[340px] flex items-center justify-center p-4 sm:p-5 bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] overflow-hidden relative">
-                  {/* Interactive Editor Canvas Frame */}
+                <div className="flex-1 min-h-[220px] flex items-center justify-center p-2.5 sm:p-4 bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] overflow-hidden relative">
+                  {/* Full-Image Interactive Mouse Cropper Stage (lazy-loaded) */}
+                  {currentStep === "crop" &&
+                    cropViewMode === "mouse-crop" &&
+                    (originalUploadedImage || imageBase64) && (
+                      <Suspense
+                        fallback={
+                          <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-zinc-400">
+                            <Loader2 className="w-4 h-4 animate-spin text-amber-600" />
+                            <span>Loading Mouse Cropper...</span>
+                          </div>
+                        }
+                      >
+                        <FullImageCropStage
+                          ref={fullCropStageRef}
+                          sourceImage={originalUploadedImage || imageBase64!}
+                          targetWidthMm={
+                            selectedSize.id === "custom" ? customSize.widthMm : selectedSize.widthMm
+                          }
+                          targetHeightMm={
+                            selectedSize.id === "custom" ? customSize.heightMm : selectedSize.heightMm
+                          }
+                          initialRect={lastFullCropRect}
+                          lockAspect={fullCropLockAspect}
+                          onLockAspectChange={setFullCropLockAspect}
+                          rotation90={fullCropRotation90}
+                          onRotation90Change={setFullCropRotation90}
+                          showGuides={showArGuides}
+                          onRectChange={setLastFullCropRect}
+                          onApplyCrop={handleApplyFullImageCrop}
+                          onSwitchToFrame={() => setCropViewMode("passport-frame")}
+                        />
+                      </Suspense>
+                    )}
+
+                  {/* Interactive Editor Canvas Frame (kept mounted so canvas/mask refs stay valid) */}
                   <div
-                    className={`relative border-[5px] border-white dark:border-zinc-800 shadow-[0_20px_50px_-14px_rgba(15,23,42,0.3)] dark:shadow-[0_24px_60px_-14px_rgba(0,0,0,0.9)] rounded-xl overflow-hidden flex items-center justify-center select-none max-w-full max-h-full shrink-0 transition-all duration-200 ${
+                    className={`${
+                      currentStep === "crop" && cropViewMode === "mouse-crop" ? "hidden" : "flex"
+                    } relative border-[5px] border-white dark:border-zinc-800 shadow-[0_20px_50px_-14px_rgba(15,23,42,0.3)] dark:shadow-[0_24px_60px_-14px_rgba(0,0,0,0.9)] rounded-xl overflow-hidden items-center justify-center select-none max-w-full max-h-full shrink-0 transition-all duration-200 ${
                       showBeforeAfter
                         ? "cursor-ew-resize"
                         : currentStep === "crop"
@@ -4949,7 +5827,7 @@ export default function App() {
                       onTouchStart={handleCanvasTouchStart}
                       onTouchMove={handleCanvasTouchMove}
                       onTouchEnd={handleCanvasTouchEnd}
-                      className="max-h-[calc(100vh-235px)] min-h-[300px] h-full w-auto max-w-full block touch-none"
+                      className="max-h-full md:max-h-[calc(100dvh-175px)] min-h-0 md:min-h-[190px] h-full w-auto max-w-full block touch-none"
                     />
 
                     {/* Interactive Pixel-Aligned Before / After Split Comparison Overlay */}
@@ -5123,15 +6001,21 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Pinned Bottom Quick Controls Toolbar */}
-                <div className="px-4 py-2 bg-slate-50/80 dark:bg-zinc-900 border-t border-slate-100 dark:border-zinc-800 shrink-0 flex flex-wrap items-center justify-center gap-2">
+                {/* Pinned Bottom Quick Controls Toolbar (hidden during Full-Image Mouse Crop which has its own toolbar) */}
+                <div
+                  className={`${
+                    currentStep === "crop" && cropViewMode === "mouse-crop" ? "hidden" : "flex"
+                  } px-2.5 sm:px-4 py-1.5 sm:py-2 bg-slate-50/80 dark:bg-zinc-900 border-t border-slate-100 dark:border-zinc-800 shrink-0 flex-wrap items-center justify-center gap-1.5 sm:gap-2`}
+                >
                   {/* ZOOM CONTROLS */}
                   <div className="flex items-center gap-1 border-r border-slate-200 dark:border-zinc-800 pr-2">
                     <button
                       type="button"
                       onClick={() => setCropScale((prev) => Math.max(30, prev - 5))}
                       className="w-7 h-7 flex items-center justify-center bg-white hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-lg text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer"
-                      title="Zoom Out / छोटा करें"
+                      data-tip="Zoom Out"
+                      data-tip-pos="top"
+                      aria-label="Zoom Out"
                     >
                       <ZoomOut className="w-3.5 h-3.5" />
                     </button>
@@ -5140,9 +6024,11 @@ export default function App() {
                     </span>
                     <button
                       type="button"
-                      onClick={() => setCropScale((prev) => Math.min(240, prev + 5))}
+                      onClick={() => setCropScale((prev) => Math.min(500, prev + 5))}
                       className="w-7 h-7 flex items-center justify-center bg-white hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-lg text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer"
-                      title="Zoom In / बड़ा करें"
+                      data-tip="Zoom In"
+                      data-tip-pos="top"
+                      aria-label="Zoom In"
                     >
                       <ZoomIn className="w-3.5 h-3.5" />
                     </button>
@@ -5154,7 +6040,9 @@ export default function App() {
                       type="button"
                       onClick={() => setCropRotate((prev) => Math.max(-180, prev - 2))}
                       className="w-7 h-7 flex items-center justify-center bg-white hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-lg text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer"
-                      title="Rotate Left"
+                      data-tip="Rotate Left"
+                      data-tip-pos="top"
+                      aria-label="Rotate Left"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                     </button>
@@ -5165,37 +6053,43 @@ export default function App() {
                       type="button"
                       onClick={() => setCropRotate((prev) => Math.min(180, prev + 2))}
                       className="w-7 h-7 flex items-center justify-center bg-white hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-lg text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer"
-                      title="Rotate Right"
+                      data-tip="Rotate Right"
+                      data-tip-pos="top"
+                      aria-label="Rotate Right"
                     >
                       <RotateCw className="w-3.5 h-3.5" />
                     </button>
                   </div>
 
                   {/* UNDO / REDO */}
-                  <div className="flex items-center gap-1 border-r border-slate-200 dark:border-zinc-800 pr-2">
+                  <div className="hidden sm:flex items-center gap-1 border-r border-slate-200 dark:border-zinc-800 pr-2">
                     <button
                       type="button"
-                      onClick={handleUndoMask}
-                      disabled={!canUndo}
+                      onClick={handlePassportUndo}
+                      disabled={!canPassportUndo}
                       className={`w-7 h-7 flex items-center justify-center rounded-lg border transition-colors ${
-                        canUndo
+                        canPassportUndo
                           ? "bg-white hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-zinc-800 cursor-pointer"
                           : "bg-slate-50 dark:bg-zinc-950/30 text-slate-300 dark:text-zinc-700 border-slate-100 dark:border-zinc-800/50 cursor-not-allowed"
                       }`}
-                      title="Undo (Ctrl+Z) / वापस लें"
+                      data-tip="Undo (Ctrl+Z)"
+                      data-tip-pos="top"
+                      aria-label="Undo"
                     >
                       <Undo className="w-3.5 h-3.5" />
                     </button>
                     <button
                       type="button"
-                      onClick={handleRedoMask}
-                      disabled={!canRedo}
+                      onClick={handlePassportRedo}
+                      disabled={!canPassportRedo}
                       className={`w-7 h-7 flex items-center justify-center rounded-lg border transition-colors ${
-                        canRedo
+                        canPassportRedo
                           ? "bg-white hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-zinc-800 cursor-pointer"
                           : "bg-slate-50 dark:bg-zinc-950/30 text-slate-300 dark:text-zinc-700 border-slate-100 dark:border-zinc-800/50 cursor-not-allowed"
                       }`}
-                      title="Redo (Ctrl+Y) / आगे बढ़ाएं"
+                      data-tip="Redo (Ctrl+Y)"
+                      data-tip-pos="top"
+                      aria-label="Redo"
                     >
                       <Redo className="w-3.5 h-3.5" />
                     </button>
@@ -5212,7 +6106,8 @@ export default function App() {
                           ? "bg-zinc-900 border-zinc-900 text-white dark:bg-zinc-100 dark:border-zinc-100 dark:text-zinc-950"
                           : "bg-white hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-zinc-800"
                       }`}
-                      title="Toggle High-Contrast Black & White Matte Preview (Shortcut: M)"
+                      data-tip="Matte Preview (M)"
+                      data-tip-pos="top"
                     >
                       <Contrast className="w-3.5 h-3.5" />
                       <span>Matte</span>
@@ -5224,21 +6119,20 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => {
-                        setShowBeforeAfter((prev) => {
-                          const next = !prev;
-                          if (next) setPreviewMatte(false);
-                          return next;
-                        });
+                        const next = !showBeforeAfter;
+                        setShowBeforeAfter(next);
+                        if (next) setPreviewMatte(false);
                       }}
                       className={`h-7 px-2.5 flex items-center justify-center gap-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
                         showBeforeAfter
                           ? "bg-amber-600 border-amber-600 text-white"
                           : "bg-white hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-zinc-800"
                       }`}
-                      title="Before / After Split Comparison"
+                      data-tip="Before / After Compare"
+                      data-tip-pos="top"
                     >
                       <Columns2 className="w-3.5 h-3.5" />
-                      <span>Compare</span>
+                      <span className="hidden sm:inline">Compare</span>
                     </button>
                   )}
 
@@ -5251,7 +6145,9 @@ export default function App() {
                         ? "bg-amber-600 border-amber-600 text-white"
                         : "bg-white hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-zinc-800"
                     }`}
-                    title="Guidelines Grid"
+                    data-tip="Face Alignment Guides"
+                    data-tip-pos="top"
+                    aria-label="Toggle Face Alignment Guides"
                   >
                     <Grid className="w-3.5 h-3.5" />
                   </button>
@@ -5263,7 +6159,10 @@ export default function App() {
                       resetEditorStates();
                     }}
                     className="w-7 h-7 flex items-center justify-center bg-red-50 hover:bg-red-100 dark:bg-red-950/20 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400 border border-red-200/70 dark:border-red-900/40 rounded-lg transition-colors cursor-pointer"
-                    title="Reset All Adjustments"
+                    data-tip="Reset All Adjustments"
+                    data-tip-pos="top"
+                    data-tip-align="right"
+                    aria-label="Reset All Adjustments"
                   >
                     <RefreshCcw className="w-3.5 h-3.5" />
                   </button>
@@ -5299,63 +6198,389 @@ export default function App() {
                 className="hidden"
               />
 
-              {/* STEP 4: PRINT SET SHEET (Unified Zero-Scroll 2-Column Studio) */}
+              {/* STEP 4: PRINT SET SHEET (Lazy-Loaded Zero-Scroll 2-Column Studio) */}
               {currentStep === "print" && (
-                <PrintLayoutPreview
-                  processedImage={finalProcessedImage || getEditorCanvasDataUrl()}
-                  selectedSize={selectedSize}
-                  customSize={customSize}
-                  sheetSize={sheetSize}
-                  customSheetSize={customSheetSize}
-                  borderWidthPx={borderWidthPx}
-                  borderColor={borderColor}
-                  gapMm={gapMm}
-                  showCuttingLines={showCuttingLines}
-                  filters={filters}
-                  cropScale={cropScale}
-                  cropRotate={cropRotate}
-                  cropX={cropX}
-                  cropY={cropY}
-                  sheetPhotos={sheetPhotos}
-                  activeSheetPhotoId={activeSheetPhotoId}
-                  onUpdateSheetPhotos={setSheetPhotos}
-                  onSaveCurrentAndAddNext={handleSaveCurrentAndAddNext}
-                  onEditSheetPhoto={handleEditSheetPhoto}
-                  onRemoveSheetPhoto={handleRemoveSheetPhoto}
-                  photoMetadata={uploadedMetadata}
-                  onApplyOptimalSize={handleApplyOptimalPrintSize}
-                  onBackToFilters={() => setCurrentStep("adjust")}
-                  dopStripEnabled={nameDateStrip.enabled}
-                  onRequestEnableDopStrip={() => {
-                    const today = new Date();
-                    const formattedDate = `${String(today.getDate()).padStart(2, "0")}-${String(
-                      today.getMonth() + 1
-                    ).padStart(2, "0")}-${today.getFullYear()}`;
-                    setNameDateStrip((prev) => ({
-                      ...prev,
-                      enabled: true,
-                      date: prev.date.trim() ? prev.date : formattedDate,
-                    }));
-                    setCurrentStep("adjust");
-                  }}
-                  onChangeConfig={(updates) => {
-                    if (updates.sheetSize) setSheetSize(updates.sheetSize);
-                    if (updates.borderWidthPx !== undefined) setBorderWidthPx(updates.borderWidthPx);
-                    if (updates.borderColor) setBorderColor(updates.borderColor);
-                    if (updates.gapMm !== undefined) setGapMm(updates.gapMm);
-                    if (updates.showCuttingLines !== undefined) setShowCuttingLines(updates.showCuttingLines);
-                    if (updates.customSheetSize) setCustomSheetSize(updates.customSheetSize);
-                  }}
-                />
+                <Suspense
+                  fallback={
+                    <div className="flex-1 flex items-center justify-center p-10 text-xs font-semibold text-slate-500 dark:text-zinc-400 gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-amber-600" />
+                      <span>Preparing 300 DPI Print Sheet Studio...</span>
+                    </div>
+                  }
+                >
+                  <PrintLayoutPreview
+                    processedImage={finalProcessedImage || getEditorCanvasDataUrl()}
+                    selectedSize={selectedSize}
+                    customSize={customSize}
+                    sheetSize={sheetSize}
+                    customSheetSize={customSheetSize}
+                    borderWidthPx={borderWidthPx}
+                    borderColor={borderColor}
+                    gapMm={gapMm}
+                    showCuttingLines={showCuttingLines}
+                    filters={filters}
+                    cropScale={cropScale}
+                    cropRotate={cropRotate}
+                    cropX={cropX}
+                    cropY={cropY}
+                    sheetPhotos={sheetPhotos}
+                    activeSheetPhotoId={activeSheetPhotoId}
+                    onUpdateSheetPhotos={setSheetPhotos}
+                    onSaveCurrentAndAddNext={handleSaveCurrentAndAddNext}
+                    onEditSheetPhoto={handleEditSheetPhoto}
+                    onRemoveSheetPhoto={handleRemoveSheetPhoto}
+                    photoMetadata={uploadedMetadata}
+                    onApplyOptimalSize={handleApplyOptimalPrintSize}
+                    onBackToFilters={() => setCurrentStep("adjust")}
+                    onBackToCrop={() => setCurrentStep("crop")}
+                    dopStripEnabled={nameDateStrip.enabled}
+                    onRequestEnableDopStrip={() => {
+                      const today = new Date();
+                      const formattedDate = `${String(today.getDate()).padStart(2, "0")}-${String(
+                        today.getMonth() + 1
+                      ).padStart(2, "0")}-${today.getFullYear()}`;
+                      setNameDateStrip((prev) => ({
+                        ...prev,
+                        enabled: true,
+                        date: prev.date.trim() ? prev.date : formattedDate,
+                      }));
+                      setCurrentStep("adjust");
+                    }}
+                    mobileToolsOpen={mobileToolsOpen}
+                    onSetMobileToolsOpen={setMobileToolsOpen}
+                    onChangeConfig={(updates) => {
+                      if (updates.sheetSize) setSheetSize(updates.sheetSize);
+                      if (updates.borderWidthPx !== undefined) setBorderWidthPx(updates.borderWidthPx);
+                      if (updates.borderColor !== undefined) setBorderColor(updates.borderColor);
+                      if (updates.gapMm !== undefined) setGapMm(updates.gapMm);
+                      if (updates.showCuttingLines !== undefined) setShowCuttingLines(updates.showCuttingLines);
+                      if (updates.customSheetSize) setCustomSheetSize(updates.customSheetSize);
+                    }}
+                  />
+                </Suspense>
               )}
             </div>
+
+            {/* NATIVE MOBILE BOTTOM APP ICON DOCK (Passport Photo Steps 1-4 + Expandable Tools Toggle — Zero Image Scrolling!) */}
+            <nav
+              aria-label="Passport Editor Tools"
+              className="order-3 md:hidden shrink-0 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border-t border-slate-200 dark:border-zinc-800 px-1 pt-1 pb-safe grid grid-cols-5 gap-0.5 rounded-t-xl"
+            >
+              {[
+                { id: "crop" as const, label: "Crop", icon: Crop },
+                { id: "bg-clothes" as const, label: "BG", icon: Layers },
+                { id: "adjust" as const, label: "Color", icon: Sliders },
+                { id: "print" as const, label: "Print", icon: Printer },
+              ].map((step) => {
+                const Icon = step.icon;
+                const isActive = currentStep === step.id;
+                return (
+                  <button
+                    key={step.id}
+                    type="button"
+                    onClick={() => {
+                      if (step.id === "print") {
+                        if (currentStep === "print") {
+                          setMobileToolsOpen((v) => !v);
+                          return;
+                        }
+                        renderEditorCanvas();
+                        const dataUrl = getEditorCanvasDataUrl();
+                        if (dataUrl) setFinalProcessedImage(dataUrl);
+                        setCurrentStep("print");
+                        setMobileToolsOpen(false);
+                        return;
+                      }
+                      if (currentStep === step.id) {
+                        setMobileToolsOpen((v) => !v);
+                      } else {
+                        setCurrentStep(step.id);
+                        setMobileToolsOpen(true);
+                      }
+                    }}
+                    className={`flex flex-col items-center justify-center py-1.5 rounded-lg transition-colors cursor-pointer ${
+                      isActive
+                        ? "text-amber-600 dark:text-amber-400 bg-amber-50/90 dark:bg-amber-950/40"
+                        : "text-slate-500 dark:text-zinc-400"
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 mb-0.5" />
+                    <span className="text-[10px] font-bold leading-none">{step.label}</span>
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => setMobileToolsOpen((v) => !v)}
+                className={`flex flex-col items-center justify-center py-1.5 rounded-lg transition-colors cursor-pointer ${
+                  mobileToolsOpen
+                    ? "bg-amber-600 text-white"
+                    : "text-slate-600 dark:text-zinc-300 bg-slate-100/80 dark:bg-zinc-800/80"
+                }`}
+              >
+                {mobileToolsOpen ? (
+                  <ChevronDown className="w-4 h-4 mb-0.5" />
+                ) : (
+                  <ChevronUp className="w-4 h-4 mb-0.5" />
+                )}
+                <span className="text-[10px] font-bold leading-none">
+                  {mobileToolsOpen ? "Hide" : "Tools"}
+                </span>
+              </button>
+            </nav>
           </div>
         )}
+        </ErrorBoundary>
       </main>
+
+      {/* NATIVE MOBILE 5-TAB BOTTOM NAVIGATION DOCK (Home Hub & Passport Upload Screen) */}
+      {(activeApp === "home" || (activeApp === "passport" && (currentStep === "upload" || !imageBase64))) && (
+        <nav
+          aria-label="Mobile app navigation"
+          className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border-t border-slate-200 dark:border-zinc-800 px-1.5 pt-1.5 pb-safe grid grid-cols-5 gap-1 shadow-[0_-6px_20px_rgba(0,0,0,0.08)]"
+        >
+          {[
+            { id: "home" as const, label: "Home", icon: LayoutGrid },
+            { id: "passport" as const, label: "Passport", icon: Printer },
+            { id: "pdf" as const, label: "PDF", icon: FileSignature },
+            { id: "id-scan" as const, label: "ID Scan", icon: CreditCard },
+          ].map((item) => {
+            const Icon = item.icon;
+            const isActive = activeApp === item.id && !showMobileMoreSheet;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setShowMobileMoreSheet(false);
+                  setActiveApp(item.id);
+                }}
+                className={`min-h-[46px] flex flex-col items-center justify-center py-1 rounded-xl transition-colors cursor-pointer ${
+                  isActive
+                    ? "text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40"
+                    : "text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200"
+                }`}
+              >
+                <Icon className="w-[18px] h-[18px] mb-0.5" />
+                <span className="text-[10px] font-bold leading-none">{item.label}</span>
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            aria-expanded={showMobileMoreSheet}
+            aria-label="More studio tools and settings"
+            onClick={() => setShowMobileMoreSheet((v) => !v)}
+            className={`min-h-[46px] flex flex-col items-center justify-center py-1 rounded-xl transition-colors cursor-pointer ${
+              showMobileMoreSheet
+                ? "text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40"
+                : "text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200"
+            }`}
+          >
+            <MoreHorizontal className="w-[18px] h-[18px] mb-0.5" />
+            <span className="text-[10px] font-bold leading-none">More</span>
+          </button>
+        </nav>
+      )}
+
+      {/* SLIDE-UP MOBILE "MORE" SHEET (AI Studio, Compressor, Reprints, Search, Theme & Shortcuts) */}
+      {showMobileMoreSheet && (
+        <div
+          className="md:hidden fixed inset-0 z-50 flex flex-col justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="More Studio Tools"
+        >
+          <button
+            type="button"
+            aria-label="Close More menu"
+            onClick={() => setShowMobileMoreSheet(false)}
+            className="absolute inset-0 bg-black/50 backdrop-blur-[2px]"
+          />
+          <div className="relative z-10 bg-white dark:bg-zinc-900 border-t border-slate-200 dark:border-zinc-800 rounded-t-3xl px-4 pt-2.5 pb-safe shadow-2xl max-h-[82dvh] overflow-y-auto">
+            <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-zinc-700 mx-auto mb-3" />
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-zinc-100">
+                  More Studio Tools
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                  AI Studio, Image Compressor &amp; Quick Utilities
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close More menu"
+                onClick={() => setShowMobileMoreSheet(false)}
+                className="w-9 h-9 rounded-full bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Primary Creative Tools Grid */}
+            <div className="grid grid-cols-2 gap-2.5 mb-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMobileMoreSheet(false);
+                  setActiveApp("image-studio");
+                }}
+                className="min-h-[68px] p-3 rounded-2xl border border-amber-200/80 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/30 flex items-center gap-2.5 text-left cursor-pointer active:scale-[0.98] transition-transform"
+              >
+                <div className="w-10 h-10 rounded-xl bg-amber-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <Wand2 className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-slate-900 dark:text-zinc-100 truncate">
+                    AI Studio
+                  </div>
+                  <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
+                    AI Generate &amp; Edit
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMobileMoreSheet(false);
+                  setActiveApp("compress");
+                }}
+                className="min-h-[68px] p-3 rounded-2xl border border-emerald-200/80 dark:border-emerald-900/50 bg-emerald-50/70 dark:bg-emerald-950/30 flex items-center gap-2.5 text-left cursor-pointer active:scale-[0.98] transition-transform"
+              >
+                <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <Minimize2 className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-slate-900 dark:text-zinc-100 truncate">
+                    Compress
+                  </div>
+                  <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
+                    Govt KB &amp; Batch
+                  </div>
+                </div>
+              </button>
+            </div>
+
+            {/* Studio Utilities List */}
+            <div className="space-y-1.5 mb-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMobileMoreSheet(false);
+                  setShowCommandPalette(true);
+                }}
+                className="w-full min-h-[46px] px-3 py-2 rounded-xl border border-slate-200/80 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-950 flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-zinc-200 cursor-pointer"
+              >
+                <span className="flex items-center gap-2.5">
+                  <Search className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  <span>Quick Jump / Search All Tools</span>
+                </span>
+                <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowMobileReprintsList((v) => !v)}
+                className="w-full min-h-[46px] px-3 py-2 rounded-xl border border-slate-200/80 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-950 flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-zinc-200 cursor-pointer"
+              >
+                <span className="flex items-center gap-2.5">
+                  <History className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  <span>Quick Reprints ({mobileReprints.length})</span>
+                </span>
+                {showMobileReprintsList ? (
+                  <ChevronUp className="w-4 h-4 text-slate-400" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-slate-400" />
+                )}
+              </button>
+
+              {showMobileReprintsList && (
+                <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-2 space-y-1.5">
+                  {mobileReprints.length === 0 ? (
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 text-center py-2">
+                      No recent print exports saved on this device yet.
+                    </p>
+                  ) : (
+                    mobileReprints.map((job) => (
+                      <div
+                        key={job.id}
+                        className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-zinc-900"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-semibold text-slate-800 dark:text-zinc-200 truncate">
+                            {job.title}
+                          </div>
+                          <div className="text-[10px] text-slate-500 dark:text-zinc-400 truncate">
+                            {job.subtitle}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const url = URL.createObjectURL(job.blob);
+                            const link = document.createElement("a");
+                            link.href = url;
+                            link.download = job.filename;
+                            link.click();
+                            setTimeout(() => URL.revokeObjectURL(url), 5000);
+                          }}
+                          className="shrink-0 min-h-[36px] px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Download className="w-3 h-3" />
+                          <span>Save</span>
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => toggleTheme()}
+                className="w-full min-h-[46px] px-3 py-2 rounded-xl border border-slate-200/80 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-950 flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-zinc-200 cursor-pointer"
+              >
+                <span className="flex items-center gap-2.5">
+                  {theme === "dark" ? (
+                    <Sun className="w-4 h-4 text-amber-500" />
+                  ) : (
+                    <Moon className="w-4 h-4 text-slate-600" />
+                  )}
+                  <span>
+                    Appearance: {theme === "dark" ? "Dark Mode" : "Light Mode"}
+                  </span>
+                </span>
+                <span className="text-[10.5px] font-bold text-amber-600 dark:text-amber-400">
+                  Switch
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMobileMoreSheet(false);
+                  setShowShortcutHelp(true);
+                }}
+                className="w-full min-h-[46px] px-3 py-2 rounded-xl border border-slate-200/80 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-950 flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-zinc-200 cursor-pointer"
+              >
+                <span className="flex items-center gap-2.5">
+                  <Keyboard className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  <span>Keyboard Shortcuts &amp; Tips</span>
+                </span>
+                <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Footer shown only outside active full-viewport studio workbenches */}
       {!isCompactStudioActive && (
-        <footer className="bg-white dark:bg-zinc-900 border-t border-slate-200/70 dark:border-zinc-800 py-4 mt-6 text-center text-xs text-slate-500 dark:text-zinc-500">
+        <footer className="hidden md:block bg-white dark:bg-zinc-900 border-t border-slate-200/70 dark:border-zinc-800 py-4 mt-6 text-center text-xs text-slate-500 dark:text-zinc-500">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-1">
             <p className="font-semibold text-slate-600 dark:text-zinc-400">
               Passport Photo Maker · High-Resolution 300 DPI Printing &amp; Secure PDF Suite
@@ -5393,6 +6618,18 @@ export default function App() {
           onClose={() => setShowShortcutHelp(false)}
         />
       )}
+
+      {/* MODAL: DESKTOP QUICK COMMAND PALETTE & TOOL SWITCHER (Ctrl+K) */}
+      <CommandPaletteModal
+        open={showCommandPalette}
+        activeApp={activeApp}
+        theme={theme}
+        onClose={() => setShowCommandPalette(false)}
+        onLaunch={handleHomeLaunch}
+        onGoHome={() => setActiveApp("home")}
+        onToggleTheme={toggleTheme}
+        onOpenShortcuts={() => setShowShortcutHelp(true)}
+      />
     </div>
   );
 }

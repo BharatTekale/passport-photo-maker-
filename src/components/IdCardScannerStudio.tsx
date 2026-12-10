@@ -8,6 +8,7 @@ import { PDFDocument } from "@cantoo/pdf-lib";
 import * as pdfjsLib from "pdfjs-dist";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import JSZip from "jszip";
+import { useRegisterStudioHistory } from "../utils/studioUndoBus";
 import {
   CreditCard,
   ScanLine,
@@ -35,6 +36,8 @@ import {
   FolderArchive,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  ChevronDown,
   Layers,
   Maximize2,
   FolderSync,
@@ -47,7 +50,14 @@ import {
   Loader2,
   ClipboardCopy,
   Square,
+  Share2,
 } from "lucide-react";
+import {
+  INDIAN_ID_CARD_TEMPLATES,
+  IndianCardTypeTag,
+  IndianIdCardTemplate,
+} from "../utils/indianIdTemplates";
+import { shareOrDownloadBlob } from "../utils/shareOutput";
 import {
   QuadCorners,
   ScanFilterPreset,
@@ -103,7 +113,7 @@ interface CardSideData {
   contrast: number;
 }
 
-type CardTypeTag = "Aadhaar" | "PAN" | "Voter ID" | "Ayushman" | "e-Shram" | "DL / Other";
+type CardTypeTag = IndianCardTypeTag;
 
 interface BatchCardPair {
   id: string;
@@ -653,6 +663,146 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
   docUndoStackRef.current = docUndoStack;
   docRedoStackRef.current = docRedoStack;
 
+  // Undo / Redo History for ID Card Print Sheet Maker (25-step stack)
+  interface IdCardHistorySnapshot {
+    editingSide: "front" | "back";
+    frontCard: CardSideData | null;
+    backCard: CardSideData | null;
+    sizePresetId: "cr80" | "laminate" | "custom";
+    customCardMm: { w: number; h: number };
+    sheetLayout: "side-by-side" | "stacked" | "bulk" | "multi-batch";
+    bulkPairs: number;
+    gapMm: number;
+    showCutMarks: boolean;
+    roundedBorder: boolean;
+    idPrintTone: "color" | "bw";
+  }
+
+  const [idUndoStack, setIdUndoStack] = useState<IdCardHistorySnapshot[]>([]);
+  const [idRedoStack, setIdRedoStack] = useState<IdCardHistorySnapshot[]>([]);
+  const idUndoStackRef = useRef<IdCardHistorySnapshot[]>(idUndoStack);
+  const idRedoStackRef = useRef<IdCardHistorySnapshot[]>(idRedoStack);
+  const idPresentRef = useRef<IdCardHistorySnapshot | null>(null);
+  const isRestoringIdHistoryRef = useRef<boolean>(false);
+  idUndoStackRef.current = idUndoStack;
+  idRedoStackRef.current = idRedoStack;
+
+  const cloneCardSide = (side: CardSideData | null): CardSideData | null =>
+    side ? { ...side, corners: side.corners.map((p) => ({ ...p })) as QuadCorners } : null;
+
+  const cardSideSig = (s: CardSideData | null) =>
+    s
+      ? `${s.dataUrl}|${s.rotation}|${s.filter}|${s.brightness}|${s.contrast}|${s.corners
+          .map((c) => `${c.x.toFixed(3)},${c.y.toFixed(3)}`)
+          .join(";")}`
+      : "none";
+
+  const idSnapshotKey = `${editingSide}|${cardSideSig(frontCard)}|${cardSideSig(backCard)}|${sizePresetId}|${customCardMm.w}x${customCardMm.h}|${sheetLayout}|${bulkPairs}|${gapMm}|${showCutMarks ? 1 : 0}|${roundedBorder ? 1 : 0}|${idPrintTone}`;
+
+  const latestIdSnapshotRef = useRef<IdCardHistorySnapshot>({
+    editingSide,
+    frontCard: cloneCardSide(frontCard),
+    backCard: cloneCardSide(backCard),
+    sizePresetId,
+    customCardMm: { ...customCardMm },
+    sheetLayout,
+    bulkPairs,
+    gapMm,
+    showCutMarks,
+    roundedBorder,
+    idPrintTone,
+  });
+  latestIdSnapshotRef.current = {
+    editingSide,
+    frontCard: cloneCardSide(frontCard),
+    backCard: cloneCardSide(backCard),
+    sizePresetId,
+    customCardMm: { ...customCardMm },
+    sheetLayout,
+    bulkPairs,
+    gapMm,
+    showCutMarks,
+    roundedBorder,
+    idPrintTone,
+  };
+
+  const idSnapKeyOf = (snap: IdCardHistorySnapshot) =>
+    `${snap.editingSide}|${cardSideSig(snap.frontCard)}|${cardSideSig(snap.backCard)}|${snap.sizePresetId}|${snap.customCardMm.w}x${snap.customCardMm.h}|${snap.sheetLayout}|${snap.bulkPairs}|${snap.gapMm}|${snap.showCutMarks ? 1 : 0}|${snap.roundedBorder ? 1 : 0}|${snap.idPrintTone}`;
+
+  useEffect(() => {
+    if (isRestoringIdHistoryRef.current) {
+      isRestoringIdHistoryRef.current = false;
+      return;
+    }
+    const curr = latestIdSnapshotRef.current;
+    if (!idPresentRef.current) {
+      idPresentRef.current = curr;
+      return;
+    }
+    if (idSnapKeyOf(idPresentRef.current) === idSnapshotKey) return;
+
+    const timer = window.setTimeout(() => {
+      const latest = latestIdSnapshotRef.current;
+      if (!idPresentRef.current) {
+        idPresentRef.current = latest;
+        return;
+      }
+      if (idSnapKeyOf(idPresentRef.current) === idSnapKeyOf(latest)) return;
+      const nextUndo = [...idUndoStackRef.current.slice(-24), idPresentRef.current];
+      idUndoStackRef.current = nextUndo;
+      idRedoStackRef.current = [];
+      idPresentRef.current = latest;
+      setIdUndoStack(nextUndo);
+      setIdRedoStack([]);
+    }, 280);
+    return () => window.clearTimeout(timer);
+  }, [idSnapshotKey]);
+
+  const applyIdHistorySnapshot = useCallback((snap: IdCardHistorySnapshot) => {
+    isRestoringIdHistoryRef.current = true;
+    setEditingSide(snap.editingSide);
+    setFrontCard(cloneCardSide(snap.frontCard));
+    setBackCard(cloneCardSide(snap.backCard));
+    setSizePresetId(snap.sizePresetId);
+    setCustomCardMm({ ...snap.customCardMm });
+    setSheetLayout(snap.sheetLayout);
+    setBulkPairs(snap.bulkPairs);
+    setGapMm(snap.gapMm);
+    setShowCutMarks(snap.showCutMarks);
+    setRoundedBorder(snap.roundedBorder);
+    setIdPrintTone(snap.idPrintTone);
+  }, []);
+
+  const handleIdUndo = useCallback(() => {
+    const u = idUndoStackRef.current;
+    if (u.length === 0) return;
+    const previous = u[u.length - 1];
+    const current = idPresentRef.current || latestIdSnapshotRef.current;
+    const nextUndo = u.slice(0, -1);
+    const nextRedo = [...idRedoStackRef.current.slice(-24), current];
+    idUndoStackRef.current = nextUndo;
+    idRedoStackRef.current = nextRedo;
+    idPresentRef.current = previous;
+    setIdUndoStack(nextUndo);
+    setIdRedoStack(nextRedo);
+    applyIdHistorySnapshot(previous);
+  }, [applyIdHistorySnapshot]);
+
+  const handleIdRedo = useCallback(() => {
+    const r = idRedoStackRef.current;
+    if (r.length === 0) return;
+    const next = r[r.length - 1];
+    const current = idPresentRef.current || latestIdSnapshotRef.current;
+    const nextRedo = r.slice(0, -1);
+    const nextUndo = [...idUndoStackRef.current.slice(-24), current];
+    idRedoStackRef.current = nextRedo;
+    idUndoStackRef.current = nextUndo;
+    idPresentRef.current = next;
+    setIdRedoStack(nextRedo);
+    setIdUndoStack(nextUndo);
+    applyIdHistorySnapshot(next);
+  }, [applyIdHistorySnapshot]);
+
   // Safe Blob URL Garbage Collector: tracks all live blob: URLs across active pages, undo/redo stacks,
   // and ID card sides, and revokes any unreferenced URLs immediately to prevent RAM leaks over long sessions.
   useEffect(() => {
@@ -666,6 +816,14 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
     docPages.forEach((p) => collect(p.dataUrl));
     docUndoStack.forEach((snap) => snap.forEach((p) => collect(p.dataUrl)));
     docRedoStack.forEach((snap) => snap.forEach((p) => collect(p.dataUrl)));
+    idUndoStack.forEach((snap) => {
+      collect(snap.frontCard?.dataUrl);
+      collect(snap.backCard?.dataUrl);
+    });
+    idRedoStack.forEach((snap) => {
+      collect(snap.frontCard?.dataUrl);
+      collect(snap.backCard?.dataUrl);
+    });
     collect(frontCard?.dataUrl);
     collect(backCard?.dataUrl);
     customerBatch.forEach((pair) => {
@@ -679,7 +837,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
         trackedBlobUrlsRef.current.delete(tracked);
       }
     });
-  }, [docPages, docUndoStack, docRedoStack, frontCard, backCard, customerBatch]);
+  }, [docPages, docUndoStack, docRedoStack, idUndoStack, idRedoStack, frontCard, backCard, customerBatch]);
 
   useEffect(() => {
     const trackedSet = trackedBlobUrlsRef.current;
@@ -1271,6 +1429,34 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
     }, "image/png");
   };
 
+  const handleShareIdSheetPng = () => {
+    if (!hasAnyIdSheetContent) return;
+    const hiCanvas = document.createElement("canvas");
+    renderIdCardSheet(hiCanvas, 300);
+    hiCanvas.toBlob(async (blob) => {
+      if (!blob) return;
+      const outcome = await shareOrDownloadBlob(
+        blob,
+        `ID_Card_${batchCardType.replace(/\s+/g, "_")}_A4_300DPI.png`,
+        `${batchCardType} Print Sheet (300 DPI)`
+      );
+      if (outcome === "downloaded") {
+        setStatusNotice(`Saved 300 DPI A4 PNG (${formatBytes(blob.size)}).`);
+      }
+    }, "image/png");
+  };
+
+  const handleApplyIndianCardTemplate = (tpl: IndianIdCardTemplate) => {
+    setBatchCardType(tpl.cardType);
+    setSizePresetId(tpl.sizePresetId);
+    if (tpl.sizePresetId === "custom") {
+      setCustomCardMm({ w: tpl.wMm, h: tpl.hMm });
+    }
+    setFrontCard((prev) => (prev ? { ...prev, filter: tpl.recommendedFilter } : prev));
+    setBackCard((prev) => (prev ? { ...prev, filter: tpl.recommendedFilter } : prev));
+    setStatusNotice(`${tpl.label}: ${tpl.printTip}`);
+  };
+
   const handleDownloadIndividualCard = (side: "front" | "back") => {
     const card = side === "front" ? frontCard : backCard;
     if (!card) return;
@@ -1641,8 +1827,8 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
         handlePrintA4Sheet();
       }
     },
-    onUndo: studioMode === "doc-scanner" ? handleDocUndo : undefined,
-    onRedo: studioMode === "doc-scanner" ? handleDocRedo : undefined,
+    onUndo: studioMode === "doc-scanner" ? handleDocUndo : handleIdUndo,
+    onRedo: studioMode === "doc-scanner" ? handleDocRedo : handleIdRedo,
     onPrevPage:
       studioMode === "doc-scanner" && docPages.length > 1
         ? () => {
@@ -1668,6 +1854,27 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
         ? deleteActiveDocPage
         : undefined,
   });
+
+  // Register both Document Scanner & ID Card Maker Undo/Redo with the universal top navbar
+  useRegisterStudioHistory(
+    studioMode === "doc-scanner"
+      ? {
+          canUndo: docUndoStack.length > 0,
+          canRedo: docRedoStack.length > 0,
+          undo: handleDocUndo,
+          redo: handleDocRedo,
+          label: "Document Edit",
+        }
+      : {
+          canUndo: idUndoStack.length > 0,
+          canRedo: idRedoStack.length > 0,
+          undo: handleIdUndo,
+          redo: handleIdRedo,
+          label: "ID Card Edit",
+        }
+  );
+
+  const [mobileToolsOpen, setMobileToolsOpen] = useState<boolean>(false);
 
   const applyActiveSettingsToAllPages = () => {
     if (!activeDocPage || docPages.length <= 1) return;
@@ -2316,7 +2523,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
   const activePrintSheetMeta = resolvePrintSheetDimsMm(activePrintGroup);
 
   return (
-    <div className="flex flex-col gap-3 w-full lg:flex-1 lg:min-h-0">
+    <div className="flex flex-col gap-1.5 md:gap-2.5 lg:gap-3 w-full flex-1 min-h-0 overflow-hidden">
       {/* SUB-MODE SWITCHER BAR */}
       <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2.5">
@@ -2379,10 +2586,31 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
 
       {/* ==================== MODE A: SMART ID CARD PRINT SHEET ==================== */}
       {studioMode === "id-card" ? (
-        <div className="flex flex-col lg:flex-row gap-3 lg:flex-1 lg:min-h-0">
-          {/* LEFT WORKBENCH CONTROLS */}
-          <div className="lg:w-[370px] xl:w-[390px] shrink-0 lg:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex flex-col overflow-hidden">
-            <div className="p-3.5 space-y-4 flex-1 overflow-y-auto">
+        <div className="flex flex-col md:flex-row gap-1.5 md:gap-2.5 lg:gap-3 flex-1 min-h-0 overflow-hidden">
+          {/* LEFT WORKBENCH CONTROLS (Collapsible bottom panel on mobile once card is loaded) */}
+          <div
+            className={`${
+              !hasAnyIdSheetContent || mobileToolsOpen ? "flex" : "hidden md:flex"
+            } order-2 md:order-1 ${
+              hasAnyIdSheetContent ? "max-h-[42dvh] md:max-h-none" : "flex-1 md:flex-none"
+            } md:w-[275px] lg:w-[330px] xl:w-[380px] shrink-0 md:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex-col overflow-hidden`}
+          >
+            {hasAnyIdSheetContent && (
+              <div className="flex md:hidden items-center justify-between px-3 py-1.5 border-b border-slate-100 dark:border-zinc-800 bg-slate-50/90 dark:bg-zinc-950/60 shrink-0">
+                <span className="text-[11px] font-bold text-slate-800 dark:text-zinc-100">
+                  ID Card &amp; Print Controls
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMobileToolsOpen(false)}
+                  className="px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-zinc-800 text-[10px] font-bold text-slate-700 dark:text-zinc-200 flex items-center gap-0.5 cursor-pointer"
+                >
+                  <ChevronDown className="w-3 h-3" />
+                  <span>Hide</span>
+                </button>
+              </div>
+            )}
+            <div className="p-3 sm:p-3.5 space-y-4 flex-1 overflow-y-auto">
               {/* 1. Upload Front & Back Slots */}
               <div className="space-y-2">
                 <span className="text-[11px] font-bold text-slate-700 dark:text-zinc-300 block">
@@ -2587,6 +2815,34 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                   3. A4 Sheet Layout &amp; Card Size
                 </span>
 
+                {/* 1-Click Indian Card Smart Presets */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-zinc-400">
+                    <span className="font-semibold">Indian Card Presets (1-Click Size &amp; Filter)</span>
+                    <span className="font-mono">{activeCardDims.wMm}×{activeCardDims.hMm}mm</span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1">
+                    {INDIAN_ID_CARD_TEMPLATES.map((tpl) => {
+                      const isActive = batchCardType === tpl.cardType;
+                      return (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          onClick={() => handleApplyIndianCardTemplate(tpl)}
+                          data-tip={tpl.printTip}
+                          className={`py-1.5 px-2 rounded-lg border text-[10.5px] font-semibold truncate cursor-pointer transition-colors ${
+                            isActive
+                              ? "border-amber-600 bg-amber-50 dark:bg-amber-950/35 text-amber-800 dark:text-amber-300"
+                              : "border-slate-200 dark:border-zinc-800 bg-slate-50/60 dark:bg-zinc-950 text-slate-700 dark:text-zinc-300 hover:border-amber-400"
+                          }`}
+                        >
+                          {tpl.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <select
                   value={sizePresetId}
                   onChange={(e) => setSizePresetId(e.target.value as "cr80" | "laminate" | "custom")}
@@ -2673,9 +2929,11 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                       <option value="Aadhaar">Aadhaar PVC</option>
                       <option value="PAN">PAN Card</option>
                       <option value="Voter ID">Voter ID</option>
+                      <option value="Driving License">Driving License</option>
                       <option value="Ayushman">Ayushman Card</option>
                       <option value="e-Shram">e-Shram Card</option>
-                      <option value="DL / Other">DL / Other ID</option>
+                      <option value="Ration Card">Ration Card</option>
+                      <option value="DL / Other">Other ID</option>
                     </select>
                   </div>
 
@@ -2818,38 +3076,52 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                   <span>{isExporting ? "Saving..." : "A4 PDF"}</span>
                 </button>
               </div>
-              <div className="grid grid-cols-4 gap-1.5 text-[11px]">
+              <div className="grid grid-cols-3 gap-1.5 text-[11px]">
                 <button
                   type="button"
                   disabled={isExporting || !hasAnyIdSheetContent}
                   onClick={handleDownloadIdSheetDocx}
-                  className="py-1.5 px-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-semibold hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-40"
+                  className="py-1.5 px-2 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-semibold hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-40 whitespace-nowrap"
                 >
-                  Word .docx
+                  .docx
                 </button>
                 <button
                   type="button"
                   disabled={!hasAnyIdSheetContent}
                   onClick={handleDownloadIdSheetPng}
-                  className="py-1.5 px-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-semibold hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-40"
+                  className="py-1.5 px-2 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-semibold hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-40 whitespace-nowrap"
                 >
                   A4 PNG
                 </button>
                 <button
                   type="button"
+                  disabled={!hasAnyIdSheetContent}
+                  onClick={handleShareIdSheetPng}
+                  data-tip="Share A4 Sheet to WhatsApp / Apps"
+                  data-tip-pos="top"
+                  data-tip-align="right"
+                  className="py-1.5 px-2 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-semibold hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-40 flex items-center justify-center gap-1 whitespace-nowrap"
+                >
+                  <Share2 className="w-3 h-3 shrink-0" />
+                  <span>Share</span>
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                <button
+                  type="button"
                   disabled={!frontCard}
                   onClick={() => handleDownloadIndividualCard("front")}
-                  className="py-1.5 px-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-semibold hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-40"
+                  className="py-1.5 px-2 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-semibold hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-40 whitespace-nowrap"
                 >
-                  Front
+                  Front PNG
                 </button>
                 <button
                   type="button"
                   disabled={!backCard}
                   onClick={() => handleDownloadIndividualCard("back")}
-                  className="py-1.5 px-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-semibold hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-40"
+                  className="py-1.5 px-2 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-semibold hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-40 whitespace-nowrap"
                 >
-                  Back
+                  Back PNG
                 </button>
               </div>
               {onSendToPdfStudio && hasAnyIdSheetContent && (
@@ -2866,25 +3138,41 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
             </div>
           </div>
 
-          {/* RIGHT LIVE A4 PRINT SHEET PREVIEW */}
-          <div className="flex-1 min-w-0 lg:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex flex-col overflow-hidden">
-            <div className="px-4 py-2 border-b border-slate-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
-              <span className="font-bold text-slate-900 dark:text-zinc-100">
-                Live A4 Print Sheet Preview (210 × 297 mm)
+          {/* RIGHT LIVE A4 PRINT SHEET PREVIEW (Pinned on top on mobile once card is loaded) */}
+          <div
+            className={`${
+              hasAnyIdSheetContent ? "flex" : "hidden md:flex"
+            } order-1 md:order-2 flex-1 min-w-0 min-h-0 h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex-col overflow-hidden`}
+          >
+            <div className="px-3 sm:px-4 py-1.5 sm:py-2 border-b border-slate-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
+              <span className="font-bold text-slate-900 dark:text-zinc-100 truncate">
+                Live A4 Print Sheet (210×297mm)
               </span>
-              <div className="flex items-center gap-2">
-                <span className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-zinc-400">
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <span className="hidden sm:inline font-mono tabular-nums text-[11px] text-slate-500 dark:text-zinc-400">
                   Card: {activeCardDims.wMm.toFixed(1)} × {activeCardDims.hMm.toFixed(1)} mm · 300 DPI
                 </span>
                 <PrinterCalibrationControl compact align="right" />
+                <button
+                  type="button"
+                  onClick={() => setMobileToolsOpen((v) => !v)}
+                  className={`md:hidden px-2 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
+                    mobileToolsOpen
+                      ? "bg-amber-600 border-amber-600 text-white"
+                      : "bg-slate-50 dark:bg-zinc-950 border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-200"
+                  }`}
+                >
+                  {mobileToolsOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
+                  <span>{mobileToolsOpen ? "Hide" : "Tools"}</span>
+                </button>
               </div>
             </div>
 
-            <div className="flex-1 min-h-[360px] flex items-center justify-center p-4 sm:p-6 bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] overflow-auto">
+            <div className="flex-1 min-h-0 md:min-h-[360px] flex items-center justify-center p-4 sm:p-6 bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] overflow-auto">
               <div className="bg-white shadow-[0_18px_45px_-12px_rgba(15,23,42,0.28)] border border-slate-200 rounded-sm overflow-hidden max-h-full">
                 <canvas
                   ref={sheetPreviewCanvasRef}
-                  className="max-h-[calc(100vh-225px)] min-h-[320px] w-auto h-full block"
+                  className="max-h-full md:max-h-[calc(100dvh-225px)] min-h-0 md:min-h-[320px] w-auto h-full block"
                 />
               </div>
             </div>
@@ -2892,7 +3180,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
         </div>
       ) : docViewMode === "print-preview" && docPages.length > 0 ? (
         /* ==================== MODE B.2: FULL-STAGE DOCUMENT PRINT PREVIEW ==================== */
-        <div className="flex-1 min-w-0 lg:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl overflow-hidden flex flex-col">
+        <div className="flex-1 min-w-0 h-full min-h-0 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl overflow-hidden flex flex-col">
           {/* Print Preview Toolbar */}
           <div className="px-3.5 py-2 border-b border-slate-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2 flex-wrap">
@@ -3013,6 +3301,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                     onClick={() => setPrintSheetIdx((i) => Math.max(0, i - 1))}
                     className="p-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 disabled:opacity-30 cursor-pointer"
                     aria-label="Previous sheet"
+                    data-tip="Previous Sheet"
                   >
                     <ChevronLeft className="w-3.5 h-3.5" />
                   </button>
@@ -3025,6 +3314,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                     onClick={() => setPrintSheetIdx((i) => Math.min(printSheetGroups.length - 1, i + 1))}
                     className="p-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 disabled:opacity-30 cursor-pointer"
                     aria-label="Next sheet"
+                    data-tip="Next Sheet"
                   >
                     <ChevronRight className="w-3.5 h-3.5" />
                   </button>
@@ -3038,12 +3328,14 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                   onClick={() => cyclePrintZoom(-1)}
                   className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 disabled:opacity-30 cursor-pointer"
                   aria-label="Zoom out"
+                  data-tip="Zoom Out"
                 >
                   <ZoomOut className="w-3.5 h-3.5" />
                 </button>
                 <button
                   type="button"
                   onClick={() => setPrintZoom("fit")}
+                  data-tip="Fit Sheet in View"
                   className="px-1.5 py-0.5 text-[10.5px] font-semibold cursor-pointer"
                 >
                   {printZoom === "fit" ? "Fit" : `${printZoom}%`}
@@ -3054,6 +3346,8 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                   onClick={() => cyclePrintZoom(1)}
                   className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 disabled:opacity-30 cursor-pointer"
                   aria-label="Zoom in"
+                  data-tip="Zoom In"
+                  data-tip-align="right"
                 >
                   <ZoomIn className="w-3.5 h-3.5" />
                 </button>
@@ -3062,7 +3356,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
           </div>
 
           {/* Paper Stage */}
-          <div className="flex-1 min-h-[380px] overflow-auto bg-slate-200/80 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] p-4 sm:p-6 flex flex-col items-center">
+          <div className="flex-1 min-h-0 md:min-h-[380px] overflow-auto bg-slate-200/80 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] p-4 sm:p-6 flex flex-col items-center">
             <div className="w-full max-w-4xl flex flex-wrap items-center justify-between gap-2 mb-2 text-[11px] font-mono tabular-nums text-slate-600 dark:text-zinc-400">
               <span className="font-sans font-semibold text-slate-700 dark:text-zinc-200">
                 {activePrintSheetMeta.label} · {activePrintSheetMeta.wMm.toFixed(0)} × {activePrintSheetMeta.hMm.toFixed(0)} mm
@@ -3083,7 +3377,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                   }
                   className={
                     printZoom === "fit"
-                      ? "block bg-white max-h-[calc(100vh-265px)] max-w-full w-auto h-auto object-contain"
+                      ? "block bg-white max-h-full md:max-h-[calc(100dvh-265px)] max-w-full w-auto h-auto object-contain"
                       : "block bg-white max-w-none"
                   }
                 />
@@ -3134,7 +3428,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
       ) : (
         /* ==================== MODE B.1: MULTI-DOCUMENT SCANNER WORKBENCH ==================== */
         <div
-          className="flex flex-col lg:flex-row gap-3 lg:flex-1 lg:min-h-0"
+          className="flex flex-col md:flex-row gap-1.5 md:gap-2.5 lg:gap-3 flex-1 min-h-0 overflow-hidden"
           onDragOver={(e) => {
             e.preventDefault();
             setIsDocDragOver(true);
@@ -3146,9 +3440,30 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
             handleUploadDocFiles(e.dataTransfer.files);
           }}
         >
-          {/* LEFT PAGE QUEUE, DOCUMENT SIZE & CORNER EDITOR */}
-          <div className="lg:w-[395px] xl:w-[410px] shrink-0 lg:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex flex-col overflow-hidden">
-            <div className="p-3.5 space-y-3 flex-1 overflow-y-auto">
+          {/* LEFT PAGE QUEUE, DOCUMENT SIZE & CORNER EDITOR (Collapsible bottom panel on mobile once docs exist) */}
+          <div
+            className={`${
+              docPages.length === 0 || mobileToolsOpen ? "flex" : "hidden md:flex"
+            } order-2 md:order-1 ${
+              docPages.length > 0 ? "max-h-[42dvh] md:max-h-none" : "flex-1 md:flex-none"
+            } md:w-[280px] lg:w-[340px] xl:w-[395px] shrink-0 md:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex-col overflow-hidden`}
+          >
+            {docPages.length > 0 && (
+              <div className="flex md:hidden items-center justify-between px-3 py-1.5 border-b border-slate-100 dark:border-zinc-800 bg-slate-50/90 dark:bg-zinc-950/60 shrink-0">
+                <span className="text-[11px] font-bold text-slate-800 dark:text-zinc-100">
+                  Pages, Filter &amp; Export ({docPages.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMobileToolsOpen(false)}
+                  className="px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-zinc-800 text-[10px] font-bold text-slate-700 dark:text-zinc-200 flex items-center gap-0.5 cursor-pointer"
+                >
+                  <ChevronDown className="w-3 h-3" />
+                  <span>Hide</span>
+                </button>
+              </div>
+            )}
+            <div className="p-3 sm:p-3.5 space-y-3 flex-1 overflow-y-auto">
               {/* Header + Add Multi-Docs / PDF / Printer Scanner / Camera */}
               <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <span className="text-xs font-bold text-slate-900 dark:text-zinc-100 flex items-center gap-1.5">
@@ -3713,10 +4028,26 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
             </div>
           </div>
 
-          {/* RIGHT LIVE FLATTENED SCAN PREVIEW & HYBRID OCR PANEL */}
-          <div className="flex-1 min-w-0 lg:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex flex-col overflow-hidden">
-            <div className="px-4 py-2 border-b border-slate-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0 min-h-[44px]">
-              <div className="flex items-center gap-2 flex-wrap">
+          {/* RIGHT LIVE FLATTENED SCAN PREVIEW & HYBRID OCR PANEL (Pinned on top on mobile once docs exist) */}
+          <div
+            className={`${
+              docPages.length > 0 ? "flex" : "hidden md:flex"
+            } order-1 md:order-2 flex-1 min-w-0 min-h-0 h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex-col overflow-hidden`}
+          >
+            <div className="px-3 sm:px-4 py-1.5 sm:py-2 border-b border-slate-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0 min-h-[40px] sm:min-h-[44px]">
+              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setMobileToolsOpen((v) => !v)}
+                  className={`md:hidden px-2 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
+                    mobileToolsOpen
+                      ? "bg-amber-600 border-amber-600 text-white"
+                      : "bg-slate-50 dark:bg-zinc-950 border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-200"
+                  }`}
+                >
+                  {mobileToolsOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
+                  <span>{mobileToolsOpen ? "Hide" : "Tools"}</span>
+                </button>
                 {/* Preview vs Hybrid OCR Switcher */}
                 <div className="inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 text-[11px] font-semibold">
                   <button
@@ -3794,7 +4125,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
 
             {rightPaneTab === "ocr" ? (
               /* HYBRID OCR WORKSPACE: OFFLINE TESSERACT + AI HD GEMINI VISION */
-              <div className="flex-1 min-h-[360px] flex flex-col p-4 gap-3 bg-slate-50/70 dark:bg-zinc-950/60 overflow-y-auto">
+              <div className="flex-1 min-h-0 md:min-h-[360px] flex flex-col p-4 gap-3 bg-slate-50/70 dark:bg-zinc-950/60 overflow-y-auto">
                 {activeDocPage ? (
                   <>
                     <div className="p-3 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 space-y-2.5">
@@ -3950,7 +4281,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                 )}
               </div>
             ) : (
-              <div className="flex-1 min-h-[360px] flex items-center justify-center p-5 bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] overflow-auto">
+              <div className="flex-1 min-h-0 md:min-h-[360px] flex items-center justify-center p-5 bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] overflow-auto">
                 {docPreviewUrl ? (
                   <div
                     className="bg-white shadow-[0_20px_50px_-14px_rgba(15,23,42,0.3)] dark:shadow-[0_24px_60px_-14px_rgba(0,0,0,0.9)] border border-slate-200 dark:border-zinc-700 rounded-sm overflow-hidden"
@@ -3959,7 +4290,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                     <img
                       src={docPreviewUrl}
                       alt="Flattened document scan preview"
-                      className="max-h-[calc(100vh-250px)] min-h-[280px] max-w-full w-auto block"
+                      className="max-h-full md:max-h-[calc(100dvh-250px)] min-h-0 md:min-h-[280px] max-w-full w-auto block"
                     />
                   </div>
                 ) : (

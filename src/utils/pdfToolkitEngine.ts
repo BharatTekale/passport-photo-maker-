@@ -2,6 +2,9 @@ import { PDFDocument, degrees } from "@cantoo/pdf-lib";
 import * as pdfjsLib from "pdfjs-dist";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import JSZip from "jszip";
+import { parsePageRange, formatBytes, type PageRangeResult } from "./pdfPageRange";
+
+export { parsePageRange, formatBytes, type PageRangeResult };
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -12,11 +15,6 @@ export interface MergePdfInput {
   pageCount: number;
   sizeBytes: number;
   password?: string;
-}
-
-export interface PageRangeResult {
-  pages: number[];
-  error: string | null;
 }
 
 export interface CompressPdfOptions {
@@ -89,14 +87,6 @@ export interface ProtectPdfOptions {
   allowCopy: boolean;
   allowModify: boolean;
   currentPassword?: string;
-}
-
-export function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 KB";
-  if (bytes < 1024) return `${bytes} B`;
-  const kb = bytes / 1024;
-  if (kb < 1024) return `${kb.toFixed(kb < 10 ? 1 : 0)} KB`;
-  return `${(kb / 1024).toFixed(2)} MB`;
 }
 
 /**
@@ -263,45 +253,6 @@ export async function renderPdfThumbnails(
       }
     }
   }
-}
-
-export function parsePageRange(rangeStr: string, totalPages: number): PageRangeResult {
-  const trimmed = rangeStr.trim();
-  if (!trimmed) {
-    return { pages: Array.from({ length: totalPages }, (_, i) => i + 1), error: null };
-  }
-
-  const pageSet = new Set<number>();
-  const tokens = trimmed.split(",").map((t) => t.trim()).filter(Boolean);
-
-  for (const token of tokens) {
-    if (token.includes("-")) {
-      const parts = token.split("-").map((p) => p.trim());
-      if (parts.length !== 2) {
-        return { pages: [], error: `Invalid range "${token}". Use format like 1-3, 5.` };
-      }
-      const start = parseInt(parts[0], 10);
-      const end = parseInt(parts[1], 10);
-      if (!Number.isFinite(start) || !Number.isFinite(end) || start < 1 || end < 1) {
-        return { pages: [], error: `Invalid numbers in "${token}".` };
-      }
-      if (start > totalPages || end > totalPages) {
-        return { pages: [], error: `Range "${token}" exceeds total pages (${totalPages}).` };
-      }
-      const lo = Math.min(start, end);
-      const hi = Math.max(start, end);
-      for (let i = lo; i <= hi; i++) pageSet.add(i);
-    } else {
-      const num = parseInt(token, 10);
-      if (!Number.isFinite(num) || num < 1 || num > totalPages) {
-        return { pages: [], error: `Page "${token}" is out of range (1–${totalPages}).` };
-      }
-      pageSet.add(num);
-    }
-  }
-
-  const pages = Array.from(pageSet).sort((a, b) => a - b);
-  return pages.length ? { pages, error: null } : { pages: [], error: "No valid pages selected." };
 }
 
 export async function mergePdfFiles(

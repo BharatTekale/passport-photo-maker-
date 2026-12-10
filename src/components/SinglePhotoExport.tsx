@@ -21,7 +21,14 @@ import {
   PenTool,
   Upload,
   Trash2,
+  Archive,
+  Share2,
+  ChevronDown,
+  ChevronUp,
+  SlidersHorizontal,
 } from "lucide-react";
+import JSZip from "jszip";
+import { shareOrDownloadDataUrl, triggerFileDownload } from "../utils/shareOutput";
 
 interface SinglePhotoExportProps {
   processedImage: string;
@@ -29,6 +36,8 @@ interface SinglePhotoExportProps {
   onBackToFilters?: () => void;
   onRequestEnableDopStrip?: () => void;
   dopStripEnabled?: boolean;
+  mobileToolsOpen?: boolean;
+  onSetMobileToolsOpen?: (open: boolean) => void;
 }
 
 interface ExportResult {
@@ -315,7 +324,17 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
   onBackToFilters,
   onRequestEnableDopStrip,
   dopStripEnabled = false,
+  mobileToolsOpen: controlledMobileToolsOpen,
+  onSetMobileToolsOpen,
 }) => {
+  const [internalMobileToolsOpen, setInternalMobileToolsOpen] = useState<boolean>(false);
+  const mobileToolsOpen =
+    controlledMobileToolsOpen !== undefined ? controlledMobileToolsOpen : internalMobileToolsOpen;
+  const setMobileToolsOpen = (next: boolean) => {
+    if (onSetMobileToolsOpen) onSetMobileToolsOpen(next);
+    else setInternalMobileToolsOpen(next);
+  };
+
   const [activeCategory, setActiveCategory] = useState<GovtPresetCategory>("ssc-police");
   const [selectedPresetId, setSelectedPresetId] = useState<string>(GOVT_FORM_PRESETS[0].id);
   const [exportSubTab, setExportSubTab] = useState<"photo" | "signature">("photo");
@@ -457,14 +476,74 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
     link.click();
   };
 
+  const handleDownloadComboZip = async () => {
+    if (!result || !sigResult) return;
+    try {
+      const zip = new JSZip();
+      const photoExt = format === "image/png" ? "png" : "jpg";
+      const photoBase64 = result.dataUrl.split(",")[1] || "";
+      const sigBase64 = sigResult.dataUrl.split(",")[1] || "";
+      zip.file(
+        `Photo_${selectedPresetId}_${result.widthPx}x${result.heightPx}_${Math.round(result.sizeKb)}KB.${photoExt}`,
+        photoBase64,
+        { base64: true }
+      );
+      zip.file(
+        `Signature_${selectedPresetId}_${sigResult.widthPx}x${sigResult.heightPx}_${Math.round(sigResult.sizeKb)}KB.jpg`,
+        sigBase64,
+        { base64: true }
+      );
+      const blob = await zip.generateAsync({ type: "blob" });
+      triggerFileDownload(blob, `GovtForm_Photo_Sign_Combo_${selectedPresetId}.zip`);
+    } catch (err) {
+      console.error("Combo ZIP export failed:", err);
+    }
+  };
+
+  const handleShareActive = async () => {
+    if (exportSubTab === "signature" && sigResult) {
+      await shareOrDownloadDataUrl(
+        sigResult.dataUrl,
+        `PortalSign_${selectedPresetId}_${Math.round(sigResult.sizeKb)}KB.jpg`,
+        "Portal Signature"
+      );
+      return;
+    }
+    if (result) {
+      const ext = format === "image/png" ? "png" : "jpg";
+      await shareOrDownloadDataUrl(
+        result.dataUrl,
+        `PortalPhoto_${selectedPresetId}_${Math.round(result.sizeKb)}KB.${ext}`,
+        "Passport Portal Photo"
+      );
+    }
+  };
+
   const withinLimit = result ? result.sizeKb <= targetKb || format === "image/png" : true;
   const sigWithinLimit = sigResult ? sigResult.sizeKb <= sigMaxKb : true;
 
   return (
-    <div className="flex flex-col lg:flex-row gap-3 w-full lg:h-full lg:min-h-0">
-      {/* Left Controls Sidebar */}
-      <div className="lg:w-[355px] xl:w-[375px] shrink-0 lg:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex flex-col overflow-hidden">
-        <div className="p-3.5 space-y-3 flex-1 overflow-y-auto">
+    <div className="flex flex-col md:flex-row gap-1.5 md:gap-3 w-full flex-1 h-full min-h-0 overflow-hidden">
+      {/* Left Controls Sidebar (Collapsible bottom drawer on mobile so Photo/Signature Preview stays pinned on top) */}
+      <div
+        className={`${
+          mobileToolsOpen ? "flex" : "hidden md:flex"
+        } order-2 md:order-1 max-h-[44dvh] md:max-h-none md:w-[270px] lg:w-[330px] xl:w-[370px] shrink-0 md:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex-col overflow-hidden`}
+      >
+        <div className="flex md:hidden items-center justify-between px-3 py-1.5 border-b border-slate-100 dark:border-zinc-800 bg-slate-50/90 dark:bg-zinc-950/60 shrink-0">
+          <span className="text-[11px] font-bold text-slate-800 dark:text-zinc-100">
+            Govt Presets · KB &amp; Signature Settings
+          </span>
+          <button
+            type="button"
+            onClick={() => setMobileToolsOpen(false)}
+            className="px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-zinc-800 text-[10px] font-bold text-slate-700 dark:text-zinc-200 flex items-center gap-0.5 cursor-pointer"
+          >
+            <ChevronDown className="w-3 h-3" />
+            <span>Hide</span>
+          </button>
+        </div>
+        <div className="p-3 sm:p-3.5 space-y-3 flex-1 overflow-y-auto">
           {/* 4 Pinned Govt & Exam Category Switcher */}
           <div className="space-y-2">
             <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300 flex items-center gap-1.5">
@@ -727,6 +806,33 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
                   </div>
                 </div>
 
+                {/* Quick Indian Exam Signature Size Presets */}
+                <div className="grid grid-cols-2 gap-1 text-[10px]">
+                  {[
+                    { label: "SSC / RRB (140×60)", w: 140, h: 60, kb: 20 },
+                    { label: "UPSC (350×350)", w: 350, h: 350, kb: 40 },
+                    { label: "IBPS / SBI (140×60)", w: 140, h: 60, kb: 20 },
+                    { label: "PAN / NSDL (213×213)", w: 213, h: 213, kb: 30 },
+                  ].map((sp) => (
+                    <button
+                      key={sp.label}
+                      type="button"
+                      onClick={() => {
+                        setSigWidth(sp.w);
+                        setSigHeight(sp.h);
+                        setSigMaxKb(sp.kb);
+                      }}
+                      className={`py-1 px-1.5 rounded-md border font-medium truncate cursor-pointer transition-colors ${
+                        sigWidth === sp.w && sigHeight === sp.h && sigMaxKb === sp.kb
+                          ? "border-emerald-600 bg-emerald-50 dark:bg-emerald-950/35 text-emerald-700 dark:text-emerald-300"
+                          : "border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800"
+                      }`}
+                    >
+                      {sp.label}
+                    </button>
+                  ))}
+                </div>
+
                 {/* Ink Color Boost */}
                 <div className="grid grid-cols-3 gap-1 text-[11px]">
                   {(
@@ -785,11 +891,24 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
         )}
       </div>
 
-      {/* Right Dominant Preview Stage */}
-      <div className="flex-1 min-w-0 lg:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl overflow-hidden flex flex-col">
-        <div className="px-4 py-2 border-b border-slate-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 shrink-0 min-h-[44px]">
-          <div className="flex items-center gap-3">
+      {/* Right Dominant Preview Stage (Pinned on top on mobile for zero-scroll viewing) */}
+      <div className="order-1 md:order-2 flex-1 min-w-0 min-h-0 h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl overflow-hidden flex flex-col">
+        <div className="px-2.5 sm:px-4 py-1.5 sm:py-2 border-b border-slate-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 shrink-0 min-h-[40px] sm:min-h-[44px]">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 flex-wrap">
             {headerSwitcher}
+            <button
+              type="button"
+              onClick={() => setMobileToolsOpen(!mobileToolsOpen)}
+              className={`md:hidden px-2 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                mobileToolsOpen
+                  ? "bg-amber-600 border-amber-600 text-white"
+                  : "bg-slate-50 dark:bg-zinc-950 border-slate-200 dark:border-zinc-800 text-slate-700 dark:text-zinc-200"
+              }`}
+            >
+              <SlidersHorizontal className="w-3 h-3" />
+              <span>{mobileToolsOpen ? "Hide" : "Presets & KB"}</span>
+              {mobileToolsOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
+            </button>
             {!headerSwitcher && (
               <h2 className="text-xs font-bold text-slate-900 dark:text-zinc-100">
                 Online Portal Ready Preview
@@ -836,7 +955,7 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
           )}
         </div>
 
-        <div className="flex-1 min-h-[340px] flex flex-col items-center justify-center p-5 bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] overflow-hidden">
+        <div className="flex-1 min-h-0 md:min-h-[340px] flex flex-col items-center justify-center p-5 bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] overflow-hidden">
           {exportSubTab === "photo" ? (
             <>
               <div className="bg-white p-2 rounded-lg shadow-[0_20px_50px_-14px_rgba(15,23,42,0.3)] dark:shadow-[0_24px_60px_-14px_rgba(0,0,0,0.9)] ring-1 ring-slate-900/10 max-h-full flex items-center justify-center">
@@ -844,7 +963,7 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
                   <img
                     src={result.dataUrl}
                     alt="Compressed single passport photo"
-                    className="max-h-[calc(100vh-260px)] min-h-[260px] w-auto object-contain rounded-xs block"
+                    className="max-h-full md:max-h-[calc(100dvh-215px)] min-h-0 md:min-h-[220px] w-auto object-contain rounded-xs block"
                   />
                 ) : (
                   <div className="w-52 h-64 bg-slate-200 dark:bg-zinc-800 animate-pulse rounded" />
@@ -956,12 +1075,40 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
               type="button"
               disabled={isProcessingSig}
               onClick={handleDownloadSignature}
-              className="py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-semibold rounded-xl text-xs shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50 whitespace-nowrap"
+              className="py-2.5 px-3.5 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-semibold rounded-xl text-xs shadow-sm flex items-center justify-center gap-1.5 cursor-pointer transition-all disabled:opacity-50 whitespace-nowrap"
             >
-              <PenTool className="w-4 h-4 shrink-0" />
-              <span>Download Sign ({sigResult.sizeKb} KB)</span>
+              <PenTool className="w-3.5 h-3.5 shrink-0" />
+              <span>Sign ({sigResult.sizeKb} KB)</span>
             </button>
           )}
+
+          {result && sigResult && (
+            <button
+              type="button"
+              disabled={isCompressing || isProcessingSig}
+              onClick={handleDownloadComboZip}
+              data-tip="Download Photo + Signature together in 1 ZIP"
+              data-tip-pos="top"
+              className="py-2.5 px-3.5 bg-slate-900 hover:bg-slate-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-900 font-semibold rounded-xl text-xs shadow-sm flex items-center justify-center gap-1.5 cursor-pointer transition-all disabled:opacity-50 whitespace-nowrap"
+            >
+              <Archive className="w-3.5 h-3.5 shrink-0" />
+              <span>Combo ZIP</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            disabled={(exportSubTab === "signature" ? !sigResult : !result) || isCompressing}
+            onClick={handleShareActive}
+            data-tip="Share to WhatsApp / Apps"
+            data-tip-pos="top"
+            data-tip-align="right"
+            aria-label="Share portal image"
+            className="py-2.5 px-3 border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 font-semibold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+          >
+            <Share2 className="w-3.5 h-3.5 shrink-0" />
+            <span>Share</span>
+          </button>
         </div>
       </div>
     </div>

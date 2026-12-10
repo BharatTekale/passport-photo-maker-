@@ -137,7 +137,7 @@ export const PhotoMetadataPanel: React.FC<PhotoMetadataPanelProps> = ({
   // Close popover on click outside or Escape
   useEffect(() => {
     if (variant !== "popover" || !isOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
+    const onPointerDown = (e: PointerEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setIsOpen(false);
       }
@@ -145,10 +145,10 @@ export const PhotoMetadataPanel: React.FC<PhotoMetadataPanelProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setIsOpen(false);
     };
-    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
     return () => {
-      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [variant, isOpen]);

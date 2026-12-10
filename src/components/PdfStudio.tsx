@@ -14,6 +14,7 @@ import {
 } from "./AadhaarCardMaker";
 import { PdfToolkit, PdfToolkitTool } from "./PdfToolkit";
 import { embedAnyDataUrlInPdf } from "../utils/pdfToolkitEngine";
+import { useRegisterStudioHistory } from "../utils/studioUndoBus";
 import {
   FileText,
   Upload,
@@ -37,11 +38,12 @@ import {
   Lock,
   Unlock,
   RotateCcw,
-  Check,
   CreditCard,
   Undo2,
   X,
   Wrench,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 
 // Configure bundled offline PDF.js worker once
@@ -215,11 +217,19 @@ export function PdfStudio({
   const [textColor, setTextColor] = useState<string>("#000000");
   const [textSize, setTextSize] = useState<number>(16);
 
-  // Annotations State + Undo History
+  // Annotations State + Undo/Redo History
   const [textAnnotations, setTextAnnotations] = useState<TextAnnotation[]>([]);
   const [drawStrokes, setDrawStrokes] = useState<DrawStroke[]>([]);
   const [stamps, setStamps] = useState<StampAnnotation[]>([]);
   const [actionHistory, setActionHistory] = useState<Array<{ type: "text" | "stroke" | "stamp"; id: string }>>([]);
+  const [redoAnnotations, setRedoAnnotations] = useState<
+    Array<
+      | { type: "stroke"; item: DrawStroke }
+      | { type: "text"; item: TextAnnotation }
+      | { type: "stamp"; item: StampAnnotation }
+    >
+  >([]);
+  const [mobileToolsOpen, setMobileToolsOpen] = useState<boolean>(false);
 
   // Interactive Action States
   const [selectedTextId, setSelectedTextId] = useState<string | null>(null);
@@ -462,6 +472,7 @@ export function PdfStudio({
     setDrawStrokes([]);
     setStamps([]);
     setActionHistory([]);
+    setRedoAnnotations([]);
 
     const reader = new FileReader();
     reader.onload = async (event) => {
@@ -890,6 +901,7 @@ export function PdfStudio({
       };
       setDrawStrokes((prev) => [...prev, newStroke]);
       setActionHistory((prev) => [...prev, { type: "stroke", id: newStroke.id }]);
+      setRedoAnnotations([]);
     }
     currentPoints.current = [];
   };
@@ -915,6 +927,7 @@ export function PdfStudio({
 
     setTextAnnotations((prev) => [...prev, newAnnot]);
     setActionHistory((prev) => [...prev, { type: "text", id: newAnnot.id }]);
+    setRedoAnnotations([]);
     setSelectedTextId(newAnnot.id);
     setActiveTool("select");
   };
@@ -924,13 +937,48 @@ export function PdfStudio({
     if (!last) return;
     setActionHistory((prev) => prev.slice(0, -1));
     if (last.type === "stroke") {
+      const removed = drawStrokes.find((s) => s.id === last.id);
+      if (removed) setRedoAnnotations((prev) => [...prev.slice(-24), { type: "stroke", item: removed }]);
       setDrawStrokes((prev) => prev.filter((s) => s.id !== last.id));
     } else if (last.type === "text") {
+      const removed = textAnnotations.find((t) => t.id === last.id);
+      if (removed) setRedoAnnotations((prev) => [...prev.slice(-24), { type: "text", item: removed }]);
       setTextAnnotations((prev) => prev.filter((t) => t.id !== last.id));
     } else if (last.type === "stamp") {
+      const removed = stamps.find((s) => s.id === last.id);
+      if (removed) setRedoAnnotations((prev) => [...prev.slice(-24), { type: "stamp", item: removed }]);
       setStamps((prev) => prev.filter((s) => s.id !== last.id));
     }
   };
+
+  const handleRedoAnnotation = () => {
+    const next = redoAnnotations[redoAnnotations.length - 1];
+    if (!next) return;
+    setRedoAnnotations((prev) => prev.slice(0, -1));
+    if (next.type === "stroke") {
+      setDrawStrokes((prev) => [...prev, next.item]);
+      setActionHistory((prev) => [...prev, { type: "stroke", id: next.item.id }]);
+    } else if (next.type === "text") {
+      setTextAnnotations((prev) => [...prev, next.item]);
+      setActionHistory((prev) => [...prev, { type: "text", id: next.item.id }]);
+    } else if (next.type === "stamp") {
+      setStamps((prev) => [...prev, next.item]);
+      setActionHistory((prev) => [...prev, { type: "stamp", id: next.item.id }]);
+    }
+  };
+
+  // Register Sign & Annotate Undo/Redo with the universal top navbar bus
+  useRegisterStudioHistory(
+    pdfWorkspaceTab === "sign" && Boolean(pdfBytes) && !showAadhaarCardMaker
+      ? {
+          canUndo: actionHistory.length > 0,
+          canRedo: redoAnnotations.length > 0,
+          undo: handleUndoAnnotation,
+          redo: handleRedoAnnotation,
+          label: "PDF Annotation",
+        }
+      : null
+  );
 
   // Keep drawing canvas synchronized when undo removes a stroke
   useEffect(() => {
@@ -1019,10 +1067,12 @@ export function PdfStudio({
     setIsDraggingStamp(true);
   };
 
-  const handleContainerMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+  const handleContainerPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isDraggingText && !isDraggingStamp) return;
     const rect = e.currentTarget.getBoundingClientRect();
-    const xPct = ((e.clientX - rect.left) / rect.width) * 100;
-    const yPct = ((e.clientY - rect.top) / rect.height) * 100;
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const xPct = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+    const yPct = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
 
     if (isDraggingText && selectedTextId) {
       setTextAnnotations((prev) =>
@@ -1035,7 +1085,7 @@ export function PdfStudio({
     }
   };
 
-  const handleContainerMouseUp = () => {
+  const handleContainerPointerUp = () => {
     setIsDraggingText(false);
     setIsDraggingStamp(false);
   };
@@ -1122,6 +1172,7 @@ export function PdfStudio({
     };
     setStamps((prev) => [...prev, newStamp]);
     setActionHistory((prev) => [...prev, { type: "stamp", id: newStamp.id }]);
+    setRedoAnnotations([]);
     setSelectedStampId(newStamp.id);
     setActiveTool("select");
   };
@@ -1339,7 +1390,7 @@ export function PdfStudio({
   };
 
   return (
-    <div className="flex flex-col gap-3 w-full lg:flex-1 lg:min-h-0 relative">
+    <div className="flex flex-col gap-1.5 md:gap-2.5 lg:gap-3 w-full flex-1 min-h-0 overflow-hidden relative">
       {/* Unified PDF Suite Sub-Bar: Toolkit vs Sign & Verify */}
       <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl px-4 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
@@ -1401,10 +1452,31 @@ export function PdfStudio({
           }}
         />
       ) : (
-        <div className="flex flex-col lg:flex-row gap-3 w-full lg:flex-1 lg:min-h-0 relative">
-      {/* 1. LEFT COMPACT UTILITY SIDEBAR (Unified Studio Workbench Width) */}
-      <div className="lg:w-[340px] xl:w-[360px] shrink-0 lg:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex flex-col overflow-hidden">
-        <div className="p-3.5 space-y-3.5 flex-1 overflow-y-auto">
+        <div className="flex flex-col md:flex-row gap-1.5 md:gap-2.5 lg:gap-3 w-full flex-1 min-h-0 overflow-hidden relative">
+      {/* 1. LEFT COMPACT UTILITY SIDEBAR (Collapsible bottom panel on mobile once PDF is loaded so document stays pinned on top) */}
+      <div
+        className={`${
+          !pdfBytes || mobileToolsOpen ? "flex" : "hidden md:flex"
+        } order-2 md:order-1 ${
+          pdfBytes ? "max-h-[42dvh] md:max-h-none" : "flex-1 md:flex-none"
+        } md:w-[265px] lg:w-[310px] xl:w-[350px] shrink-0 md:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex-col overflow-hidden`}
+      >
+        {pdfBytes && (
+          <div className="flex md:hidden items-center justify-between px-3 py-1.5 border-b border-slate-100 dark:border-zinc-800 bg-slate-50/90 dark:bg-zinc-950/60 shrink-0">
+            <span className="text-[11px] font-bold text-slate-800 dark:text-zinc-100">
+              Sign, Text &amp; Export Controls
+            </span>
+            <button
+              type="button"
+              onClick={() => setMobileToolsOpen(false)}
+              className="px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-zinc-800 text-[10px] font-bold text-slate-700 dark:text-zinc-200 flex items-center gap-0.5 cursor-pointer"
+            >
+              <ChevronDown className="w-3 h-3" />
+              <span>Hide</span>
+            </button>
+          </div>
+        )}
+        <div className="p-3 sm:p-3.5 space-y-3.5 flex-1 overflow-y-auto">
           {/* Header Title */}
           <div className="border-b border-slate-100 dark:border-zinc-800 pb-2.5 flex items-center gap-2">
             <div className="bg-amber-600 text-white p-1.5 rounded-lg shadow-xs">
@@ -1483,33 +1555,36 @@ export function PdfStudio({
                         ? "bg-amber-600 border-amber-600 text-white shadow-xs"
                         : "border-slate-200 bg-slate-50/70 hover:bg-slate-100 text-slate-700 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-800"
                     }`}
-                    title="Select & Move Items"
+                    data-tip="Select & Move Items"
+                    data-tip-align="left"
                   >
                     <Plus className="w-4 h-4 rotate-45" />
                     <span className="text-[10px]">Select</span>
                   </button>
 
                   <button
+                    type="button"
                     onClick={() => setActiveTool("text")}
                     className={`py-2 px-1.5 rounded-lg text-xs font-bold border transition-all flex flex-col items-center gap-1 cursor-pointer ${
                       activeTool === "text"
                         ? "bg-amber-600 border-amber-600 text-white shadow-sm"
                         : "border-gray-200 bg-white hover:bg-gray-50 text-gray-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
                     }`}
-                    title="Add Text Block"
+                    data-tip="Add Text Block"
                   >
                     <Type className="w-4.5 h-4.5" />
                     <span className="text-[8.5px]">Add Text</span>
                   </button>
 
                   <button
+                    type="button"
                     onClick={() => setActiveTool("brush")}
                     className={`py-2 px-1.5 rounded-lg text-xs font-bold border transition-all flex flex-col items-center gap-1 cursor-pointer ${
                       activeTool === "brush"
                         ? "bg-amber-600 border-amber-600 text-white shadow-sm"
                         : "border-gray-200 bg-white hover:bg-gray-50 text-gray-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
                     }`}
-                    title="Freehand Pencil Drawing"
+                    data-tip="Freehand Pencil Drawing"
                   >
                     <Brush className="w-4.5 h-4.5" />
                     <span className="text-[8.5px]">Draw</span>
@@ -1523,7 +1598,8 @@ export function PdfStudio({
                       setShowSigPad(true);
                     }}
                     className="py-2 px-1.5 rounded-lg text-xs font-bold border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 transition-all flex flex-col items-center gap-1 cursor-pointer"
-                    title="Add Signature Stamp"
+                    data-tip="Add Signature Stamp"
+                    data-tip-align="right"
                   >
                     <Edit3 className="w-4.5 h-4.5" />
                     <span className="text-[8.5px]">Stamp Sig</span>
@@ -1733,8 +1809,12 @@ export function PdfStudio({
         )}
       </div>
 
-      {/* 2. RIGHT DOMINANT DOCUMENT WORKSPACE (Unified Drafting-Mat Stage) */}
-      <div className="flex-1 min-w-0 lg:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl overflow-hidden flex flex-col">
+      {/* 2. RIGHT DOMINANT DOCUMENT WORKSPACE (Pinned on top on mobile when PDF is open) */}
+      <div
+        className={`${
+          pdfBytes ? "flex" : "hidden md:flex"
+        } order-1 md:order-2 flex-1 min-w-0 min-h-0 h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl overflow-hidden flex-col`}
+      >
         {/* Clean Notification Toast for errors */}
         {pdfErrorNotice && (
           <div className="mx-3 mt-3 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/40 rounded-xl px-3 py-2 flex items-center justify-between gap-3 text-xs shrink-0">
@@ -1782,6 +1862,8 @@ export function PdfStudio({
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                 disabled={currentPage <= 1}
                 aria-label="Previous page"
+                data-tip="Previous Page"
+                data-tip-align="left"
                 className="p-1 hover:bg-slate-200/60 dark:hover:bg-zinc-800 rounded transition-colors cursor-pointer disabled:opacity-40"
               >
                 <ChevronLeft className="w-3.5 h-3.5 text-slate-700 dark:text-zinc-300" />
@@ -1794,6 +1876,7 @@ export function PdfStudio({
                 onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                 disabled={currentPage >= totalPages}
                 aria-label="Next page"
+                data-tip="Next Page"
                 className="p-1 hover:bg-slate-200/60 dark:hover:bg-zinc-800 rounded transition-colors cursor-pointer disabled:opacity-40"
               >
                 <ChevronRight className="w-3.5 h-3.5 text-slate-700 dark:text-zinc-300" />
@@ -1806,7 +1889,8 @@ export function PdfStudio({
                 type="button"
                 onClick={() => setZoomScale((z) => Math.max(0.5, z - 0.1))}
                 disabled={zoomScale <= 0.5}
-                title="Zoom Out"
+                aria-label="Zoom out"
+                data-tip="Zoom Out"
                 className="p-1 hover:bg-slate-200/60 dark:hover:bg-zinc-800 rounded transition-colors cursor-pointer disabled:opacity-40"
               >
                 <ZoomOut className="w-3.5 h-3.5 text-slate-700 dark:text-zinc-300" />
@@ -1818,7 +1902,8 @@ export function PdfStudio({
                 type="button"
                 onClick={() => setZoomScale((z) => Math.min(3.0, z + 0.1))}
                 disabled={zoomScale >= 3.0}
-                title="Zoom In"
+                aria-label="Zoom in"
+                data-tip="Zoom In"
                 className="p-1 hover:bg-slate-200/60 dark:hover:bg-zinc-800 rounded transition-colors cursor-pointer disabled:opacity-40"
               >
                 <ZoomIn className="w-3.5 h-3.5 text-slate-700 dark:text-zinc-300" />
@@ -1828,7 +1913,8 @@ export function PdfStudio({
                 type="button"
                 onClick={() => setZoomScale(1.0)}
                 disabled={zoomScale === 1.0}
-                title="Reset Zoom"
+                aria-label="Reset zoom"
+                data-tip="Reset Zoom (100%)"
                 className="p-1 hover:bg-slate-200/60 dark:hover:bg-zinc-800 rounded transition-colors cursor-pointer text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 disabled:opacity-40"
               >
                 <RotateCcw className="w-3 h-3" />
@@ -1842,7 +1928,7 @@ export function PdfStudio({
                 onClick={handleUndoAnnotation}
                 disabled={actionHistory.length === 0}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 text-[11px] font-semibold text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 disabled:opacity-40 cursor-pointer"
-                title="Undo last annotation (Ctrl+Z)"
+                data-tip="Undo Last Annotation (Ctrl+Z)"
               >
                 <Undo2 className="w-3.5 h-3.5" />
                 <span>Undo</span>
@@ -1850,6 +1936,8 @@ export function PdfStudio({
               <button
                 type="button"
                 onClick={() => setShowAadhaarCardMaker(true)}
+                data-tip="Open Smart PVC Card Cropper"
+                data-tip-align="right"
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-[11px] font-semibold text-amber-800 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-950/50 cursor-pointer"
               >
                 <CreditCard className="w-3.5 h-3.5" />
@@ -1869,10 +1957,10 @@ export function PdfStudio({
           }}
           onDragLeave={() => setIsDragOverPdf(false)}
           onDrop={!pdfBytes ? handlePdfDrop : undefined}
-          className={`flex-1 min-h-[340px] bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] overflow-hidden ${
+          className={`flex-1 min-h-0 md:min-h-[340px] bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] overflow-hidden ${
             !pdfBytes || isPdfLoading
               ? "flex flex-col items-center justify-center p-4"
-              : "flex flex-col min-h-0"
+              : "flex flex-col"
           }`}
         >
         {isPdfLoading ? (
@@ -1914,9 +2002,10 @@ export function PdfStudio({
             {/* The layered document block: PDF Canvas -> drawing canvas -> interactive tags div */}
             <div
               className="relative shadow-[0_20px_50px_-14px_rgba(15,23,42,0.3)] dark:shadow-[0_24px_60px_-14px_rgba(0,0,0,0.9)] ring-1 ring-slate-900/12 dark:ring-white/10 rounded-lg overflow-hidden bg-white shrink-0 select-none"
-              onMouseMove={handleContainerMouseMove}
-              onMouseUp={handleContainerMouseUp}
-              onMouseLeave={handleContainerMouseUp}
+              onPointerMove={handleContainerPointerMove}
+              onPointerUp={handleContainerPointerUp}
+              onPointerCancel={handleContainerPointerUp}
+              onPointerLeave={handleContainerPointerUp}
               style={{
                 cursor: activeTool === "brush" ? "crosshair" : activeTool === "text" ? "text" : "default",
               }}
@@ -2105,11 +2194,12 @@ export function PdfStudio({
                   .map((stamp) => (
                     <div
                       key={stamp.id}
-                      onMouseDown={(e) => {
+                      onPointerDown={(e) => {
+                        if (e.pointerType === "mouse" && e.button !== 0) return;
                         e.stopPropagation();
                         handleStampDragStart(stamp.id);
                       }}
-                      className={`absolute select-none pointer-events-auto cursor-move group transition-all p-1.5 border border-dashed hover:border-amber-500 rounded-lg ${
+                      className={`absolute select-none pointer-events-auto cursor-move touch-none group transition-all p-1.5 border border-dashed hover:border-amber-500 rounded-lg ${
                         selectedStampId === stamp.id ? "border-amber-600 bg-amber-500/5 ring-1 ring-amber-600" : "border-transparent"
                       }`}
                       style={{
@@ -2135,34 +2225,43 @@ export function PdfStudio({
                       >
                         <button
                           type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
                           onClick={(e) => {
                             e.stopPropagation();
                             resizeStampAnnotation(stamp.id, -20);
                           }}
                           className="p-0.5 text-slate-600 dark:text-zinc-300 hover:text-amber-600 cursor-pointer"
-                          title="Smaller"
+                          data-tip="Smaller"
+                          data-tip-pos="top"
+                          aria-label="Smaller stamp"
                         >
                           <Minus className="w-3 h-3" />
                         </button>
                         <button
                           type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
                           onClick={(e) => {
                             e.stopPropagation();
                             resizeStampAnnotation(stamp.id, 20);
                           }}
                           className="p-0.5 text-slate-600 dark:text-zinc-300 hover:text-amber-600 cursor-pointer"
-                          title="Larger"
+                          data-tip="Larger"
+                          data-tip-pos="top"
+                          aria-label="Larger stamp"
                         >
                           <Plus className="w-3 h-3" />
                         </button>
                         <button
                           type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
                           onClick={(e) => {
                             e.stopPropagation();
                             deleteStampAnnotation(stamp.id);
                           }}
                           className="px-1 text-[10px] font-bold text-red-600 hover:text-red-500 cursor-pointer"
-                          title="Delete Stamp"
+                          data-tip="Delete Stamp"
+                          data-tip-pos="top"
+                          aria-label="Delete stamp"
                         >
                           ✕
                         </button>
@@ -2176,11 +2275,12 @@ export function PdfStudio({
                   .map((annot) => (
                     <div
                       key={annot.id}
-                      onMouseDown={(e) => {
+                      onPointerDown={(e) => {
+                        if (e.pointerType === "mouse" && e.button !== 0) return;
                         e.stopPropagation();
                         handleTextDragStart(annot.id);
                       }}
-                      className={`absolute pointer-events-auto cursor-move group p-1.5 border border-dashed rounded-lg transition-all ${
+                      className={`absolute pointer-events-auto cursor-move touch-none group p-1.5 border border-dashed rounded-lg transition-all ${
                         selectedTextId === annot.id ? "border-amber-600 bg-amber-500/5 ring-1 ring-amber-600" : "border-transparent hover:border-gray-300"
                       }`}
                       style={{
@@ -2253,10 +2353,24 @@ export function PdfStudio({
         {/* Workspace Bottom hint bar */}
         </div>
         {pdfBytes && (
-          <div className="px-4 py-2 bg-slate-50/80 dark:bg-zinc-900 border-t border-slate-100 dark:border-zinc-800 text-center text-[11px] text-slate-500 dark:text-zinc-400 font-medium shrink-0">
-            {activeTool === "text" && "Click anywhere on the document page to place a text block."}
-            {activeTool === "brush" && "Draw or highlight directly on the PDF page · Ctrl+Z to undo."}
-            {activeTool === "select" && "Drag text blocks or signature stamps to reposition · Ctrl+Z to undo."}
+          <div className="px-3 sm:px-4 py-1.5 sm:py-2 bg-slate-50/80 dark:bg-zinc-900 border-t border-slate-100 dark:border-zinc-800 flex items-center justify-between md:justify-center gap-2 text-[11px] text-slate-500 dark:text-zinc-400 font-medium shrink-0">
+            <span className="truncate">
+              {activeTool === "text" && "Tap document page to place text block."}
+              {activeTool === "brush" && "Draw or highlight on PDF · Ctrl+Z undo."}
+              {activeTool === "select" && "Drag text or signature stamps · Ctrl+Z undo."}
+            </span>
+            <button
+              type="button"
+              onClick={() => setMobileToolsOpen((v) => !v)}
+              className={`md:hidden px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer ${
+                mobileToolsOpen
+                  ? "bg-amber-600 border-amber-600 text-white"
+                  : "bg-white dark:bg-zinc-950 border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-200"
+              }`}
+            >
+              {mobileToolsOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+              <span>{mobileToolsOpen ? "Hide Tools" : "Sign & Export"}</span>
+            </button>
           </div>
         )}
       </div>

@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, Suspense, lazy } from "react";
 import {
   Combine,
   Scissors,
@@ -28,7 +28,9 @@ import {
   Plus,
   FilePenLine,
 } from "lucide-react";
-import { PdfEditorTool } from "./PdfEditorTool";
+const PdfEditorTool = lazy(() =>
+  import("./PdfEditorTool").then((m) => ({ default: m.PdfEditorTool }))
+);
 import {
   MergePdfInput,
   CompressPdfResult,
@@ -705,10 +707,10 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
       : { label: "Weak", color: "text-red-600 dark:text-red-400" };
 
   return (
-    <div className="flex flex-col lg:flex-row gap-3 w-full lg:flex-1 lg:min-h-0">
-      {/* LEFT TOOLKIT NAVIGATION SIDEBAR */}
-      <aside className="lg:w-[270px] xl:w-[290px] shrink-0 lg:h-full lg:min-h-0 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex flex-col overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-100 dark:border-zinc-800 shrink-0">
+    <div className="flex flex-col md:flex-row gap-1.5 md:gap-3 w-full flex-1 min-h-0 overflow-hidden">
+      {/* LEFT TOOLKIT NAVIGATION SIDEBAR (Compact horizontal tool strip on mobile; vertical sidebar on md:+) */}
+      <aside className="md:w-[235px] lg:w-[270px] xl:w-[290px] shrink-0 md:h-full md:min-h-0 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex flex-col overflow-hidden">
+        <div className="hidden md:block px-4 py-3 border-b border-slate-100 dark:border-zinc-800 shrink-0">
           <h2 className="text-xs font-bold text-slate-900 dark:text-zinc-100">
             Complete PDF Toolkit
           </h2>
@@ -717,7 +719,10 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
           </p>
         </div>
 
-        <nav className="p-2 space-y-1 flex-1 min-h-0 overflow-y-auto" aria-label="PDF Toolkit Tools">
+        <nav
+          className="p-1.5 md:p-2 flex flex-row md:flex-col gap-1 md:space-y-1 flex-1 min-h-0 overflow-x-auto md:overflow-x-hidden md:overflow-y-auto no-scrollbar"
+          aria-label="PDF Toolkit Tools"
+        >
           {TOOL_TABS.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTool === tab.id;
@@ -729,20 +734,22 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
                   setActiveTool(tab.id);
                   clearFeedback();
                 }}
-                className={`w-full text-left px-3 py-2.5 rounded-xl border transition-colors cursor-pointer flex items-start gap-2.5 ${
+                className={`shrink-0 md:w-full text-left px-2.5 md:px-3 py-1.5 md:py-2.5 rounded-xl border transition-colors cursor-pointer flex items-center md:items-start gap-1.5 md:gap-2.5 ${
                   isActive
                     ? "bg-amber-50/90 border-amber-300 text-amber-900 dark:bg-amber-950/35 dark:border-amber-800/70 dark:text-amber-200"
                     : "border-transparent text-slate-700 hover:bg-slate-50 dark:text-zinc-300 dark:hover:bg-zinc-800/60"
                 }`}
               >
                 <Icon
-                  className={`w-4 h-4 mt-0.5 shrink-0 ${
+                  className={`w-3.5 h-3.5 md:w-4 md:h-4 md:mt-0.5 shrink-0 ${
                     isActive ? "text-amber-600 dark:text-amber-400" : "text-slate-400 dark:text-zinc-500"
                   }`}
                 />
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold leading-tight truncate">{tab.label}</div>
-                  <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
+                  <div className="text-[11px] md:text-xs font-semibold leading-tight whitespace-nowrap md:truncate">
+                    {tab.label}
+                  </div>
+                  <div className="hidden md:block text-[10.5px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
                     {tab.shortDesc}
                   </div>
                 </div>
@@ -751,13 +758,13 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
           })}
         </nav>
 
-        <div className="px-4 py-2.5 border-t border-slate-100 dark:border-zinc-800 text-[10.5px] text-slate-500 dark:text-zinc-400 leading-relaxed shrink-0">
+        <div className="hidden md:block px-4 py-2.5 border-t border-slate-100 dark:border-zinc-800 text-[10.5px] text-slate-500 dark:text-zinc-400 leading-relaxed shrink-0">
           All Aadhaar, PAN, salary slip, and bank statement PDFs stay strictly on your device.
         </div>
       </aside>
 
       {/* RIGHT ACTIVE WORKBENCH */}
-      <section className="flex-1 min-w-0 lg:h-full lg:min-h-0 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex flex-col overflow-hidden">
+      <section className="flex-1 min-w-0 h-full min-h-0 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex flex-col overflow-hidden">
         {/* Global Status / Progress / Feedback Bar */}
         {(busy || errorMsg || successMsg) && (
           <div className="px-4 py-2.5 border-b border-slate-100 dark:border-zinc-800 shrink-0">
@@ -817,7 +824,16 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
 
         {/* MAIN TOOL BODY */}
         {activeTool === "edit" ? (
-          <PdfEditorTool onSendToSignStudio={onSendToSignStudio} />
+          <Suspense
+            fallback={
+              <div className="flex-1 flex items-center justify-center p-10 text-xs font-semibold text-slate-500 dark:text-zinc-400 gap-2">
+                <Loader2 className="w-4 h-4 animate-spin text-amber-600" />
+                <span>Loading Interactive PDF Editor...</span>
+              </div>
+            }
+          >
+            <PdfEditorTool onSendToSignStudio={onSendToSignStudio} />
+          </Suspense>
         ) : (
         <div className="flex-1 overflow-y-auto p-4 sm:p-5">
           {/* ==================== 1. MERGE PDF ==================== */}

@@ -18,7 +18,12 @@ import {
   Check,
   Printer,
   X,
+  ChevronUp,
+  ChevronDown,
+  Share2,
 } from "lucide-react";
+import { useRegisterStudioHistory } from "../utils/studioUndoBus";
+import { shareOrDownloadDataUrl } from "../utils/shareOutput";
 
 interface ImageStudioProps {
   currentPassportImage?: string | null;
@@ -112,6 +117,8 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
   const [showCompare, setShowCompare] = useState(false);
   const [comparePct, setComparePct] = useState(50);
   const [history, setHistory] = useState<GeneratedItem[]>([]);
+  const [historyIdx, setHistoryIdx] = useState<number>(-1);
+  const [mobileToolsOpen, setMobileToolsOpen] = useState<boolean>(true);
   const [sentNotice, setSentNotice] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -180,6 +187,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
         setResultImage(data.image);
         setResultText(data.text || null);
         setShowCompare(false);
+        setMobileToolsOpen(false);
         setHistory((prev) => [
           {
             id: `${Date.now()}`,
@@ -195,6 +203,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
           },
           ...prev.slice(0, 7),
         ]);
+        setHistoryIdx(0);
       } else {
         setError(data.error || "Image generation failed. Please try again.");
       }
@@ -232,11 +241,55 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
 
   const activePresets = mode === "edit" ? EDIT_PRESETS : CREATE_PRESETS;
 
+  // Register AI Studio result history Undo/Redo with the universal top navbar bus
+  useRegisterStudioHistory({
+    canUndo: history.length > 1 && historyIdx >= 0 && historyIdx < history.length - 1,
+    canRedo: historyIdx > 0,
+    undo: () => {
+      if (historyIdx >= 0 && historyIdx < history.length - 1) {
+        const nextIdx = historyIdx + 1;
+        setHistoryIdx(nextIdx);
+        setResultImage(history[nextIdx].image);
+        setShowCompare(false);
+      }
+    },
+    redo: () => {
+      if (historyIdx > 0) {
+        const nextIdx = historyIdx - 1;
+        setHistoryIdx(nextIdx);
+        setResultImage(history[nextIdx].image);
+        setShowCompare(false);
+      }
+    },
+    label: "AI Generation",
+  });
+
   return (
-    <div className="flex flex-col lg:flex-row gap-3 w-full lg:flex-1 lg:min-h-0">
-      {/* LEFT COMPACT CONTROL SIDEBAR (Matches Passport Studio Workbench) */}
-      <div className="lg:w-[340px] xl:w-[360px] shrink-0 lg:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex flex-col overflow-hidden">
-        <div className="p-3.5 space-y-3 flex-1 overflow-y-auto">
+    <div className="flex flex-col md:flex-row gap-1.5 md:gap-3 w-full flex-1 min-h-0 overflow-hidden">
+      {/* LEFT COMPACT CONTROL SIDEBAR (Collapsible bottom drawer on mobile once image is generated) */}
+      <div
+        className={`${
+          !resultImage || mobileToolsOpen ? "flex" : "hidden md:flex"
+        } order-2 md:order-1 ${
+          resultImage ? "max-h-[44dvh] md:max-h-none" : "flex-1 md:flex-none"
+        } md:w-[265px] lg:w-[310px] xl:w-[350px] shrink-0 md:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex-col overflow-hidden`}
+      >
+        {resultImage && (
+          <div className="flex md:hidden items-center justify-between px-3 py-1.5 border-b border-slate-100 dark:border-zinc-800 bg-slate-50/90 dark:bg-zinc-950/60 shrink-0">
+            <span className="text-[11px] font-bold text-slate-800 dark:text-zinc-100">
+              AI Prompt &amp; Settings
+            </span>
+            <button
+              type="button"
+              onClick={() => setMobileToolsOpen(false)}
+              className="px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-zinc-800 text-[10px] font-bold text-slate-700 dark:text-zinc-200 flex items-center gap-0.5 cursor-pointer"
+            >
+              <ChevronDown className="w-3 h-3" />
+              <span>Hide</span>
+            </button>
+          </div>
+        )}
+        <div className="p-3 sm:p-3.5 space-y-3 flex-1 overflow-y-auto">
           {/* Header & Mode Switch */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
@@ -529,14 +582,30 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
         </div>
       </div>
 
-      {/* RIGHT DOMINANT OUTPUT STAGE (Matches Passport Canvas Drafting Mat) */}
-      <div className="flex-1 min-w-0 lg:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl overflow-hidden flex flex-col">
+      {/* RIGHT DOMINANT OUTPUT STAGE (Pinned on top on mobile once generated) */}
+      <div
+        className={`${
+          resultImage || isLoading ? "flex" : "hidden md:flex"
+        } order-1 md:order-2 flex-1 min-w-0 min-h-0 h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl overflow-hidden flex-col`}
+      >
         {/* Stage Header Bar */}
-        <div className="px-4 py-2 border-b border-slate-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 shrink-0 min-h-[44px]">
+        <div className="px-3 sm:px-4 py-1.5 sm:py-2 border-b border-slate-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 shrink-0 min-h-[40px] sm:min-h-[44px]">
           <div className="flex items-center gap-2 text-xs">
             <span className="font-bold text-slate-900 dark:text-zinc-100">
               Output Preview
             </span>
+            <button
+              type="button"
+              onClick={() => setMobileToolsOpen((v) => !v)}
+              className={`md:hidden px-2 py-0.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
+                mobileToolsOpen
+                  ? "bg-amber-600 border-amber-600 text-white"
+                  : "bg-slate-50 dark:bg-zinc-950 border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-200"
+              }`}
+            >
+              {mobileToolsOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
+              <span>{mobileToolsOpen ? "Hide" : "Prompt"}</span>
+            </button>
             <span className="text-slate-300 dark:text-zinc-700" aria-hidden="true">
               ·
             </span>
@@ -551,10 +620,8 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    setShowCompare((prev) => {
-                      if (!prev) setComparePct(50);
-                      return !prev;
-                    });
+                    if (!showCompare) setComparePct(50);
+                    setShowCompare(!showCompare);
                   }}
                   className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
                     showCompare
@@ -598,6 +665,22 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
 
               <button
                 type="button"
+                onClick={() =>
+                  shareOrDownloadDataUrl(
+                    resultImage,
+                    `ai_studio_${Date.now()}.png`,
+                    "AI Studio Image"
+                  )
+                }
+                data-tip="Share to WhatsApp / Apps"
+                className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-700 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>Share</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => handleDownload(resultImage)}
                 className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
               >
@@ -609,7 +692,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
         </div>
 
         {/* Center Drafting-Mat Viewport */}
-        <div className="flex-1 min-h-[340px] flex flex-col items-center justify-center p-5 bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] relative overflow-hidden">
+        <div className="flex-1 min-h-0 md:min-h-[340px] flex flex-col items-center justify-center p-5 bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] relative overflow-hidden">
           {isLoading ? (
             <div className="flex flex-col items-center justify-center text-center py-12">
               <div className="w-11 h-11 border-4 border-amber-500/20 border-t-amber-600 rounded-full animate-spin mb-3" />
@@ -625,11 +708,11 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
           ) : resultImage ? (
             <div className="relative max-w-full max-h-full flex items-center justify-center">
               {showCompare && sourceImage ? (
-                <div className="relative max-h-[calc(100vh-230px)] rounded-xl overflow-hidden shadow-[0_20px_50px_-14px_rgba(15,23,42,0.3)] dark:shadow-[0_24px_60px_-14px_rgba(0,0,0,0.9)] select-none">
+                <div className="relative max-h-full md:max-h-[calc(100dvh-195px)] rounded-xl overflow-hidden shadow-[0_20px_50px_-14px_rgba(15,23,42,0.3)] dark:shadow-[0_24px_60px_-14px_rgba(0,0,0,0.9)] select-none">
                   <img
                     src={resultImage}
                     alt="Edited result"
-                    className="max-h-[calc(100vh-230px)] max-w-full block object-contain"
+                    className="max-h-full md:max-h-[calc(100dvh-195px)] max-w-full block object-contain"
                   />
                   <img
                     src={sourceImage}
@@ -665,7 +748,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                 <img
                   src={resultImage}
                   alt="Generated studio output"
-                  className="max-h-[calc(100vh-230px)] max-w-full rounded-xl shadow-[0_20px_50px_-14px_rgba(15,23,42,0.3)] dark:shadow-[0_24px_60px_-14px_rgba(0,0,0,0.9)] object-contain"
+                  className="max-h-full md:max-h-[calc(100dvh-195px)] max-w-full rounded-xl shadow-[0_20px_50px_-14px_rgba(15,23,42,0.3)] dark:shadow-[0_24px_60px_-14px_rgba(0,0,0,0.9)] object-contain"
                 />
               )}
             </div>
@@ -701,11 +784,12 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                   History ({history.length})
                 </span>
                 <div className="flex gap-1.5">
-                  {history.map((item) => (
+                  {history.map((item, idx) => (
                     <button
                       key={item.id}
                       type="button"
                       onClick={() => {
+                        setHistoryIdx(idx);
                         setResultImage(item.image);
                         setShowCompare(false);
                       }}

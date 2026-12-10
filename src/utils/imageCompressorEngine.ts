@@ -299,7 +299,8 @@ export async function compressImageStudio(
       };
     }
 
-    const q = Math.max(5, Math.min(100, options.quality));
+    const rawQ = Number.isFinite(options.quality) ? options.quality : 80;
+    const q = Math.max(5, Math.min(100, rawQ));
     const blob = await encodeCanvasLossy(canvas, meta.mime, q / 100);
     return {
       blob,
@@ -315,7 +316,8 @@ export async function compressImageStudio(
     };
   }
 
-  const maxBytes = Math.max(5, options.targetKb) * 1024;
+  const safeTargetKb = Number.isFinite(options.targetKb) && options.targetKb > 0 ? options.targetKb : 200;
+  const maxBytes = Math.max(5, safeTargetKb) * 1024;
   let curW = initialW;
   let curH = initialH;
   const maxScaleSteps = options.autoResizeForTarget ? 7 : 1;
@@ -496,7 +498,21 @@ export async function compressImageBlob(
     try {
       const jobId = nextWorkerJobId++;
       return await new Promise<CompressResult>((resolve, reject) => {
-        pendingWorkerJobs.set(jobId, { resolve, reject });
+        const timeoutId = globalThis.setTimeout(() => {
+          if (pendingWorkerJobs.delete(jobId)) {
+            reject(new Error("Compression worker timed out"));
+          }
+        }, 30_000);
+        pendingWorkerJobs.set(jobId, {
+          resolve: (res) => {
+            globalThis.clearTimeout(timeoutId);
+            resolve(res);
+          },
+          reject: (err) => {
+            globalThis.clearTimeout(timeoutId);
+            reject(err);
+          },
+        });
         worker.postMessage({ jobId, blob: sourceBlob, options });
       });
     } catch {

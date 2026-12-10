@@ -4,16 +4,36 @@
  */
 
 import React, { useRef, useState, useEffect } from "react";
-import { Camera, RefreshCw, X, Check, Aperture, FlipHorizontal2 } from "lucide-react";
+import {
+  Camera,
+  RefreshCw,
+  X,
+  Check,
+  Aperture,
+  FlipHorizontal2,
+  Timer,
+  Flashlight,
+  CreditCard,
+  UserSquare2,
+  EyeOff,
+} from "lucide-react";
+
+type CameraGuideMode = "passport" | "id-card" | "none";
 
 interface CameraCaptureProps {
   onCapture: (imageBase64: string) => void;
   onClose: () => void;
+  defaultGuide?: CameraGuideMode;
 }
 
-export const CameraCapture: React.FC<CameraCaptureProps> = ({ onCapture, onClose }) => {
+export const CameraCapture: React.FC<CameraCaptureProps> = ({
+  onCapture,
+  onClose,
+  defaultGuide = "passport",
+}) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const countdownTimerRef = useRef<number | null>(null);
   const isMountedRef = useRef(true);
   const cameraStartSeqRef = useRef(0);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
@@ -22,9 +42,23 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({ onCapture, onClose
   const [loading, setLoading] = useState(true);
   const [isStreamReady, setIsStreamReady] = useState(false);
   const [isMirrored, setIsMirrored] = useState(true);
+  const [guideMode, setGuideMode] = useState<CameraGuideMode>(defaultGuide);
+  const [timerDelaySec, setTimerDelaySec] = useState<0 | 3>(0);
+  const [countdownSec, setCountdownSec] = useState<number | null>(null);
+  const [torchSupported, setTorchSupported] = useState(false);
+  const [torchOn, setTorchOn] = useState(false);
   const [capturedImage, setCapturedImage] = useState<string | null>(null);
 
+  const clearCountdown = () => {
+    if (countdownTimerRef.current !== null) {
+      window.clearInterval(countdownTimerRef.current);
+      countdownTimerRef.current = null;
+    }
+    setCountdownSec(null);
+  };
+
   const stopCamera = () => {
+    clearCountdown();
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
@@ -32,6 +66,8 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({ onCapture, onClose
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
+    setTorchSupported(false);
+    setTorchOn(false);
     setIsStreamReady(false);
   };
 
@@ -69,7 +105,7 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({ onCapture, onClose
     const requestStream = async (deviceId: string) => {
       const videoConstraints: MediaTrackConstraints = {
         width: { ideal: 1280 },
-        height: { ideal: 720 },
+        height: { ideal: 960 },
       };
       if (deviceId) {
         videoConstraints.deviceId = { exact: deviceId };
@@ -110,6 +146,10 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({ onCapture, onClose
       } else if (settings?.facingMode === "user" || labelLower.includes("front")) {
         setIsMirrored(true);
       }
+
+      const caps = videoTrack?.getCapabilities?.() as (MediaTrackCapabilities & { torch?: boolean }) | undefined;
+      setTorchSupported(Boolean(caps?.torch));
+      setTorchOn(false);
 
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
@@ -156,7 +196,7 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({ onCapture, onClose
     }
   }, [capturedImage, loading]);
 
-  const handleCapture = () => {
+  const captureFrameNow = () => {
     const video = videoRef.current;
     if (!video || !video.videoWidth || !video.videoHeight) return;
 
@@ -178,6 +218,46 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({ onCapture, onClose
     const dataUrl = canvas.toDataURL("image/jpeg", 0.95);
     setCapturedImage(dataUrl);
     stopCamera();
+  };
+
+  const handleCaptureClick = () => {
+    if (countdownSec !== null) {
+      clearCountdown();
+      return;
+    }
+    if (timerDelaySec === 0) {
+      captureFrameNow();
+      return;
+    }
+    let remaining: number = timerDelaySec;
+    setCountdownSec(remaining);
+    countdownTimerRef.current = window.setInterval(() => {
+      remaining -= 1;
+      if (!isMountedRef.current) {
+        clearCountdown();
+        return;
+      }
+      if (remaining <= 0) {
+        clearCountdown();
+        captureFrameNow();
+      } else {
+        setCountdownSec(remaining);
+      }
+    }, 1000);
+  };
+
+  const handleToggleTorch = async () => {
+    const videoTrack = streamRef.current?.getVideoTracks()?.[0];
+    if (!videoTrack || !torchSupported) return;
+    const next = !torchOn;
+    try {
+      await videoTrack.applyConstraints({
+        advanced: [{ torch: next } as MediaTrackConstraintSet],
+      });
+      setTorchOn(next);
+    } catch {
+      setTorchSupported(false);
+    }
   };
 
   const handleRetake = () => {
@@ -204,30 +284,83 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({ onCapture, onClose
   return (
     <div
       id="camera-capture-modal"
-      className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-2 sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-zinc-950 text-white rounded-2xl max-w-2xl w-full border border-zinc-800 shadow-2xl overflow-hidden flex flex-col">
+      <div className="bg-zinc-950 text-white rounded-2xl max-w-2xl w-full border border-zinc-800 shadow-2xl overflow-hidden flex flex-col max-h-[96dvh]">
         {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b border-zinc-800">
-          <div className="flex items-center gap-2">
-            <Camera className="w-5 h-5 text-amber-500" />
-            <span className="font-bold text-sm tracking-wide">Live Studio Camera / कैमरा कैप्चर</span>
+        <div className="flex items-center justify-between gap-2 px-3.5 py-3 border-b border-zinc-800 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <Camera className="w-4 h-4 sm:w-5 sm:h-5 text-amber-500 shrink-0" />
+            <span className="font-bold text-xs sm:text-sm tracking-wide truncate">
+              Live Studio Camera / कैमरा कैप्चर
+            </span>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close camera modal"
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-          >
-            <X className="w-5 h-5" />
-          </button>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {!capturedImage && (
+              <div
+                className="flex items-center rounded-lg bg-zinc-900 border border-zinc-800 p-0.5"
+                role="group"
+                aria-label="Camera framing guide"
+              >
+                <button
+                  type="button"
+                  onClick={() => setGuideMode("passport")}
+                  title="Passport Face Guide"
+                  className={`px-2 py-1 rounded-md text-[10px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
+                    guideMode === "passport"
+                      ? "bg-amber-500/20 text-amber-300"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  <UserSquare2 className="w-3 h-3" />
+                  <span className="hidden sm:inline">Passport</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGuideMode("id-card")}
+                  title="CR80 ID Card Frame"
+                  className={`px-2 py-1 rounded-md text-[10px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
+                    guideMode === "id-card"
+                      ? "bg-amber-500/20 text-amber-300"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  <CreditCard className="w-3 h-3" />
+                  <span className="hidden sm:inline">ID Card</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGuideMode("none")}
+                  title="Hide framing guide"
+                  className={`px-2 py-1 rounded-md text-[10px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
+                    guideMode === "none"
+                      ? "bg-zinc-800 text-white"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  <EyeOff className="w-3 h-3" />
+                  <span className="hidden sm:inline">Off</span>
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close camera modal"
+              className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
-        {/* Viewport Area */}
-        <div className="relative aspect-video bg-black flex items-center justify-center overflow-hidden">
+        {/* Viewport Area — Portrait-friendly on mobile, wide 16:9 on desktop */}
+        <div className="relative aspect-[3/4] sm:aspect-video max-h-[62dvh] sm:max-h-none bg-black flex items-center justify-center overflow-hidden">
           {loading && (
             <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-black">
               <RefreshCw className="w-8 h-8 text-amber-500 animate-spin" />
@@ -261,23 +394,52 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({ onCapture, onClose
               />
 
               {/* AR Guidelines Overlay on camera */}
-              <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-                <div className="w-56 h-76 border-2 border-dashed border-amber-400/70 rounded-[50%/60%_60%_40%_40%] flex flex-col items-center justify-center relative">
-                  <div className="absolute top-[40%] left-0 right-0 border-t border-dotted border-amber-400/50" />
-                  <div className="absolute bottom-[20%] text-[10px] font-semibold text-amber-300 bg-black/65 px-2 py-0.5 rounded">
-                    Chin / थुड्डी
+              {guideMode === "passport" && (
+                <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
+                  <div className="w-48 h-64 sm:w-56 sm:h-76 border-2 border-dashed border-amber-400/75 rounded-[50%/60%_60%_40%_40%] flex flex-col items-center justify-center relative">
+                    <div className="absolute top-[40%] left-0 right-0 border-t border-dotted border-amber-400/50" />
+                    <div className="absolute bottom-[20%] text-[10px] font-semibold text-amber-300 bg-black/65 px-2 py-0.5 rounded">
+                      Chin / थुड्डी
+                    </div>
+                    <div className="absolute top-[34%] text-[10px] font-semibold text-amber-300 bg-black/65 px-2 py-0.5 rounded">
+                      Eye Level / आँखें
+                    </div>
                   </div>
-                  <div className="absolute top-[34%] text-[10px] font-semibold text-amber-300 bg-black/65 px-2 py-0.5 rounded">
-                    Eye Level / आँखें
+                  <div className="absolute bottom-3 left-2 right-2 text-center">
+                    <span className="text-[11px] font-medium tracking-wide text-white/95 bg-black/80 py-1 px-3 rounded-lg inline-block backdrop-blur-xs">
+                      Align face within the yellow guide
+                    </span>
                   </div>
                 </div>
+              )}
 
-                <div className="absolute bottom-4 left-0 right-0 text-center">
-                  <span className="text-[11px] font-medium tracking-wide text-white/95 bg-black/80 py-1.5 px-3 rounded-full inline-block backdrop-blur-xs">
-                    Align your face within the yellow dotted guides
+              {guideMode === "id-card" && (
+                <div className="absolute inset-0 pointer-events-none flex items-center justify-center p-6">
+                  <div className="w-[86%] max-w-md aspect-[1.585/1] border-2 border-dashed border-emerald-400/85 rounded-xl relative shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]">
+                    <div className="absolute -top-0.5 -left-0.5 w-5 h-5 border-t-4 border-l-4 border-emerald-400 rounded-tl-lg" />
+                    <div className="absolute -top-0.5 -right-0.5 w-5 h-5 border-t-4 border-r-4 border-emerald-400 rounded-tr-lg" />
+                    <div className="absolute -bottom-0.5 -left-0.5 w-5 h-5 border-b-4 border-l-4 border-emerald-400 rounded-bl-lg" />
+                    <div className="absolute -bottom-0.5 -right-0.5 w-5 h-5 border-b-4 border-r-4 border-emerald-400 rounded-br-lg" />
+                  </div>
+                  <div className="absolute bottom-3 left-2 right-2 text-center">
+                    <span className="text-[11px] font-medium tracking-wide text-white/95 bg-black/80 py-1 px-3 rounded-lg inline-block backdrop-blur-xs">
+                      Place Aadhaar / PAN / Voter ID flat inside the green frame
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* 3-Second Self-Timer Countdown Overlay */}
+              {countdownSec !== null && (
+                <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/35 pointer-events-none">
+                  <span className="text-7xl font-black text-amber-400 drop-shadow-[0_4px_20px_rgba(0,0,0,0.9)] tabular-nums">
+                    {countdownSec}
+                  </span>
+                  <span className="mt-2 text-xs font-semibold text-white bg-black/75 px-3 py-1 rounded-lg">
+                    Hold still...
                   </span>
                 </div>
-              </div>
+              )}
             </>
           ) : (
             <img src={capturedImage} className="w-full h-full object-cover" alt="Captured portrait" />
@@ -285,42 +447,83 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({ onCapture, onClose
         </div>
 
         {/* Footer actions */}
-        <div className="p-4 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-2 bg-zinc-900/50">
-          <div className="text-xs text-zinc-400 font-medium">
-            {!capturedImage ? "Camera stream active." : "Verify snapshot capture."}
+        <div className="p-3 sm:p-4 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-2 bg-zinc-900/50 shrink-0">
+          <div className="text-[11px] sm:text-xs text-zinc-400 font-medium hidden sm:block">
+            {!capturedImage
+              ? countdownSec !== null
+                ? `Capturing in ${countdownSec}s...`
+                : "Camera stream active."
+              : "Verify snapshot capture."}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 w-full sm:w-auto">
             {!capturedImage ? (
               <>
                 <button
                   type="button"
+                  onClick={() => setTimerDelaySec((prev) => (prev === 0 ? 3 : 0))}
+                  title="Toggle 3-second self-timer"
+                  className={`p-2 sm:p-2.5 rounded-xl border transition-colors flex items-center gap-1 text-xs font-semibold cursor-pointer ${
+                    timerDelaySec === 3
+                      ? "border-amber-500/60 bg-amber-500/15 text-amber-300"
+                      : "border-zinc-700 text-zinc-300 hover:text-white hover:bg-zinc-800"
+                  }`}
+                >
+                  <Timer className="w-4 h-4" />
+                  <span>{timerDelaySec === 3 ? "3s" : "0s"}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setIsMirrored((prev) => !prev)}
                   title="Toggle horizontal mirror"
-                  className={`p-2.5 rounded-xl border transition-colors flex items-center gap-1.5 text-xs font-semibold cursor-pointer ${
+                  className={`p-2 sm:p-2.5 rounded-xl border transition-colors flex items-center gap-1 text-xs font-semibold cursor-pointer ${
                     isMirrored
                       ? "border-amber-500/60 bg-amber-500/15 text-amber-300"
                       : "border-zinc-700 text-zinc-300 hover:text-white hover:bg-zinc-800"
                   }`}
                 >
-                  <FlipHorizontal2 className="w-4 h-4" /> Mirror
+                  <FlipHorizontal2 className="w-4 h-4" />
+                  <span className="hidden sm:inline">Mirror</span>
                 </button>
+                {torchSupported && (
+                  <button
+                    type="button"
+                    onClick={handleToggleTorch}
+                    title="Toggle camera flash/torch"
+                    className={`p-2 sm:p-2.5 rounded-xl border transition-colors flex items-center gap-1 text-xs font-semibold cursor-pointer ${
+                      torchOn
+                        ? "border-amber-500/60 bg-amber-500/20 text-amber-300"
+                        : "border-zinc-700 text-zinc-300 hover:text-white hover:bg-zinc-800"
+                    }`}
+                  >
+                    <Flashlight className="w-4 h-4" />
+                  </button>
+                )}
                 {devices.length > 1 && (
                   <button
                     type="button"
                     onClick={handleSwitchCamera}
-                    className="p-2.5 rounded-xl border border-zinc-700 text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
+                    title="Switch front/rear camera"
+                    className="p-2 sm:p-2.5 rounded-xl border border-zinc-700 text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors flex items-center gap-1 text-xs font-semibold cursor-pointer"
                   >
-                    <RefreshCw className="w-4 h-4" /> Switch Camera
+                    <RefreshCw className="w-4 h-4" />
+                    <span className="hidden sm:inline">Switch</span>
                   </button>
                 )}
                 <button
                   type="button"
                   disabled={loading || !!error || !isStreamReady}
-                  onClick={handleCapture}
-                  className="py-2.5 px-5 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md hover:shadow-amber-600/20 transition-all cursor-pointer disabled:opacity-50"
+                  onClick={handleCaptureClick}
+                  className="flex-1 sm:flex-initial py-2.5 px-4 sm:px-5 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md hover:shadow-amber-600/20 transition-all cursor-pointer disabled:opacity-50"
                 >
-                  <Aperture className="w-4 h-4 animate-spin-slow" /> Capture Snapshot / फोटो खींचें
+                  <Aperture className="w-4 h-4 animate-spin-slow" />
+                  <span>
+                    {countdownSec !== null
+                      ? `Cancel (${countdownSec}s)`
+                      : timerDelaySec === 3
+                      ? "Capture (3s)"
+                      : "Capture / फोटो खींचें"}
+                  </span>
                 </button>
               </>
             ) : (
@@ -328,16 +531,16 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({ onCapture, onClose
                 <button
                   type="button"
                   onClick={handleRetake}
-                  className="py-2.5 px-4 border border-zinc-700 text-zinc-300 hover:text-white hover:bg-zinc-800 rounded-xl text-xs font-semibold transition-all cursor-pointer"
+                  className="flex-1 sm:flex-initial py-2.5 px-4 border border-zinc-700 text-zinc-300 hover:text-white hover:bg-zinc-800 rounded-xl text-xs font-semibold transition-all cursor-pointer"
                 >
-                  Retake Photo / दोबारा लें
+                  Retake / दोबारा लें
                 </button>
                 <button
                   type="button"
                   onClick={handleConfirm}
-                  className="py-2.5 px-5 bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md hover:shadow-green-600/20 transition-all cursor-pointer"
+                  className="flex-1 sm:flex-initial py-2.5 px-5 bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md hover:shadow-green-600/20 transition-all cursor-pointer"
                 >
-                  <Check className="w-4 h-4" /> Import Captured Photo
+                  <Check className="w-4 h-4" /> Import Photo
                 </button>
               </>
             )}

@@ -12,6 +12,8 @@ interface ShortcutHelpModalProps {
 }
 
 const SHORTCUT_ROWS: Array<{ keys: string; action: string; scope: string }> = [
+  { keys: "Ctrl + K", action: "Open Quick Tool Switcher & Command Palette", scope: "All Workspaces" },
+  { keys: "Alt + H", action: "Close Active Tool & Return to All Tools Home", scope: "Any Open Tool" },
   { keys: "Ctrl + P", action: "Open Print Preview / Direct Print", scope: "Scanner · PVC · Passport" },
   { keys: "Ctrl + Z", action: "Undo last crop, corner, or filter edit", scope: "Scanner · PVC · Passport" },
   { keys: "Ctrl + Y", action: "Redo undone edit", scope: "Scanner · PVC · Passport" },

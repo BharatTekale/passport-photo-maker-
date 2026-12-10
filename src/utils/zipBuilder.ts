@@ -11,8 +11,27 @@ export interface ZipEntryInput {
   blob: Blob;
 }
 
+const WINDOWS_RESERVED_NAME_RE = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i;
+
+export function sanitizeZipEntryName(rawName: string): string {
+  const cleaned = String(rawName || "")
+    .replace(/[\u0000-\u001F\u007F]/g, "")
+    .replace(/[\\/:*?"<>|]+/g, "_")
+    .replace(/\.{2,}/g, "_")
+    .replace(/^[\s._]+|[\s.]+$/g, "")
+    .slice(0, 120);
+
+  if (!cleaned || cleaned === "." || cleaned === "..") {
+    return "file.bin";
+  }
+  if (WINDOWS_RESERVED_NAME_RE.test(cleaned)) {
+    return `file_${cleaned}`;
+  }
+  return cleaned;
+}
+
 function deduplicateName(rawName: string, seen: Set<string>): string {
-  const sanitized = rawName.replace(/[\\/:*?"<>|]+/g, "_").trim() || "file.bin";
+  const sanitized = sanitizeZipEntryName(rawName);
   if (!seen.has(sanitized.toLowerCase())) {
     seen.add(sanitized.toLowerCase());
     return sanitized;

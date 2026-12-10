@@ -49,15 +49,27 @@ export function getManagedUrlCount(): number {
 export async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
   if (dataUrl.startsWith("blob:")) {
     const res = await fetch(dataUrl);
+    if (!res.ok) {
+      throw new Error(`Failed to read object URL (${res.status})`);
+    }
     return await res.blob();
   }
-  const parts = dataUrl.split(",");
-  if (parts.length < 2) {
+  const commaIdx = dataUrl.indexOf(",");
+  if (!dataUrl.startsWith("data:") || commaIdx === -1) {
     throw new Error("Invalid data URL");
   }
-  const mimeMatch = parts[0].match(/data:([^;]+);/i);
-  const mime = mimeMatch ? mimeMatch[1] : "image/jpeg";
-  const binStr = atob(parts[1]);
+  const meta = dataUrl.slice(5, commaIdx);
+  const body = dataUrl.slice(commaIdx + 1);
+  const isBase64 = /;base64$/i.test(meta);
+  const mime = meta.split(";")[0]?.trim() || "image/jpeg";
+
+  if (!isBase64) {
+    const decoded = decodeURIComponent(body);
+    return new Blob([decoded], { type: mime });
+  }
+
+  const cleanBase64 = body.replace(/\s+/g, "");
+  const binStr = atob(cleanBase64);
   const bytes = new Uint8Array(binStr.length);
   for (let i = 0; i < binStr.length; i++) {
     bytes[i] = binStr.charCodeAt(i);
@@ -77,6 +89,9 @@ export async function blobToDataUrl(blob: Blob): Promise<string> {
 export async function urlOrDataToBlob(src: string): Promise<Blob> {
   if (src.startsWith("blob:") || src.startsWith("http:") || src.startsWith("https:")) {
     const res = await fetch(src);
+    if (!res.ok) {
+      throw new Error(`Failed to load image resource (${res.status})`);
+    }
     return await res.blob();
   }
   return await dataUrlToBlob(src);

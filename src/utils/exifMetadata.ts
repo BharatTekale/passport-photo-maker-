@@ -684,10 +684,22 @@ export function evaluatePrintQuality(
   intendedHeightMm: number,
   cropScalePct: number = 100
 ): PrintQualityAssessment {
-  const safeWmm = Math.max(10, intendedWidthMm || 35);
-  const safeHmm = Math.max(10, intendedHeightMm || 45);
-  const imgW = Math.max(1, meta.width || 1);
-  const imgH = Math.max(1, meta.height || 1);
+  const safeWmm =
+    Number.isFinite(intendedWidthMm) && intendedWidthMm > 0
+      ? Math.max(10, Math.min(2000, intendedWidthMm))
+      : 35;
+  const safeHmm =
+    Number.isFinite(intendedHeightMm) && intendedHeightMm > 0
+      ? Math.max(10, Math.min(2000, intendedHeightMm))
+      : 45;
+  const imgW =
+    Number.isFinite(meta.width) && meta.width > 0
+      ? Math.max(1, Math.min(50000, Math.round(meta.width)))
+      : 1;
+  const imgH =
+    Number.isFinite(meta.height) && meta.height > 0
+      ? Math.max(1, Math.min(50000, Math.round(meta.height)))
+      : 1;
 
   // Determine how many source pixels actually fill the intended print aspect ratio
   const srcRatio = imgW / imgH;
@@ -704,7 +716,11 @@ export function evaluatePrintQuality(
   }
 
   // If the user zoomed in (> 100%), fewer source pixels span the physical print area
-  const zoomDivisor = Math.max(1, (cropScalePct || 100) / 100);
+  const finiteScalePct =
+    Number.isFinite(cropScalePct) && cropScalePct > 0
+      ? Math.max(10, Math.min(1000, cropScalePct))
+      : 100;
+  const zoomDivisor = Math.max(1, finiteScalePct / 100);
   const effectivePxW = Math.max(1, Math.round(coveredPxW / zoomDivisor));
   const effectivePxH = Math.max(1, Math.round(coveredPxH / zoomDivisor));
 

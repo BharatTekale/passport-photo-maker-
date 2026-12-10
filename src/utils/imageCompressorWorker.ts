@@ -228,7 +228,8 @@ self.onmessage = async (event: MessageEvent<WorkerCompressRequest>) => {
         return;
       }
 
-      const q = Math.max(5, Math.min(100, options.quality));
+      const rawQ = Number.isFinite(options.quality) ? options.quality : 80;
+      const q = Math.max(5, Math.min(100, rawQ));
       const outBlob = await encodeOffscreenLossy(canvas, meta.mime, q / 100);
       const resp: WorkerCompressResponse = {
         jobId,
@@ -247,7 +248,8 @@ self.onmessage = async (event: MessageEvent<WorkerCompressRequest>) => {
     }
 
     // Target KB Mode
-    const maxBytes = Math.max(5, options.targetKb) * 1024;
+    const safeTargetKb = Number.isFinite(options.targetKb) && options.targetKb > 0 ? options.targetKb : 200;
+    const maxBytes = Math.max(5, safeTargetKb) * 1024;
     let curW = initialW;
     let curH = initialH;
     const maxScaleSteps = options.autoResizeForTarget ? 7 : 1;

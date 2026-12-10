@@ -17,7 +17,15 @@ export function useTheme() {
     } else {
       root.classList.remove("dark");
     }
-    window.localStorage.setItem("studio-theme", theme);
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.setAttribute("content", theme === "dark" ? "#09090b" : "#ffffff");
+    }
+    try {
+      window.localStorage.setItem("studio-theme", theme);
+    } catch {
+      // Ignore storage quota or private-mode restrictions
+    }
   }, [theme]);
 
   const toggleTheme = () => setTheme((prev) => (prev === "dark" ? "light" : "dark"));

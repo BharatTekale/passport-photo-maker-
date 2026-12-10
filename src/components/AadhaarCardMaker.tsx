@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PDFDocument, degrees, rgb } from "@cantoo/pdf-lib";
 import { PdfSignature } from "../utils/pdfSignatureParser";
+import { useRegisterStudioHistory } from "../utils/studioUndoBus";
 import {
   ArrowLeft,
   ArrowLeftRight,
@@ -1205,6 +1206,18 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
     onRedo: stageMode === "crop" ? handleCropRedo : undefined,
   });
 
+  useRegisterStudioHistory(
+    stageMode === "crop"
+      ? {
+          canUndo: cropUndoStack.length > 0,
+          canRedo: cropRedoStack.length > 0,
+          undo: handleCropUndo,
+          redo: handleCropRedo,
+          label: "PVC Crop",
+        }
+      : null
+  );
+
   const [canvasZoom, setCanvasZoom] = useState<number>(1.35);
   const [stageBaseWidth, setStageBaseWidth] = useState<number>(680);
 
@@ -2316,24 +2329,26 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
       : null;
 
   return (
-    <div className="fixed inset-0 z-50 w-screen h-screen bg-slate-100 dark:bg-zinc-950 flex flex-col overflow-hidden">
-      {/* SLEEK SINGLE-ROW STUDIO HEADER (3 Clean Zones — Zero Clutter, Zero Overflow) */}
-      <header className="h-13 px-3 sm:px-4 bg-white dark:bg-zinc-900 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between gap-3 shrink-0">
+    <div className="fixed inset-0 z-50 w-screen h-[100dvh] bg-slate-100 dark:bg-zinc-950 flex flex-col overflow-hidden">
+      {/* RESPONSIVE STUDIO HEADER (Adapts cleanly across 360px Mobile, Tablet & 1440px Desktop — Zero Button Clipping) */}
+      <header className="min-h-12 py-1.5 px-2.5 sm:px-4 bg-white dark:bg-zinc-900 border-b border-slate-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
         {/* Zone 1: Back + Title */}
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
             onClick={onClose}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 text-xs font-semibold text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer shrink-0 transition-colors"
+            aria-label="Back to PDF Studio"
+            className="flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 text-xs font-semibold text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer shrink-0 transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Back</span>
           </button>
-          <div className="w-7 h-7 rounded-lg bg-amber-600/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+          <div className="hidden sm:flex w-7 h-7 rounded-lg bg-amber-600/15 text-amber-600 dark:text-amber-400 items-center justify-center shrink-0">
             <CreditCard className="w-4 h-4" />
           </div>
           <h2 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-zinc-100 truncate whitespace-nowrap">
-            e-Aadhaar PVC Card Maker
+            <span className="sm:hidden">Aadhaar PVC</span>
+            <span className="hidden sm:inline">e-Aadhaar PVC Card Maker</span>
           </h2>
         </div>
 
@@ -2342,7 +2357,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
           <button
             type="button"
             onClick={() => setStageMode("crop")}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+            className={`px-2 sm:px-3 py-1.5 rounded-md text-[11px] sm:text-xs font-semibold flex items-center gap-1 sm:gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
               stageMode === "crop"
                 ? "bg-white dark:bg-zinc-800 text-amber-600 dark:text-amber-400 shadow-xs"
                 : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
@@ -2354,26 +2369,28 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
           <button
             type="button"
             onClick={() => setStageMode("preview")}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+            className={`px-2 sm:px-3 py-1.5 rounded-md text-[11px] sm:text-xs font-semibold flex items-center gap-1 sm:gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
               stageMode === "preview"
                 ? "bg-white dark:bg-zinc-800 text-emerald-600 dark:text-emerald-400 shadow-xs"
                 : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
             }`}
           >
             <Eye className="w-3.5 h-3.5" />
-            <span>2. Print Preview</span>
+            <span className="sm:hidden">2. Print</span>
+            <span className="hidden sm:inline">2. Print Preview</span>
           </button>
         </div>
 
         {/* Zone 3: Undo/Redo, Multi-Card Batch, Calibration, Print & Save Actions */}
-        <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 flex-wrap w-full xl:w-auto justify-end">
           {stageMode === "crop" && (
             <div className="inline-flex items-center gap-0.5 mr-0.5">
               <button
                 type="button"
                 disabled={cropUndoStack.length === 0}
                 onClick={handleCropUndo}
-                title="Undo crop change (Ctrl+Z)"
+                aria-label="Undo crop change"
+                data-tip="Undo Crop (Ctrl+Z)"
                 className="p-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800 disabled:opacity-30 cursor-pointer"
               >
                 <Undo2 className="w-3.5 h-3.5" />
@@ -2382,7 +2399,8 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                 type="button"
                 disabled={cropRedoStack.length === 0}
                 onClick={handleCropRedo}
-                title="Redo crop change (Ctrl+Y)"
+                aria-label="Redo crop change"
+                data-tip="Redo Crop (Ctrl+Y)"
                 className="p-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800 disabled:opacity-30 cursor-pointer"
               >
                 <Redo2 className="w-3.5 h-3.5" />
@@ -2394,8 +2412,8 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
             type="button"
             disabled={isRendering || savedBatchPairs.length >= 4}
             onClick={handleAddCurrentCardToBatch}
-            title="Capture current Front+Back PVC card into Multi-Customer A4 Batch (up to 4 cards)"
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-slate-100 dark:hover:bg-zinc-800 disabled:opacity-40 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+            data-tip="Add Card to 4-Card A4 Batch"
+            className="flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-slate-100 dark:hover:bg-zinc-800 disabled:opacity-40 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
           >
             <Users className="w-3.5 h-3.5 text-amber-600" />
             <span>+ Batch ({savedBatchPairs.length}/4)</span>
@@ -2408,37 +2426,42 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                 setSavedBatchPairs([]);
                 setPrintCopies(1);
               }}
-              title="Clear multi-customer PVC batch queue"
+              aria-label="Clear batch queue"
+              data-tip="Clear PVC Batch Queue"
               className="p-1.5 rounded-lg border border-red-200 dark:border-red-900/50 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>
           )}
 
-          <PrinterCalibrationControl compact align="right" />
+          <div className="hidden md:block">
+            <PrinterCalibrationControl compact align="right" />
+          </div>
 
           <button
             type="button"
             disabled={isRendering || isExporting || !!renderError}
             onClick={downloadPrintSheetPdf}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-600/40 bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-950/60 disabled:opacity-50 text-amber-700 dark:text-amber-300 text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors"
+            className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border border-amber-600/40 bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-950/60 disabled:opacity-50 text-amber-700 dark:text-amber-300 text-[11px] sm:text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors"
           >
             {isExporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5" />}
-            <span>Save PDF</span>
+            <span>PDF</span>
           </button>
           <button
             type="button"
             disabled={isRendering || isPrinting || !!renderError}
             onClick={handleDirectPrint}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold shadow-xs cursor-pointer whitespace-nowrap transition-colors"
+            className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] sm:text-xs font-bold shadow-xs cursor-pointer whitespace-nowrap transition-colors"
           >
             {isPrinting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Printer className="w-3.5 h-3.5" />}
-            <span>Direct Print</span>
+            <span>Print</span>
           </button>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close PVC Card Maker"
+            data-tip="Close PVC Maker"
+            data-tip-align="right"
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer transition-colors"
           >
             <X className="w-4 h-4" />
@@ -2452,7 +2475,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
         <section className="flex-1 min-w-0 min-h-0 flex flex-col bg-slate-200/70 dark:bg-zinc-950 border-b md:border-b-0 md:border-r border-slate-200 dark:border-zinc-800">
           {/* Ultra-Compact Single-Row Stage Bar */}
           {stageMode === "crop" ? (
-            <div className="h-11 px-3 bg-white dark:bg-zinc-900/95 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between gap-2 shrink-0 overflow-x-auto">
+            <div className="h-11 px-3 bg-white dark:bg-zinc-900/95 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between gap-2 shrink-0 overflow-x-auto md:overflow-visible no-scrollbar">
               <div className="flex items-center gap-1.5 shrink-0">
                 <div className="inline-flex rounded-lg bg-slate-100 dark:bg-zinc-950 p-0.5 border border-slate-200 dark:border-zinc-800">
                   <button
@@ -2482,7 +2505,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                 <button
                   type="button"
                   onClick={() => setSyncVertical((v) => !v)}
-                  title="Keep Top (Y) and Height of Front & Back aligned together"
+                  data-tip="Align Front & Back Top/Height Together"
                   className={`px-2 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
                     syncVertical
                       ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
@@ -2496,7 +2519,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                 <button
                   type="button"
                   onClick={() => setLockAspectRatio((v) => !v)}
-                  title="Keep exact CR80 (85.6 × 54 mm) card proportion while dragging corners"
+                  data-tip="Lock Exact CR80 Card Ratio (85.6×54mm)"
                   className={`px-2 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
                     lockAspectRatio
                       ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
@@ -2513,6 +2536,8 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                       type="button"
                       disabled={activePage <= 1}
                       onClick={() => setActivePage((p) => Math.max(1, p - 1))}
+                      aria-label="Previous page"
+                      data-tip="Previous Page"
                       className="p-0.5 hover:text-amber-500 disabled:opacity-30 cursor-pointer"
                     >
                       <ChevronLeft className="w-3.5 h-3.5" />
@@ -2524,6 +2549,8 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                       type="button"
                       disabled={activePage >= totalPages}
                       onClick={() => setActivePage((p) => Math.min(totalPages, p + 1))}
+                      aria-label="Next page"
+                      data-tip="Next Page"
                       className="p-0.5 hover:text-amber-500 disabled:opacity-30 cursor-pointer"
                     >
                       <ChevronRight className="w-3.5 h-3.5" />
@@ -2536,7 +2563,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                 <button
                   type="button"
                   onClick={() => focusOnCardRegion(1.45)}
-                  title="Zoom directly onto Front & Back Aadhaar card area"
+                  data-tip="Zoom Directly Onto Card Area"
                   className="px-2 py-1 rounded-md text-[11px] font-semibold bg-slate-100 dark:bg-zinc-800 hover:bg-amber-600 hover:text-white text-slate-700 dark:text-zinc-200 flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
                 >
                   <Crosshair className="w-3.5 h-3.5" />
@@ -2545,7 +2572,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                 <button
                   type="button"
                   onClick={fitFullPage}
-                  title="Fit full PDF page"
+                  data-tip="Fit Full PDF Page"
                   className="px-2 py-1 rounded-md text-[11px] font-semibold text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
                 >
                   <Maximize2 className="w-3 h-3" />
@@ -2556,6 +2583,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                     type="button"
                     onClick={() => setCanvasZoom((z) => Math.max(0.45, Math.round((z - 0.2) * 100) / 100))}
                     aria-label="Zoom out"
+                    data-tip="Zoom Out"
                     className="p-1 text-slate-600 dark:text-zinc-300 hover:text-amber-500 cursor-pointer"
                   >
                     <ZoomOut className="w-3.5 h-3.5" />
@@ -2567,6 +2595,8 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                     type="button"
                     onClick={() => setCanvasZoom((z) => Math.min(2.8, Math.round((z + 0.2) * 100) / 100))}
                     aria-label="Zoom in"
+                    data-tip="Zoom In"
+                    data-tip-align="right"
                     className="p-1 text-slate-600 dark:text-zinc-300 hover:text-amber-500 cursor-pointer"
                   >
                     <ZoomIn className="w-3.5 h-3.5" />
@@ -2757,7 +2787,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
         </section>
 
         {/* COMPACT, CONTEXT-AWARE RIGHT INSPECTOR (Zero Duplication · Side-by-Side Live Cards) */}
-        <aside className="w-full max-h-[44vh] md:max-h-none md:w-[316px] lg:w-[352px] xl:w-[388px] shrink-0 bg-white dark:bg-zinc-900 flex flex-col overflow-y-auto">
+        <aside className="w-full max-h-[42dvh] md:max-h-none md:w-[316px] lg:w-[352px] xl:w-[388px] shrink-0 bg-white dark:bg-zinc-900 flex flex-col overflow-y-auto pb-safe">
           <div className="p-4 space-y-4">
             {exportError && (
               <div className="rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 px-3 py-2 text-xs text-red-700 dark:text-red-300">

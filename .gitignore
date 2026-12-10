@@ -7,5 +7,7 @@ coverage/
 *.log
 .env*
 !.env.example
-.aistudio/
+public/mediapipe/
+public/assets/aistudio/
 .antigravity/
+.aistudio/

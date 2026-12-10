@@ -17,6 +17,83 @@
   font-variant-numeric: tabular-nums;
 }
 
+.pb-safe {
+  padding-bottom: max(0.375rem, env(safe-area-inset-bottom));
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Instant Desktop Software Hover Tooltips (only on mouse/pointer devices, never stuck on touch) */
+@media (hover: hover) and (pointer: fine) {
+  [data-tip] {
+    position: relative;
+  }
+
+  [data-tip]::after {
+    content: attr(data-tip);
+    position: absolute;
+    left: 50%;
+    top: calc(100% + 7px);
+    transform: translateX(-50%) translateY(-3px);
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: #18181b;
+    color: #fafafa;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.25;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    z-index: 90;
+    box-shadow: 0 8px 20px -6px rgba(0, 0, 0, 0.45);
+    transition: opacity 120ms ease, transform 120ms ease;
+  }
+
+  [data-tip][data-tip-pos="top"]::after {
+    top: auto;
+    bottom: calc(100% + 7px);
+    transform: translateX(-50%) translateY(3px);
+  }
+
+  [data-tip][data-tip-align="right"]::after {
+    left: auto;
+    right: 0;
+    transform: translateY(-3px);
+  }
+
+  [data-tip][data-tip-align="left"]::after {
+    left: 0;
+    transform: translateY(-3px);
+  }
+
+  [data-tip][data-tip-pos="top"][data-tip-align="right"]::after,
+  [data-tip][data-tip-pos="top"][data-tip-align="left"]::after {
+    transform: translateY(3px);
+  }
+
+  [data-tip]:hover::after,
+  [data-tip]:focus-visible::after {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  [data-tip][data-tip-align="right"]:hover::after,
+  [data-tip][data-tip-align="right"]:focus-visible::after,
+  [data-tip][data-tip-align="left"]:hover::after,
+  [data-tip][data-tip-align="left"]:focus-visible::after {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
