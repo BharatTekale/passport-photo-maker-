@@ -103,6 +103,9 @@ The app is a **Web Service** (not a static site) because the AI routes live in E
 
 Notes:
 
+- `render.yaml` is committed as a blueprint with the same build/start/health settings, so the
+  service can be recreated from the repo alone. Node is pinned to 22 via `.nvmrc`, `render.yaml`
+  (`NODE_VERSION`) and the `engines` field in `package.json`.
 - Hashed assets are served `immutable` for a year; `index.html` is `no-cache`, so a new deploy is
   picked up on the next load.
 - The service worker activates new builds immediately (`skipWaiting`), re-checks every 15 minutes and

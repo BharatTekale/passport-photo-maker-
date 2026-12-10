@@ -1,0 +1,18 @@
+# Render blueprint — reproduces the live web service from the repo alone.
+# Existing dashboard-created services are unaffected until this file is adopted
+# via "New + Blueprint" (or by copying these values into the dashboard).
+services:
+  - type: web
+    name: sunilxerox
+    runtime: node
+    branch: main
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # Set this in the dashboard (never commit a real key).
+      - key: GEMINI_API_KEY
+        sync: false
