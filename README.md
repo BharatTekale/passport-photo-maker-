@@ -1,20 +1,121 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# Passport Photo Maker & PDF Studio
 
-# Run and deploy your AI Studio app
+Offline-first studio for Indian passport / Govt-exam photos, CR80 PVC ID cards, document scanning
+and a fully client-side PDF suite. Everything heavy (face landmarking, background removal, OCR,
+print sheets) runs in the browser; the Node server only proxies the optional Gemini AI routes and
+serves the built app.
 
-This contains everything you need to run your app locally.
+**Live:** https://sunilxerox.onrender.com
 
-View your app in AI Studio: https://ai.studio/apps/a613b431-0c98-4605-a004-162b21d4a373
+---
 
-## Run Locally
+## Features
 
-**Prerequisites:**  Node.js
+- **Passport & exam photos** — exact pixel/DPI presets (passport, SSC, UPSC, NEET/JEE, PAN, DL, DigiLocker), name + date-of-photo strip, signature cleaner with 10–20 KB / 20–50 KB targets.
+- **Background & enhancement** — MediaPipe portrait segmentation, studio backdrop palette, HD deblur, edge feather.
+- **Print studio** — A4 / A6 / 4x6 multi-photo sheets, 300 DPI output, millimetre printer calibration with saved profiles.
+- **ID & document scanner** — perspective flatten, ADF batch, PVC card templates, ZIP export.
+- **OCR** — offline Hindi + English (Tesseract) plus optional AI HD OCR, exporting editable `.docx` and searchable PDFs.
+- **PDF suite** — edit, merge, split, compress to a target KB, lock/unlock, sign.
+- **PWA** — installable, offline after first warm-up, IndexedDB draft recovery, self-updating service worker.
 
+## Tech stack
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+React 19 · TypeScript · Vite 6 · Tailwind CSS 4 · Express 4 · `@google/genai` · MediaPipe Tasks Vision ·
+Tesseract.js · pdf-lib / pdf.js · vite-plugin-pwa (Workbox)
+
+---
+
+## Local development
+
+Requirements: **Node.js 20+** and npm.
+
+```bash
+npm install
+cp .env.example .env      # then put your real GEMINI_API_KEY in .env
+npm run dev               # http://localhost:3000
+```
+
+`npm run dev` runs `server.ts`, which boots Vite in middleware mode and serves the API routes.
+
+### Environment variables
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `GEMINI_API_KEY` | For AI routes only | Enables `/api/gemini/*` (AI HD OCR, background removal, enhance, image studio). Everything else works without it. |
+| `PORT` | No | Server port (default `3000`). |
+
+Photos, PDFs and OCR never leave the device unless you explicitly invoke an AI route.
+
+---
+
+## Build & run in production
+
+```bash
+npm ci
+npm run build     # vite build -> dist/ + esbuild bundle of server.ts -> dist/server.cjs
+npm start         # node dist/server.cjs
+```
+
+Sanity check once the server is up:
+
+```bash
+curl http://localhost:3000/api/health
+```
+
+---
+
+## Verification
+
+`scripts/verify-studio-math.ts` is a 19-test regression, performance and security suite covering
+DOCX/PDF generation, Hindi font rendering, PVC cursor math, printer calibration, DPI math, PDF page
+ranges, ZIP path sanitisation, IndexedDB atomicity, server headers, repo weight and PWA hygiene.
+
+```bash
+npm run verify                     # static + engine tests (live API tests are skipped)
+REQUIRE_LIVE_API=1 npm run verify  # fail instead of skipping when the server is not running
+VERIFY_BASE_URL=http://127.0.0.1:3000 REQUIRE_LIVE_API=1 npm run verify
+```
+
+`npm test` is an alias for `npm run verify`. CI runs lint → build → verify on every push and pull
+request (`.github/workflows/ci.yml`).
+
+---
+
+## Deployment (Render)
+
+The app is a **Web Service** (not a static site) because the AI routes live in Express.
+
+| Setting | Value |
+|---|---|
+| Build command | `npm ci && npm run build` |
+| Start command | `npm start` |
+| Health check path | `/api/health` |
+| Environment | `GEMINI_API_KEY` = your key |
+| Auto-deploy | On, branch `main` |
+
+Notes:
+
+- Hashed assets are served `immutable` for a year; `index.html` is `no-cache`, so a new deploy is
+  picked up on the next load.
+- The service worker activates new builds immediately (`skipWaiting`), re-checks every 15 minutes and
+  on focus/reconnect, and a tab that requests a removed chunk reloads itself once.
+- `public/mediapipe/` and `public/assets/aistudio/` are intentionally **not** in the repo. MediaPipe
+  WASM and the portrait model load from pinned CDNs and are cached by the service worker; the first
+  background-removal run needs a network connection.
+
+---
+
+## Repository layout
+
+```
+src/
+  App.tsx                  # shell: routing, drafts, undo/redo, layout
+  components/              # Passport, ID scanner, PDF suite, compressor, AI studio …
+  utils/                   # engines: OCR, DOCX/PDF export, segmentation, calibration …
+  hooks/                   # theme, PWA install
+scripts/verify-studio-math.ts
+server.ts                  # Express: API routes, headers, compression, static serving
+vite.config.ts             # build + PWA manifest / Workbox runtime caching
+docs/                      # audit and verification notes
+```
