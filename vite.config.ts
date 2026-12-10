@@ -74,6 +74,9 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          // Activate a freshly deployed service worker immediately so the next
+          // reload always serves the latest build (no more stale cached UI).
+          skipWaiting: true,
           globPatterns: ['**/*.{js,mjs,css,html,ico,png,jpg,jpeg,webp,svg,woff,woff2,ttf,wasm}'],
           globIgnores: ['mediapipe/**', 'assets/aistudio/**'],
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,

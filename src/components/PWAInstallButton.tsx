@@ -135,6 +135,34 @@ export const PWAUpdatePrompt: React.FC = () => {
     }
   }, []);
 
+  // Keep long-running studio sessions fresh: re-check for a deploy every 15
+  // minutes, when the tab regains focus, and when the device comes back online.
+  useEffect(() => {
+    if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
+    let cancelled = false;
+    const checkForUpdate = async () => {
+      try {
+        const registration = await navigator.serviceWorker.getRegistration();
+        if (!cancelled && registration) await registration.update();
+      } catch {
+        // Best effort only — offline or unsupported environments
+      }
+    };
+    const handleVisible = () => {
+      if (document.visibilityState === "visible") void checkForUpdate();
+    };
+    const intervalId = window.setInterval(() => void checkForUpdate(), 15 * 60 * 1000);
+    document.addEventListener("visibilitychange", handleVisible);
+    window.addEventListener("online", handleVisible);
+    void checkForUpdate();
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", handleVisible);
+      window.removeEventListener("online", handleVisible);
+    };
+  }, []);
+
   if (!needRefresh) return null;
 
   return (
