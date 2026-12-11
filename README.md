@@ -21,8 +21,9 @@ serves the built app.
 
 ## Tech stack
 
-React 19 · TypeScript · Vite 6 · Tailwind CSS 4 · Express 4 · `@google/genai` · MediaPipe Tasks Vision ·
-Tesseract.js · pdf-lib / pdf.js · vite-plugin-pwa (Workbox)
+React 19 · TypeScript 7 (strict) · Vite 8 (Rolldown) · Tailwind CSS 4 · Express 5 · `@google/genai` ·
+MediaPipe Tasks Vision · Tesseract.js · pdf-lib / pdf.js · vite-plugin-pwa (Workbox) ·
+Vitest + Playwright
 
 ---
 

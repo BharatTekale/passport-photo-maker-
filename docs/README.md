@@ -1,8 +1,8 @@
 # Docs Index
 
-These files are **point-in-time engineering records** produced during the hardening pass of
-10 December 2026. They are kept for traceability, not as living documentation — the source of truth
-is the code plus `scripts/verify-studio-math.ts`.
+These files are **point-in-time engineering records** produced during the hardening and upgrade
+passes of 10–11 December 2026. They are kept for traceability, not as living documentation — the
+source of truth is the code plus `npm run test`, `npm run verify` and `npm run test:e2e`.
 
 | File | What it covers | Status |
 |---|---|---|
@@ -20,21 +20,39 @@ is the code plus `scripts/verify-studio-math.ts`.
 ## Reproducing the numbers
 
 ```bash
-npm run lint      # tsc --noEmit (strict)
-npm run build     # vite build + esbuild server bundle
-npm run verify    # 19-test regression, performance, security & hygiene suite
-npm audit         # must stay at 0 vulnerabilities
+npm run lint       # tsc --noEmit (strict, TypeScript 7)
+npm run test:unit  # 26 Vitest unit tests
+npm run build      # vite build + esbuild server bundle
+npm run verify     # 19-test regression, performance, security & hygiene suite
+npm run test:e2e   # 14 Playwright checks against the production build
+npm audit          # must stay at 0 vulnerabilities
 ```
 
-The last full pass (10 Dec 2026) ended with: typecheck clean, build ~7 s, `verify` 19/19 PASS
-(2 live-API tests skipped without a running server), `npm audit` 0 vulnerabilities,
-Lighthouse accessibility/best-practices/SEO 100/100/100, `src + public` 1.91 MB.
+Last full pass (11 Dec 2026): typecheck clean, warm build ~1 s, unit 26/26, regression 19/19
+(live-API tests included), Playwright 14/14, `npm audit` 0, Lighthouse accessibility /
+best-practices / SEO 100/100/100, `src + public` 1.92 MB, `dist` 4.45 MB, 41 precache entries.
 
-Known accepted trade-offs (deliberately not changed):
+## Toolchain (Dec 2026)
+
+| Layer | Version |
+|---|---|
+| Node | 22 (pinned via `.nvmrc`, `engines`, `render.yaml`) |
+| TypeScript | 7.0.2, `strict: true` |
+| Vite | 8.4.2 (Rolldown) |
+| React | 19.3.1 |
+| Express | 5.3.0 |
+| vite-plugin-pwa | 1.3.0 (Workbox `skipWaiting`) |
+| Test runners | Vitest 5.1.2 · Playwright 1.65 |
+
+## Known accepted trade-offs (deliberately not changed)
 
 - 30 MB JSON body ceiling on the AI routes (`server.ts`) — the client caps uploads far below it,
   and the routes are per-IP rate limited.
 - In-memory per-IP rate limiter — correct for the single Render instance; needs a shared store
   before horizontal scaling.
-- `IdCardScannerStudio` is a single lazy route chunk (~531 KB / 199 KB gzip). It is only fetched
-  when the scanner is opened, so splitting it further was not worth the risk.
+- `IdCardScannerStudio` remains a single lazy route chunk (~524 KB / ~196 KB gzip). It is only
+  fetched when the scanner opens, so splitting it further was not worth the regression risk.
+- 43 explicit `any` remain in UI/PDF components (pdf.js interop). The server and all pure helpers
+  are fully typed.
+- `App.tsx` (6.6k lines) and the full Hindi UI translation are tracked as separate follow-up work —
+  both are behaviour-heavy refactors that deserve their own test-backed change set.
