@@ -6192,7 +6192,7 @@ export default function App() {
                     }}
                     className={`flex flex-col items-center justify-center py-1.5 rounded-lg transition-colors cursor-pointer ${
                       isActive
-                        ? "text-amber-600 dark:text-amber-400 bg-amber-50/90 dark:bg-amber-950/40"
+                        ? "text-amber-700 dark:text-amber-400 bg-amber-50/90 dark:bg-amber-950/40"
                         : "text-slate-500 dark:text-zinc-400"
                     }`}
                   >
@@ -6250,7 +6250,7 @@ export default function App() {
                 }}
                 className={`min-h-[46px] flex flex-col items-center justify-center py-1 rounded-xl transition-colors cursor-pointer ${
                   isActive
-                    ? "text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40"
+                    ? "text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40"
                     : "text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200"
                 }`}
               >
