@@ -68,7 +68,7 @@ const PRIMARY_TOOL_CARDS: PrimaryToolCardDef[] = [
     hindiTitle: "पासपोर्ट फोटो व प्रिंट शीट",
     specLabel: "35×45 mm · 300 DPI",
     description:
-      "Auto BG removal, 14 backdrops, Name/DOP strip, formal suits & exact A6/A4 print sheets.",
+      "Auto BG removal, 14 backdrops, Name/DOP strip & exact A6/A4 print sheets.",
     highlights: "A6/A4 Sheet · 20–50 KB",
     keywords:
       "passport visa photo print sheet dop ssc upsc neet background remove crop 35x45 studio suit",

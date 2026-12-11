@@ -30,7 +30,7 @@ npm audit          # must stay at 0 vulnerabilities
 
 Last full pass (11 Dec 2026): typecheck clean, warm build ~1 s, unit 26/26, regression 19/19
 (live-API tests included), Playwright 14/14, `npm audit` 0, Lighthouse accessibility /
-best-practices / SEO 100/100/100, `src + public` 1.92 MB, `dist` 4.45 MB, 41 precache entries.
+best-practices / SEO 100/100/100, `src + public` 1.91 MB, `dist` 4.45 MB, 41 precache entries.
 
 ## Toolchain (Dec 2026)
 
@@ -56,3 +56,10 @@ best-practices / SEO 100/100/100, `src + public` 1.92 MB, `dist` 4.45 MB, 41 pre
   are fully typed.
 - `App.tsx` (6.6k lines) and the full Hindi UI translation are tracked as separate follow-up work —
   both are behaviour-heavy refactors that deserve their own test-backed change set.
+
+## Removed (Dec 2026)
+
+- The offline vector formal-suit overlay (`src/utils/formalOutfits.ts`) was removed. It had no
+  face/shoulder alignment, so it only looked right after manual slider tweaks, and it still read as
+  a flat sticker at 300 DPI. The passport flow now links to the AI Image Studio "Formal Blazer &
+  Tie" preset, which preserves the face and returns the photo via `onSendToPassport`.

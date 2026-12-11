@@ -53,16 +53,6 @@ export interface SheetPhotoItem {
   copies: number;
 }
 
-export interface ActiveOutfit {
-  templateId: string;
-  scale: number;
-  rotate: number;
-  xOffset: number;
-  yOffset: number;
-  flipX: boolean;
-  collarBlend: number;
-}
-
 export type GovtPresetCategory =
   | "ssc-police"
   | "upsc-neet"
@@ -253,7 +243,6 @@ export interface AppState {
   isBgRemoved: boolean;
   bgRemovalMethod: "canvas" | "ai" | "none";
   tolerance: number;
-  activeOutfit: ActiveOutfit | null;
   filters: PhotoFilters;
   sheetSize: SheetSize;
   customSheetSize: { widthMm: number; heightMm: number };

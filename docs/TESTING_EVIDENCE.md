@@ -20,7 +20,7 @@ All results listed below were actually executed in this workspace. Unexecuted te
 4. **Printer Calibration Center-Scale Math**: Center invariance `< 1e-9` and `85.6 × 1.02 = 87.312 mm`.
 5. **DOCX Mixed Page Sizes & Landscape Sections**: Emits 2 `<w:sectPr>` blocks with `w:orient="landscape"` on Legal Landscape page.
 6. **Searchable PDF Full Long-Line Wrapping**: 477-char bilingual record wraps without truncation (`9,219 bytes`).
-7. **Scanner Bridge Host Validation & 6 Outfit SVG Dimensions**: Rejects non-loopback bridges & non-RFC1918 LAN IPs; validates explicit `width="400" height="220"` on all 6 formal outfit SVGs.
+7. **Scanner Bridge Loopback & RFC1918 Printer Host Validation**: Rejects non-loopback bridges and non-RFC1918 LAN hosts.
 8. **All 7 Indian ID Card PVC/Lamination Templates**: Verifies exact CR80 (`85.6×54.0 mm`) and Ration Card (`88.0×56.0 mm`) metadata.
 9. **PWA Precache Hygiene, WebP Home Assets & Gemini Model**: Verifies `assets/aistudio/**` Workbox exclusion, 4 manifest shortcuts, 5 `.webp` cards, and `gemini-nano-banana-3`.
 10. **Mobile Responsive Layout Invariants & Clean Deploy Assets**: Verifies collapsible drawer (`max-h-[44dvh]`), `h-[100dvh]`, mobile `<768px` PDF auto-fit, and absence of deleted 8.1 MB `public/assets/aistudio/`.

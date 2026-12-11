@@ -12,7 +12,6 @@ import {
   PhotoFilters,
   NameDateStripConfig,
   SheetPhotoItem,
-  ActiveOutfit,
 } from "./types";
 import { FilterControls } from "./components/FilterControls";
 import { CameraCapture } from "./components/CameraCapture";
@@ -67,12 +66,6 @@ import {
   useRegisterStudioHistory,
   useStudioHistoryState,
 } from "./utils/studioUndoBus";
-import {
-  FORMAL_OUTFIT_PRESETS,
-  getFormalOutfitImage,
-  createDefaultActiveOutfit,
-  drawFormalOutfitOnCanvas,
-} from "./utils/formalOutfits";
 
 // Code-split heavy studio workspaces so initial boot stays fast on 4GB/8GB studio PCs
 const PdfStudio = lazy(() =>
@@ -146,7 +139,6 @@ import {
   Keyboard,
   History,
   ScanFace,
-  Shirt,
   ShieldAlert,
   Lock,
   Unlock,
@@ -176,7 +168,6 @@ interface PassportDraftPayload {
   backgroundColor: string;
   nameDateStrip: NameDateStripConfig;
   filters?: PhotoFilters;
-  activeOutfit?: ActiveOutfit | null;
   activeSheetPhotoId?: string | null;
   sheetPhotos?: SerializedSheetPhotoDraft[];
 }
@@ -512,29 +503,6 @@ export default function App() {
     showDatePrefix: true,
   });
 
-  // Offline Vector Formal Suit / Blazer Overlay
-  const [activeOutfit, setActiveOutfit] = useState<ActiveOutfit | null>(null);
-  const outfitImgRef = useRef<HTMLImageElement | null>(null);
-  const [outfitRenderTick, setOutfitRenderTick] = useState<number>(0);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (!activeOutfit) {
-      outfitImgRef.current = null;
-      setOutfitRenderTick((t) => t + 1);
-      return;
-    }
-    getFormalOutfitImage(activeOutfit.templateId).then((img) => {
-      if (!cancelled) {
-        outfitImgRef.current = img;
-        setOutfitRenderTick((t) => t + 1);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeOutfit?.templateId]);
-
   // Print Configuration states
   const [sheetSize, setSheetSize] = useState<SheetSize>(SHEET_SIZES[1]); // Default A6 paper
   const [customSheetSize, setCustomSheetSize] = useState({ widthMm: 105, heightMm: 148 });
@@ -590,8 +558,6 @@ export default function App() {
     studioShadow,
     edgeTrimPx,
     nameDateStrip,
-    activeOutfit,
-    outfitRenderTick,
   ]);
 
   // Automatically refresh high-resolution print snapshot if Photo Size or visual settings change while on Step 4
@@ -628,8 +594,6 @@ export default function App() {
     studioShadow,
     edgeTrimPx,
     nameDateStrip,
-    activeOutfit,
-    outfitRenderTick,
   ]);
 
   // Non-passive wheel zoom listener on canvas (eliminates passive event preventDefault console warning)
@@ -924,7 +888,6 @@ export default function App() {
       date: getTodayDDMMYYYY(),
       showDatePrefix: true,
     });
-    setActiveOutfit(null);
   };
 
   const resetAll = () => {
@@ -974,7 +937,6 @@ export default function App() {
           backgroundColor,
           nameDateStrip,
           filters,
-          activeOutfit,
           activeSheetPhotoId,
           sheetPhotos: serializedSheet.length > 0 ? serializedSheet : undefined,
         };
@@ -1004,7 +966,6 @@ export default function App() {
     backgroundColor,
     nameDateStrip,
     filters,
-    activeOutfit,
     sheetPhotos,
     activeSheetPhotoId,
   ]);
@@ -2805,11 +2766,6 @@ export default function App() {
     // Composite clean, defringed & graded subject onto the pure backdrop
     ctx.drawImage(tempCanvas, 0, 0);
 
-    // Optional offline vector Formal Suit / Blazer overlay (rendered cleanly above shoulders, below DOP strip)
-    if (activeOutfit && outfitImgRef.current) {
-      drawFormalOutfitOnCanvas(ctx, safeWidth, renderHeight, activeOutfit, outfitImgRef.current);
-    }
-
     // Draw official Govt Exam Name & Date of Photo (DOP) white strip at bottom
     if (nameDateStrip.enabled) {
       const cleanName = nameDateStrip.name.trim().toUpperCase();
@@ -3899,7 +3855,6 @@ export default function App() {
                         if (rec.payload.backgroundColor) setBackgroundColor(rec.payload.backgroundColor);
                         if (rec.payload.nameDateStrip) setNameDateStrip(rec.payload.nameDateStrip);
                         if (rec.payload.filters) setFilters(rec.payload.filters);
-                        setActiveOutfit(rec.payload.activeOutfit || null);
                         setCurrentStep(
                           rec.payload.sheetPhotos && rec.payload.sheetPhotos.length > 1
                             ? "print"
@@ -5376,101 +5331,23 @@ export default function App() {
                             </button>
                           </div>
                         </div>
-                        {/* Offline Formal Suit / Blazer Overlay (Men & Women) */}
-                        <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-zinc-800">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-bold text-slate-700 dark:text-zinc-200 flex items-center gap-1.5">
-                              <Shirt className="w-3.5 h-3.5 text-amber-600" />
-                              <span>Formal Suit / Blazer (Offline)</span>
+                        {/* Formal attire is handled by the AI Image Studio preset (better quality, face preserved) */}
+                        <div className="pt-2 border-t border-slate-100 dark:border-zinc-800">
+                          <button
+                            type="button"
+                            onClick={() => setActiveApp("image-studio")}
+                            className="w-full flex items-start gap-2 px-2.5 py-2 rounded-lg border border-amber-300/70 dark:border-amber-800/70 bg-amber-50/60 dark:bg-amber-950/25 text-left cursor-pointer hover:bg-amber-100/70 dark:hover:bg-amber-950/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                          >
+                            <Sparkles className="w-3.5 h-3.5 mt-0.5 text-amber-600 shrink-0" />
+                            <span className="min-w-0">
+                              <span className="block text-[11px] font-semibold text-amber-900 dark:text-amber-200">
+                                Need formal attire? Use the AI suit preset
+                              </span>
+                              <span className="block text-[10px] leading-snug text-amber-800 dark:text-amber-300">
+                                Opens AI Image Studio with this photo → “Formal Blazer &amp; Tie”. Needs an internet connection.
+                              </span>
                             </span>
-                            {activeOutfit && (
-                              <button
-                                type="button"
-                                onClick={() => setActiveOutfit(null)}
-                                className="text-[10px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
-                              >
-                                Remove
-                              </button>
-                            )}
-                          </div>
-                          <div className="grid grid-cols-3 gap-1">
-                            {FORMAL_OUTFIT_PRESETS.map((preset) => {
-                              const selected = activeOutfit?.templateId === preset.id;
-                              return (
-                                <button
-                                  key={preset.id}
-                                  type="button"
-                                  onClick={() =>
-                                    setActiveOutfit((prev) =>
-                                      prev?.templateId === preset.id
-                                        ? null
-                                        : prev
-                                        ? { ...prev, templateId: preset.id }
-                                        : createDefaultActiveOutfit(preset.id)
-                                    )
-                                  }
-                                  title={preset.name}
-                                  className={`px-1.5 py-1 rounded-md border text-[10px] font-semibold flex items-center gap-1 cursor-pointer transition-colors truncate ${
-                                    selected
-                                      ? "border-amber-500 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200"
-                                      : "border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300"
-                                  }`}
-                                >
-                                  <span
-                                    className="w-2.5 h-2.5 rounded-full border border-slate-300 dark:border-zinc-600 shrink-0"
-                                    style={{ backgroundColor: preset.swatch }}
-                                  />
-                                  <span className="truncate">{preset.shortName}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                          {activeOutfit && (
-                            <div className="grid grid-cols-2 gap-2 pt-0.5">
-                              <div className="space-y-0.5">
-                                <div className="flex justify-between text-[10px] text-slate-500 dark:text-zinc-400">
-                                  <span>Height / Neck</span>
-                                  <span className="font-mono tabular-nums font-bold">
-                                    {activeOutfit.yOffset > 0 ? `+${activeOutfit.yOffset}` : activeOutfit.yOffset}%
-                                  </span>
-                                </div>
-                                <input
-                                  type="range"
-                                  min={-25}
-                                  max={20}
-                                  step={1}
-                                  value={activeOutfit.yOffset}
-                                  onChange={(e) =>
-                                    setActiveOutfit((prev) =>
-                                      prev ? { ...prev, yOffset: Number(e.target.value) } : prev
-                                    )
-                                  }
-                                  className="w-full h-1.5 bg-slate-200 dark:bg-zinc-800 rounded-lg accent-amber-600 cursor-pointer"
-                                />
-                              </div>
-                              <div className="space-y-0.5">
-                                <div className="flex justify-between text-[10px] text-slate-500 dark:text-zinc-400">
-                                  <span>Shoulder Width</span>
-                                  <span className="font-mono tabular-nums font-bold">
-                                    {Math.round(activeOutfit.scale * 100)}%
-                                  </span>
-                                </div>
-                                <input
-                                  type="range"
-                                  min={0.75}
-                                  max={1.35}
-                                  step={0.02}
-                                  value={activeOutfit.scale}
-                                  onChange={(e) =>
-                                    setActiveOutfit((prev) =>
-                                      prev ? { ...prev, scale: Number(e.target.value) } : prev
-                                    )
-                                  }
-                                  className="w-full h-1.5 bg-slate-200 dark:bg-zinc-800 rounded-lg accent-amber-600 cursor-pointer"
-                                />
-                              </div>
-                            </div>
-                          )}
+                          </button>
                         </div>
                       </div>
 

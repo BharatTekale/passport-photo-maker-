@@ -13,7 +13,6 @@ import {
   normalizeBridgeUrl,
   isValidPrivateLanPrinterHost,
 } from "../src/utils/printerScannerBridge";
-import { FORMAL_OUTFIT_PRESETS } from "../src/utils/formalOutfits";
 import { INDIAN_ID_CARD_TEMPLATES } from "../src/utils/indianIdTemplates";
 import { clampCalibrationValue } from "../src/utils/printerCalibration";
 import { evaluatePrintQuality, type ImageExifMetadata } from "../src/utils/exifMetadata";
@@ -193,7 +192,7 @@ async function testSearchablePdfLongLineWrapping() {
   console.log(`PASS [6/19]: Searchable PDF Full Long-Line Wrapping (${longHindiEnglishLine.length} chars -> ${bytes.byteLength} bytes)`);
 }
 
-function testBridgeSecurityAndOutfitSvgs() {
+function testBridgeSecurityAndPrinterHosts() {
   // Loopback-only bridge URL validation
   assert.equal(normalizeBridgeUrl("http://127.0.0.1:18622/"), "http://127.0.0.1:18622");
   assert.equal(normalizeBridgeUrl("localhost:18622"), "http://localhost:18622");
@@ -211,15 +210,7 @@ function testBridgeSecurityAndOutfitSvgs() {
   assert.equal(isValidPrivateLanPrinterHost("172.32.0.1"), false);
   assert.equal(isValidPrivateLanPrinterHost("999.1.1.1"), false);
 
-  // Explicit SVG width/height on every formal outfit preset for Firefox/Safari canvas rendering
-  assert.ok(FORMAL_OUTFIT_PRESETS.length >= 6, "Must have at least 6 formal outfit presets");
-  for (const preset of FORMAL_OUTFIT_PRESETS) {
-    assert.ok(
-      preset.svg.includes('width="400" height="220"'),
-      `Outfit preset "${preset.id}" SVG must declare explicit width="400" height="220"`
-    );
-  }
-  console.log(`PASS [7/19]: Scanner Bridge Host Validation & ${FORMAL_OUTFIT_PRESETS.length} Outfit SVG Dimensions`);
+  console.log("PASS [7/19]: Scanner Bridge Loopback & RFC1918 Printer Host Validation");
 }
 
 function testIndianIdCardTemplates() {
@@ -670,6 +661,18 @@ function testLightweightRepoAndMediaPipeCdnCache() {
   const gitignore = fs.readFileSync(path.join(root, ".gitignore"), "utf8");
   assert.ok(gitignore.includes("public/mediapipe/"), ".gitignore must ignore public/mediapipe/");
 
+  // The offline vector suit overlay was removed in favour of the AI Image Studio preset.
+  // Guard against the dead code (and its 300 DPI draw call) creeping back in.
+  assert.ok(
+    !fs.existsSync(path.join(root, "src/utils/formalOutfits.ts")),
+    "src/utils/formalOutfits.ts must stay deleted (AI Image Studio handles formal attire)"
+  );
+  const appSrc = fs.readFileSync(path.join(root, "src/App.tsx"), "utf8");
+  assert.ok(
+    !appSrc.includes("FORMAL_OUTFIT_PRESETS") && !appSrc.includes("drawFormalOutfitOnCanvas"),
+    "App.tsx must not re-import the removed formal outfit overlay"
+  );
+
   // Verify total publishable source size (src + public excluding aistudio scratch) stays under 5 MB
   const calcBytes = (dir: string): number => {
     if (!fs.existsSync(dir)) return 0;
@@ -702,7 +705,7 @@ async function main() {
   testPrinterCalibrationCenterScaleMath();
   await testDocxMixedPageSizes();
   await testSearchablePdfLongLineWrapping();
-  testBridgeSecurityAndOutfitSvgs();
+  testBridgeSecurityAndPrinterHosts();
   testIndianIdCardTemplates();
   testPwaHygieneWebpAndGeminiModel();
   testMobileResponsivenessAndDeployCleanliness();
