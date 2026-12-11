@@ -5049,7 +5049,7 @@ export default function App() {
                                 }}
                                 className={`py-1.5 px-2 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
                                   isActive
-                                    ? "bg-amber-600 border-amber-600 text-white"
+                                    ? "bg-amber-700 border-amber-700 text-white"
                                     : "border-slate-200 dark:border-zinc-800 bg-slate-50/50 dark:bg-zinc-950 text-slate-700 dark:text-zinc-300 hover:border-slate-300 dark:hover:border-zinc-700"
                                 }`}
                               >
@@ -5305,7 +5305,7 @@ export default function App() {
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium">
                               Border Line Trim{" "}
-                              <span className="font-mono tabular-nums font-bold text-sky-600 dark:text-sky-400">
+                              <span className="font-mono tabular-nums font-bold text-sky-700 dark:text-sky-400">
                                 {edgeTrimPx}px
                               </span>
                             </span>
