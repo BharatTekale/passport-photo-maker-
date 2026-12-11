@@ -114,4 +114,5 @@ jobs:
           path: |
             .lighthouseci/
             lighthouse-reports/
+          include-hidden-files: true
           retention-days: 14
