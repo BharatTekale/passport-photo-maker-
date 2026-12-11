@@ -47,4 +47,10 @@ test.describe("home hub", () => {
     expect(body.status).toBe("ok");
     expect(body).not.toHaveProperty("hasApiKey");
   });
+
+  test("missing assets 404 instead of returning the SPA shell", async ({ request }) => {
+    const res = await request.get("/assets/does-not-exist-12345.js");
+    expect(res.status()).toBe(404);
+    expect(res.headers()["content-type"]).not.toContain("text/html");
+  });
 });

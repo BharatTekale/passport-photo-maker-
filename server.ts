@@ -748,8 +748,9 @@ Rules:
   }
 });
 
-// Return clean JSON 404 for any unknown API route instead of SPA HTML fallback
-app.all("/api/*", (_req: Request, res: Response) => {
+// Return clean JSON 404 for any unknown API route instead of SPA HTML fallback.
+// Express 5 (path-to-regexp v8) requires named wildcards: `{*splat}` also matches `/api/`.
+app.all("/api/{*splat}", (_req: Request, res: Response) => {
   res.status(404).json({ error: "API route not found." });
 });
 
@@ -790,6 +791,11 @@ async function startServer() {
         immutable: true,
       })
     );
+    // A missing hashed asset must 404 instead of falling through to the SPA HTML,
+    // otherwise a stale chunk request resolves as HTML and fails to parse.
+    app.use("/assets", (_req: Request, res: Response) => {
+      res.status(404).type("text/plain").send("Asset not found");
+    });
     app.use(
       express.static(distPath, {
         setHeaders(res, filePath) {
@@ -799,7 +805,8 @@ async function startServer() {
         },
       })
     );
-    app.get("*", (_req: Request, res: Response) => {
+    // Express 5 wildcard syntax; `{*splat}` also covers the bare `/` route.
+    app.get("/{*splat}", (_req: Request, res: Response) => {
       res.setHeader("Cache-Control", "no-cache");
       res.sendFile(path.join(distPath, "index.html"));
     });
