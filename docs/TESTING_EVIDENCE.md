@@ -9,11 +9,13 @@ All results listed below were actually executed in this workspace. Unexecuted te
 | **TypeScript Strict Check** | `npx tsc --noEmit --noUnusedLocals` | **PASS (0 errors)** | Zero type errors, zero unused locals across `src/`, `server.ts`, and `scripts/`. |
 | **Production Vite Build** | `compile_applet` (`npm run build`) | **PASS** | Clean Vite production bundle + Workbox PWA service worker manifest generated. |
 | **ESLint / Syntax Validation** | `lint_applet` (`npm run lint`) | **PASS** | Zero lint errors, zero undefined references, zero missing imports. |
-| **Regression, Math, Security & Live API Suite** | `REQUIRE_LIVE_API=1 npx tsx scripts/verify-studio-math.ts` | **PASS (18/18)** | All 18 tests passed against live Express server (`127.0.0.1:3000`). |
+| **Regression, Math, Security & Live API Suite** | `REQUIRE_LIVE_API=1 npx tsx scripts/verify-studio-math.ts` | **PASS (19/19)** | All 19 tests passed against live Express server (`127.0.0.1:3000`). |
+| **Passport Hint E2E Suite** | `npm run test:e2e` (Playwright 1.66 + installed Chrome) | **PASS (17/17)** | 3 new hint tests: step-2 only, AI Studio handoff with the photo, and mobile tap; old suit UI asserted absent. |
+| **Lighthouse Budgets** | `npm run lighthouse` | **PASS** | Homepage 95–97 perf / 100 a11y / 100 best-practices / 100 SEO; Passport step 2 snapshot 100 a11y / 100 best-practices / 100 SEO, click → AI Studio ≈350 ms. |
 | **Live Brotli/Gzip Streaming Verification** | `curl` against `http://127.0.0.1:3000/` and `/mediapipe/wasm/vision_wasm_internal.wasm` | **PASS** | HTML served `Content-Encoding: br`; 14,665,716-byte WASM streamed cleanly at 4,177,379 bytes (`gzip`, -71.5%) and 3,861,816 bytes (`br`, -73.7%). |
 | **Production Dependency Audit** | `npm audit --omit=dev` | **PASS (0 Critical / 0 High)** | Reduced from 1 Critical + 7 High + 2 Moderate down to 0 Critical, 0 High, 6 Moderate (build-time `workbox-build`/`glob` + Express 4 `qs`). |
 
-## 2. Automated Test Matrix (`scripts/verify-studio-math.ts` — 18/18 Passing)
+## 2. Automated Test Matrix (`scripts/verify-studio-math.ts` — 19/19 Passing)
 1. **DOCX XML Control-Char Sanitization & Devanagari UTF-8**: Strips `\x00-\x08`, `\x0B`, `\x0C`, `\x0E-\x1F`, `\x7F`, escapes entities, preserves Hindi text.
 2. **Searchable PDF with True Hindi Devanagari Font**: Generates valid `%PDF-` with embedded Hind/Noto Devanagari TTF subset (`8,188 bytes`).
 3. **PVC Multi-Customer Duplex Cursor Indexing**: Side-by-side & 2-page duplex mapping for 4 customers.
@@ -32,6 +34,7 @@ All results listed below were actually executed in this workspace. Unexecuted te
 16. **ZIP-Slip Path Sanitization, Windows Reserved Guards & Deduplication**: Verifies `".."`, `"."`, `"../../../etc/passwd"`, control bytes, `CON`/`NUL.txt`/`COM1.png`, and real ZIP archive deduplication.
 17. **DataURL Decoding, Zero-Alloc Enhance LUT, Atomic IndexedDB & Worker Timeout**: Verifies whitespace-wrapped base64 & URL-encoded SVG decoding plus Round 5 engine reliability invariants.
 18. **Live `/api/v1/*` Backward-Compatible Versioning & Structured API Telemetry**: Live HTTP checks on `GET /api/v1/health` and `POST /api/v1/gemini/image-studio` validating `X-API-Version: 1` and `X-Request-Id`.
+19. **Repository Weight, MediaPipe CDN & PWA Offline Cache Guards**: Asserts `src + public` stays under budget, MediaPipe assets load from CDN rather than the bundle, precache manifest stays complete, and the removed `formalOutfits.ts` overlay cannot reappear.
 
 ## 3. Explicitly Untested External Hardware / Infrastructure
 - Physical USB/Bluetooth mobile rear camera torch hardware (`track.applyConstraints({ advanced: [{ torch: true }] })`) — guarded with runtime capability checks (`caps?.torch`), not tested on physical phone hardware in this container.

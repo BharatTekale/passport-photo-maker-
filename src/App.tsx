@@ -5139,6 +5139,7 @@ export default function App() {
                             <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
+                                aria-label="Decrease color tolerance"
                                 onClick={() => setTolerance((prev) => Math.max(5, prev - 1))}
                                 className="w-5 h-5 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
                               >
@@ -5146,6 +5147,7 @@ export default function App() {
                               </button>
                               <input
                                 type="range"
+                                aria-label="Color tolerance"
                                 min="5"
                                 max="120"
                                 value={tolerance}
@@ -5154,6 +5156,7 @@ export default function App() {
                               />
                               <button
                                 type="button"
+                                aria-label="Increase color tolerance"
                                 onClick={() => setTolerance((prev) => Math.min(120, prev + 1))}
                                 className="w-5 h-5 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
                               >
@@ -5172,6 +5175,7 @@ export default function App() {
                             <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
+                                aria-label="Decrease brush size"
                                 onClick={() => setBrushSize((prev) => Math.max(5, prev - 5))}
                                 className="w-5 h-5 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
                               >
@@ -5179,6 +5183,7 @@ export default function App() {
                               </button>
                               <input
                                 type="range"
+                                aria-label="Brush size"
                                 min="5"
                                 max="100"
                                 value={brushSize}
@@ -5187,6 +5192,7 @@ export default function App() {
                               />
                               <button
                                 type="button"
+                                aria-label="Increase brush size"
                                 onClick={() => setBrushSize((prev) => Math.min(100, prev + 5))}
                                 className="w-5 h-5 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
                               >
@@ -5221,6 +5227,7 @@ export default function App() {
                           <div className="flex items-center gap-1.5">
                             <button
                               type="button"
+                              aria-label="Decrease edge defringe"
                               onClick={() =>
                                 setEdgeDefringe((prev) => parseFloat(Math.max(0, prev - 0.5).toFixed(1)))
                               }
@@ -5230,6 +5237,7 @@ export default function App() {
                             </button>
                             <input
                               type="range"
+                              aria-label="Edge defringe"
                               min="0"
                               max="6"
                               step="0.5"
@@ -5239,6 +5247,7 @@ export default function App() {
                             />
                             <button
                               type="button"
+                              aria-label="Increase edge defringe"
                               onClick={() =>
                                 setEdgeDefringe((prev) => parseFloat(Math.min(6, prev + 0.5).toFixed(1)))
                               }
@@ -5260,6 +5269,7 @@ export default function App() {
                           <div className="flex items-center gap-1.5">
                             <button
                               type="button"
+                              aria-label="Decrease soft edge feather"
                               onClick={() =>
                                 setFeatherAmount((prev) => parseFloat(Math.max(0, prev - 0.2).toFixed(1)))
                               }
@@ -5269,6 +5279,7 @@ export default function App() {
                             </button>
                             <input
                               type="range"
+                              aria-label="Soft edge feather"
                               min="0"
                               max="6"
                               step="0.2"
@@ -5278,6 +5289,7 @@ export default function App() {
                             />
                             <button
                               type="button"
+                              aria-label="Increase soft edge feather"
                               onClick={() =>
                                 setFeatherAmount((prev) => parseFloat(Math.min(6, prev + 0.2).toFixed(1)))
                               }
@@ -5300,7 +5312,7 @@ export default function App() {
                             <button
                               type="button"
                               onClick={runCleanScanBorders}
-                              className="px-2 py-0.5 rounded-md bg-sky-600 hover:bg-sky-500 text-white text-[10px] font-semibold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+                              className="px-2 py-0.5 rounded-md bg-sky-700 hover:bg-sky-600 text-white text-[10px] font-semibold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
                             >
                               <Scissors className="w-2.5 h-2.5" /> Clean Lines
                             </button>
@@ -5308,6 +5320,7 @@ export default function App() {
                           <div className="flex items-center gap-1.5">
                             <button
                               type="button"
+                              aria-label="Decrease border line trim"
                               onClick={() => setEdgeTrimPx((prev) => Math.max(0, prev - 2))}
                               className="w-5 h-5 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
                             >
@@ -5315,6 +5328,7 @@ export default function App() {
                             </button>
                             <input
                               type="range"
+                              aria-label="Border line trim"
                               min="0"
                               max="24"
                               step="1"
@@ -5324,6 +5338,7 @@ export default function App() {
                             />
                             <button
                               type="button"
+                              aria-label="Increase border line trim"
                               onClick={() => setEdgeTrimPx((prev) => Math.min(24, prev + 2))}
                               className="w-5 h-5 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
                             >

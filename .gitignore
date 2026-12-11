@@ -19,3 +19,6 @@ bun.lock
 test-results/
 playwright-report/
 blob-report/
+# Lighthouse artifacts
+.lighthouseci/
+lighthouse-reports/

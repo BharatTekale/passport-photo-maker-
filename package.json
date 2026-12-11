@@ -18,7 +18,10 @@
     "verify": "tsx scripts/verify-studio-math.ts",
     "test:unit": "vitest run",
     "test:e2e": "playwright test",
-    "test": "npm run test:unit && npm run verify"
+    "test": "npm run test:unit && npm run verify",
+    "lighthouse": "lhci autorun && node scripts/lighthouse-step2.mjs",
+    "lighthouse:home": "lhci autorun",
+    "lighthouse:step2": "node scripts/lighthouse-step2.mjs"
   },
   "dependencies": {
     "@cantoo/fontkit": "^2.0.12",
@@ -36,7 +39,8 @@
     "upng-js": "^2.1.0"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.2",
+    "@lhci/cli": "^0.17.0",
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/express": "^5.0.6",
     "@types/node": "^22.14.0",
@@ -45,6 +49,8 @@
     "@vitejs/plugin-react": "^5.2.0",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.28.2",
+    "lighthouse": "^13.8.0",
+    "puppeteer-core": "^26.1.0",
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",

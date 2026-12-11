@@ -24,13 +24,16 @@ npm run lint       # tsc --noEmit (strict, TypeScript 7)
 npm run test:unit  # 26 Vitest unit tests
 npm run build      # vite build + esbuild server bundle
 npm run verify     # 19-test regression, performance, security & hygiene suite
-npm run test:e2e   # 14 Playwright checks against the production build
+npm run test:e2e   # 17 Playwright checks against the production build
+npm run lighthouse # Lighthouse budgets: homepage + passport step 2 user flow
 npm audit          # must stay at 0 vulnerabilities
 ```
 
 Last full pass (11 Dec 2026): typecheck clean, warm build ~1 s, unit 26/26, regression 19/19
-(live-API tests included), Playwright 14/14, `npm audit` 0, Lighthouse accessibility /
-best-practices / SEO 100/100/100, `src + public` 1.91 MB, `dist` 4.45 MB, 41 precache entries.
+(live-API tests included), Playwright 17/17, `npm audit` 0, Lighthouse homepage
+95–97 performance / 100 accessibility / 100 best-practices / 100 SEO, passport step-2
+snapshot 100/100/100 with click → AI Studio ≈350 ms, `src + public` 1.91 MB, `dist` 4.45 MB,
+41 precache entries.
 
 ## Toolchain (Dec 2026)
 
@@ -42,7 +45,8 @@ best-practices / SEO 100/100/100, `src + public` 1.91 MB, `dist` 4.45 MB, 41 pre
 | React | 19.3.1 |
 | Express | 5.3.0 |
 | vite-plugin-pwa | 1.3.0 (Workbox `skipWaiting`) |
-| Test runners | Vitest 5.1.2 · Playwright 1.65 |
+| Test runners | Vitest 5.1.2 · Playwright 1.66 |
+| Audits | Lighthouse 13.8 · LHCI 0.17 (`npm run lighthouse`) |
 
 ## Known accepted trade-offs (deliberately not changed)
 
