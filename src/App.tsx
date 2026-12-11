@@ -4104,7 +4104,7 @@ export default function App() {
                       }`}
                     >
                       <span>{sz.name}</span>
-                      <span className="ml-1.5 font-mono tabular-nums text-[10px] opacity-75">
+                      <span className="ml-1.5 font-mono tabular-nums text-[10px]">
                         {sz.widthMm}×{sz.heightMm}mm
                       </span>
                     </button>
