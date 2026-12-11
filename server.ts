@@ -4,12 +4,13 @@
  */
 
 import express, { Request, Response, NextFunction } from "express";
+import type { OutgoingHttpHeader, OutgoingHttpHeaders } from "http";
 import crypto from "crypto";
 import http from "http";
 import path from "path";
 import zlib from "zlib";
 import { createServer as createViteServer } from "vite";
-import { GoogleGenAI, ThinkingLevel } from "@google/genai";
+import { GoogleGenAI, ThinkingLevel, type GenerateContentResponse } from "@google/genai";
 import dotenv from "dotenv";
 
 // Load environment variables
@@ -27,6 +28,28 @@ const MAX_BASE64_LENGTH = 28 * 1024 * 1024; // ~21 MB decoded image ceiling
 const UPSTREAM_AI_TIMEOUT_MS = 45_000;
 const RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000; // 5-minute sliding window
 const RATE_LIMIT_MAX_REQUESTS = 25;
+
+// Explicit types for the streaming-compression shim that patches ServerResponse.
+type Chunk = string | Buffer | Uint8Array;
+type WriteCallback = (error?: Error | null) => void;
+type EndCallback = () => void;
+type EncodingOrCallback = BufferEncoding | WriteCallback;
+type OriginalWrite = (
+  chunk: Chunk,
+  encodingOrCb?: EncodingOrCallback,
+  cb?: WriteCallback
+) => boolean;
+type OriginalEnd = (
+  chunk?: Chunk | EndCallback,
+  encodingOrCb?: EncodingOrCallback,
+  cb?: EndCallback
+) => Response;
+type OriginalEndVoid = (
+  chunk?: Chunk | EndCallback,
+  encodingOrCb?: EncodingOrCallback,
+  cb?: EndCallback
+) => void;
+type OriginalWriteHead = (statusCode: number, headers?: OutgoingHttpHeaders) => Response;
 
 // Lightweight in-memory per-IP rate limiter for AI endpoints
 const aiRateLimitMap = new Map<string, number[]>();
@@ -96,9 +119,9 @@ app.use((req: Request, res: Response, next: NextFunction) => {
     return;
   }
 
-  const origWrite = res.write.bind(res) as (...args: any[]) => boolean;
-  const origEnd = res.end.bind(res) as (...args: any[]) => Response;
-  const origWriteHead = res.writeHead.bind(res) as (...args: any[]) => Response;
+  const origWrite = res.write.bind(res) as OriginalWrite;
+  const origEnd = res.end.bind(res) as OriginalEnd;
+  const origWriteHead = res.writeHead.bind(res) as OriginalWriteHead;
 
   let compressor: zlib.BrotliCompress | zlib.Gzip | null = null;
   let compressionDecided = false;
@@ -160,13 +183,13 @@ app.use((req: Request, res: Response, next: NextFunction) => {
     return true;
   };
 
-  res.writeHead = function patchedWriteHead(
+  const patchedWriteHead = (
     statusCode: number,
-    reasonOrHeaders?: any,
-    maybeHeaders?: any
-  ): Response {
+    reasonOrHeaders?: string | OutgoingHttpHeaders,
+    maybeHeaders?: OutgoingHttpHeaders
+  ): Response => {
     res.statusCode = statusCode;
-    const headersObj =
+    const headersObj: OutgoingHttpHeaders | null =
       typeof reasonOrHeaders === "object" && reasonOrHeaders !== null
         ? reasonOrHeaders
         : typeof maybeHeaders === "object" && maybeHeaders !== null
@@ -174,21 +197,32 @@ app.use((req: Request, res: Response, next: NextFunction) => {
         : null;
     if (headersObj) {
       for (const [k, v] of Object.entries(headersObj)) {
-        if (v !== undefined) res.setHeader(k, v as any);
+        if (v !== undefined) res.setHeader(k, v as OutgoingHttpHeader);
       }
     }
     decideCompression();
     return origWriteHead(statusCode);
-  } as any;
+  };
+  res.writeHead = patchedWriteHead as typeof res.writeHead;
 
-  res.write = function patchedWrite(chunk: any, encodingOrCb?: any, cb?: any): boolean {
+  const patchedWrite = (
+    chunk: Chunk,
+    encodingOrCb?: EncodingOrCallback,
+    cb?: WriteCallback
+  ): boolean => {
     if (decideCompression() && compressor) {
-      return compressor.write(chunk, encodingOrCb, cb);
+      const writeCompressed = compressor.write.bind(compressor) as OriginalWrite;
+      return writeCompressed(chunk, encodingOrCb, cb);
     }
     return origWrite(chunk, encodingOrCb, cb);
-  } as any;
+  };
+  res.write = patchedWrite as typeof res.write;
 
-  res.end = function patchedEnd(chunk?: any, encodingOrCb?: any, cb?: any): Response {
+  const patchedEnd = (
+    chunk?: Chunk | EndCallback,
+    encodingOrCb?: EncodingOrCallback,
+    cb?: EndCallback
+  ): Response => {
     if (!compressionDecided && chunk !== undefined && typeof chunk !== "function") {
       const byteLen = Buffer.isBuffer(chunk) ? chunk.length : Buffer.byteLength(String(chunk));
       if (byteLen < 1024 && !res.getHeader("Content-Length")) {
@@ -197,15 +231,17 @@ app.use((req: Request, res: Response, next: NextFunction) => {
       }
     }
     if (decideCompression() && compressor) {
+      const endCompressed = compressor.end.bind(compressor) as OriginalEndVoid;
       if (typeof chunk === "function") {
-        compressor.end(chunk);
+        endCompressed(chunk);
       } else {
-        compressor.end(chunk, encodingOrCb, cb);
+        endCompressed(chunk, encodingOrCb, cb);
       }
       return res;
     }
     return origEnd(chunk, encodingOrCb, cb);
-  } as any;
+  };
+  res.end = patchedEnd as typeof res.end;
 
   next();
 });
@@ -278,8 +314,12 @@ app.use(express.json({ limit: "30mb" }));
 app.use(express.urlencoded({ limit: "30mb", extended: true }));
 
 // Return clean JSON errors for malformed JSON or oversized image payloads
-app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
-  if (err?.type === "entity.too.large") {
+app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+  const errType =
+    typeof err === "object" && err !== null && "type" in err
+      ? (err as { type?: unknown }).type
+      : undefined;
+  if (errType === "entity.too.large") {
     res.status(413).json({ error: "Image payload is too large (max 30MB). Please upload a smaller image." });
     return;
   }
@@ -443,9 +483,9 @@ async function generateImageWithRetry(
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
       return await withTimeout(ai.models.generateContent(params), UPSTREAM_AI_TIMEOUT_MS);
-    } catch (err: any) {
+    } catch (err) {
       lastError = err;
-      const msg = String(err?.message || err);
+      const msg = errorMessage(err);
       const isTransient =
         msg.includes("503") ||
         msg.includes("500") ||
@@ -461,7 +501,7 @@ async function generateImageWithRetry(
   throw lastError;
 }
 
-function extractImageFromResponse(response: any): { image: string | null; text: string | null } {
+function extractImageFromResponse(response: GenerateContentResponse): { image: string | null; text: string | null } {
   let image: string | null = null;
   let text: string | null = null;
   const parts = response?.candidates?.[0]?.content?.parts ?? [];
@@ -477,8 +517,17 @@ function extractImageFromResponse(response: any): { image: string | null; text: 
   return { image, text };
 }
 
-function getGeminiErrorStatus(error: any): number {
-  const msg = String(error?.message || error);
+/** Extracts a printable message from any thrown value without leaking internals. */
+function errorMessage(error: unknown): string {
+  if (typeof error === "object" && error !== null && "message" in error) {
+    const message = (error as { message?: unknown }).message;
+    if (message !== undefined && message !== null && message !== "") return String(message);
+  }
+  return String(error);
+}
+
+function getGeminiErrorStatus(error: unknown): number {
+  const msg = errorMessage(error);
   if (msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED") || msg.toLowerCase().includes("quota")) {
     return 429;
   }
@@ -502,8 +551,8 @@ function getGeminiErrorStatus(error: any): number {
   return 500;
 }
 
-function formatGeminiError(error: any): string {
-  const msg = error?.message || String(error);
+function formatGeminiError(error: unknown): string {
+  const msg = errorMessage(error);
   if (
     msg.includes("429") ||
     msg.includes("RESOURCE_EXHAUSTED") ||
@@ -585,7 +634,7 @@ Do not alter facial features, skin texture, gaze, or expression. Keep the portra
           : "AI model did not return image data. Try our offline Auto-Remove BG tool.",
       });
     }
-  } catch (error: any) {
+  } catch (error) {
     console.error("AI Background Removal failed:", error);
     res.status(getGeminiErrorStatus(error)).json({ error: formatGeminiError(error) });
   }
@@ -635,7 +684,7 @@ app.post("/api/gemini/enhance", async (req: Request, res: Response) => {
           : "AI model did not return enhanced image data. Try our offline HD Deblur option.",
       });
     }
-  } catch (error: any) {
+  } catch (error) {
     console.error("AI Studio Enhance failed:", error);
     res.status(getGeminiErrorStatus(error)).json({ error: formatGeminiError(error) });
   }
@@ -692,7 +741,7 @@ app.post("/api/gemini/image-studio", async (req: Request, res: Response) => {
           : "Model did not return an image. Try refining your prompt.",
       });
     }
-  } catch (error: any) {
+  } catch (error) {
     console.error("Image Studio generation failed:", error);
     res.status(getGeminiErrorStatus(error)).json({ error: formatGeminiError(error) });
   }
@@ -742,7 +791,7 @@ Rules:
       text: extractedText,
       engine: "ai-hd",
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error("AI HD OCR failed:", error);
     res.status(getGeminiErrorStatus(error)).json({ error: formatGeminiError(error) });
   }
