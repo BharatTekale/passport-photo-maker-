@@ -468,9 +468,17 @@ function testSecuritySeoCompressionAndIsolationInvariants() {
   const ldJson = JSON.parse(ldMatch[1]);
   assert.equal(ldJson["@type"], "WebApplication", "JSON-LD @type must be WebApplication");
 
-  // 3. Per-tool ErrorBoundary isolation in App.tsx
+  // 3. Per-tool ErrorBoundary isolation (App shell + passport workspace)
   const appSrc = fs.readFileSync(path.join(root, "src/App.tsx"), "utf8");
-  assert.ok(appSrc.includes("<ErrorBoundary") && appSrc.includes("key={activeApp}"), "App.tsx must isolate each tool in a keyed ErrorBoundary");
+  const workspaceSrc = fs.readFileSync(
+    path.join(root, "src/components/passport/PassportStudioWorkspace.tsx"),
+    "utf8"
+  );
+  const boundarySrc = appSrc + workspaceSrc;
+  assert.ok(
+    boundarySrc.includes("<ErrorBoundary") && boundarySrc.includes("key={activeApp}"),
+    "App shell + PassportStudioWorkspace must isolate each tool in a keyed ErrorBoundary"
+  );
 
   // 4. Offline Hindi font Cache Storage persistence in ocrEngine.ts
   const ocrSrc = fs.readFileSync(path.join(root, "src/utils/ocrEngine.ts"), "utf8");

@@ -66,11 +66,11 @@ message, stack, source file and page path — never photos or user input. Set
   fetched when the scanner opens, so splitting it further was not worth the regression risk.
 - 43 explicit `any` remain in UI/PDF components (pdf.js interop). The server and all pure helpers
   are fully typed.
-- `App.tsx` is still ~4.3k lines. Phases 1-4 (Dec 2026) extracted the upload stage, the crash-recovery
-  bar, the workspace skeleton, the passport constants, the three mobile docks, the canvas stage and
-  the full left tool panel (crop, background, colour/DOP panels plus the sidebar shell and pinned
-  step navigation). The header and the shared state hook are still inline — each needs its own
-  test-backed change set.
+- `App.tsx` is now a ~300-line shell. Phases 1-6 (Dec 2026) extracted the upload stage, the
+  crash-recovery bar, the workspace skeleton, the passport constants, the three mobile docks, the
+  canvas stage, the full left tool panel (crop, background, colour/DOP panels plus the sidebar shell
+  and pinned step navigation), the adaptive header, the `PassportStudioWorkspace` body and the
+  `usePassportStudioController` hook that owns all studio state, effects and handlers.
 - The full Hindi UI translation is still pending; it needs a string-extraction and dictionary pass.
 
 ## Removed (Dec 2026)
