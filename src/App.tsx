@@ -24,7 +24,17 @@ import type { StudioLaunchTarget } from "./components/StudioHomeHub";
 import { ShortcutHelpModal } from "./components/ShortcutHelpModal";
 import { CommandPaletteModal } from "./components/CommandPaletteModal";
 import { QuickReprintPopover } from "./components/QuickReprintPopover";
+import {
+  QUICK_BG_COLORS,
+  DROPDOWN_BG_COLORS,
+  getTodayDDMMYYYY,
+  type PassportDraftPayload,
+  type SerializedSheetPhotoDraft,
+} from "./constants/passportStudio";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { StudioWorkspaceSkeleton } from "./components/studio/StudioWorkspaceSkeleton";
+import { CrashRecoveryBar } from "./components/studio/CrashRecoveryBar";
+import { PassportUploadStage } from "./components/passport/PassportUploadStage";
 import { useTheme } from "./hooks/useTheme";
 import {
   PWAInstallButton,
@@ -96,8 +106,6 @@ const FullImageCropStage = lazy(() =>
   }))
 );
 import {
-  Upload,
-  Camera,
   Crop,
   Layers,
   Sliders,
@@ -139,7 +147,6 @@ import {
   Keyboard,
   History,
   ScanFace,
-  ShieldAlert,
   Lock,
   Unlock,
   Maximize2,
@@ -148,70 +155,6 @@ import {
   MoreHorizontal,
   Download,
 } from "lucide-react";
-
-interface SerializedSheetPhotoDraft {
-  id: string;
-  label: string;
-  copies: number;
-  dataBlob: Blob;
-  rawBlob?: Blob;
-}
-
-interface PassportDraftPayload {
-  imageBlob: Blob;
-  selectedSizeId: string;
-  customSize: { widthMm: number; heightMm: number };
-  cropScale: number;
-  cropRotate: number;
-  cropX: number;
-  cropY: number;
-  backgroundColor: string;
-  nameDateStrip: NameDateStripConfig;
-  filters?: PhotoFilters;
-  activeSheetPhotoId?: string | null;
-  sheetPhotos?: SerializedSheetPhotoDraft[];
-}
-
-function StudioWorkspaceSkeleton() {
-  return (
-    <div className="w-full min-h-[380px] flex flex-col items-center justify-center gap-3 p-8 text-slate-500 dark:text-zinc-400">
-      <Loader2 className="w-7 h-7 animate-spin text-amber-500" />
-      <p className="text-xs font-semibold tracking-wide">Loading Studio Workspace...</p>
-    </div>
-  );
-}
-
-const QUICK_BG_COLORS = [
-  { val: "#ffffff", label: "White", swatch: "#ffffff" },
-  { val: "#3b82f6", label: "Blue", swatch: "#3b82f6" },
-  { val: "#f1f5f9", label: "Grey", swatch: "#e2e8f0" },
-  { val: "transparent", label: "Transp.", swatch: "transparent" },
-] as const;
-
-const DROPDOWN_BG_COLORS = [
-  { val: "#1d4ed8", label: "Passport Blue" },
-  { val: "#38bdf8", label: "Sky Blue" },
-  { val: "#dbeafe", label: "Visa Light Blue" },
-  { val: "#1e3a8a", label: "Navy Blue" },
-  { val: "#f8fafc", label: "Off-White" },
-  { val: "#cbd5e1", label: "Studio Grey" },
-  { val: "#475569", label: "Dark Slate" },
-  { val: "#dc2626", label: "Visa Red" },
-  { val: "#991b1b", label: "Maroon Red" },
-  { val: "#fce7f3", label: "Soft Pink" },
-  { val: "#d1fae5", label: "Mint Green" },
-  { val: "#16a34a", label: "Studio Green" },
-  { val: "#fef3c7", label: "Warm Cream" },
-  { val: "#111827", label: "Pure Black" },
-] as const;
-
-function getTodayDDMMYYYY(): string {
-  const now = new Date();
-  const dd = String(now.getDate()).padStart(2, "0");
-  const mm = String(now.getMonth() + 1).padStart(2, "0");
-  const yyyy = now.getFullYear();
-  return `${dd}-${mm}-${yyyy}`;
-}
 
 export default function App() {
   const { theme, toggleTheme } = useTheme();
@@ -3799,115 +3742,75 @@ export default function App() {
       <PWAUpdatePrompt />
 
       {/* Local IndexedDB Crash Recovery Bar (Resume Last Session) */}
-      {(() => {
-        const visibleRecoveryDrafts = savedDrafts.filter(
-          (d) => !(d.key === "passport" && Boolean(imageBase64))
-        );
-        if (dismissedRecoveryBar || visibleRecoveryDrafts.length === 0) return null;
-        return (
-        <div className="bg-amber-50/95 dark:bg-amber-950/35 border-b border-amber-200/80 dark:border-amber-900/50 px-3 sm:px-5 py-1.5 shrink-0">
-          <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="inline-flex items-center gap-1.5 font-bold text-amber-900 dark:text-amber-200">
-                <History className="w-3.5 h-3.5 text-amber-600" />
-                <span>Auto-Saved Session Found:</span>
-              </span>
-              {visibleRecoveryDrafts.map((d) => (
-                <button
-                  key={d.key}
-                  type="button"
-                  onClick={async () => {
-                    if (d.key === "passport") {
-                      const rec = await loadWorkspaceDraft<PassportDraftPayload>("passport");
-                      if (rec?.payload?.imageBlob) {
-                        const dataUrl = await blobToDataUrl(rec.payload.imageBlob);
-                        if (rec.payload.sheetPhotos && rec.payload.sheetPhotos.length > 0) {
-                          const restoredPhotos: SheetPhotoItem[] = [];
-                          for (const sp of rec.payload.sheetPhotos) {
-                            const spDataUrl = await blobToDataUrl(sp.dataBlob);
-                            const spRawUrl = sp.rawBlob
-                              ? await blobToDataUrl(sp.rawBlob)
-                              : spDataUrl;
-                            restoredPhotos.push({
-                              id: sp.id,
-                              label: sp.label,
-                              copies: sp.copies,
-                              dataUrl: spDataUrl,
-                              rawSourceUrl: spRawUrl,
-                            });
-                          }
-                          setSheetPhotos(restoredPhotos);
-                          setActiveSheetPhotoId(
-                            rec.payload.activeSheetPhotoId || restoredPhotos[0]?.id || null
-                          );
-                        } else {
-                          initializeSingleSheetPhoto(dataUrl);
-                        }
-                        setImageBase64(dataUrl);
-                        setOriginalUploadedImage(dataUrl);
-                        const matchSize = PASSPORT_SIZES.find((s) => s.id === rec.payload.selectedSizeId);
-                        if (matchSize) setSelectedSize(matchSize);
-                        if (rec.payload.customSize) setCustomSize(rec.payload.customSize);
-                        setCropScale(rec.payload.cropScale || 100);
-                        setCropRotate(rec.payload.cropRotate || 0);
-                        setCropX(rec.payload.cropX || 0);
-                        setCropY(rec.payload.cropY || 0);
-                        if (rec.payload.backgroundColor) setBackgroundColor(rec.payload.backgroundColor);
-                        if (rec.payload.nameDateStrip) setNameDateStrip(rec.payload.nameDateStrip);
-                        if (rec.payload.filters) setFilters(rec.payload.filters);
-                        setCurrentStep(
-                          rec.payload.sheetPhotos && rec.payload.sheetPhotos.length > 1
-                            ? "print"
-                            : "crop"
-                        );
-                        setActiveApp("passport");
-                      }
-                    } else if (d.key === "pvc-maker-batch") {
-                      setPdfViewRequest({ id: Date.now(), tab: "sign" });
-                      setActiveApp("pdf");
-                    } else {
-                      setScannerResumeRequest({ id: Date.now(), key: d.key });
-                      setActiveApp("id-scan");
-                    }
-                    setDismissedRecoveryBar(true);
-                  }}
-                  className="px-2.5 py-0.5 rounded-md bg-amber-700 hover:bg-amber-700 text-white text-[11px] font-bold cursor-pointer transition-colors"
-                >
-                  Resume {d.label}
-                </button>
-              ))}
-            </div>
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={async () => {
-                  await clearAllWorkspaceDrafts();
-                  try {
-                    window.localStorage.removeItem("photopdf_wifi_scanner_ip");
-                  } catch {
-                    // ignore storage restrictions
-                  }
-                  setSavedDrafts([]);
-                  setDismissedRecoveryBar(true);
-                }}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:underline cursor-pointer"
-                title="Wipe all saved customer drafts and reprints from this browser"
-              >
-                <ShieldAlert className="w-3 h-3" />
-                <span>Wipe Local Data</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setDismissedRecoveryBar(true)}
-                className="text-[11px] font-semibold text-amber-800 dark:text-amber-300 hover:underline cursor-pointer"
-              >
-                Dismiss
-              </button>
-            </div>
-          </div>
-        </div>
-        );
-      })()}
+      <CrashRecoveryBar
+        visibleRecoveryDrafts={
+          dismissedRecoveryBar
+            ? []
+            : savedDrafts.filter((d) => !(d.key === "passport" && Boolean(imageBase64)))
+        }
+        onResumeDraft={async (d) => {
+          if (d.key === "passport") {
+            const rec = await loadWorkspaceDraft<PassportDraftPayload>("passport");
+            if (rec?.payload?.imageBlob) {
+              const dataUrl = await blobToDataUrl(rec.payload.imageBlob);
+              if (rec.payload.sheetPhotos && rec.payload.sheetPhotos.length > 0) {
+                const restoredPhotos: SheetPhotoItem[] = [];
+                for (const sp of rec.payload.sheetPhotos) {
+                  const spDataUrl = await blobToDataUrl(sp.dataBlob);
+                  const spRawUrl = sp.rawBlob ? await blobToDataUrl(sp.rawBlob) : spDataUrl;
+                  restoredPhotos.push({
+                    id: sp.id,
+                    label: sp.label,
+                    copies: sp.copies,
+                    dataUrl: spDataUrl,
+                    rawSourceUrl: spRawUrl,
+                  });
+                }
+                setSheetPhotos(restoredPhotos);
+                setActiveSheetPhotoId(
+                  rec.payload.activeSheetPhotoId || restoredPhotos[0]?.id || null
+                );
+              } else {
+                initializeSingleSheetPhoto(dataUrl);
+              }
+              setImageBase64(dataUrl);
+              setOriginalUploadedImage(dataUrl);
+              const matchSize = PASSPORT_SIZES.find((s) => s.id === rec.payload.selectedSizeId);
+              if (matchSize) setSelectedSize(matchSize);
+              if (rec.payload.customSize) setCustomSize(rec.payload.customSize);
+              setCropScale(rec.payload.cropScale || 100);
+              setCropRotate(rec.payload.cropRotate || 0);
+              setCropX(rec.payload.cropX || 0);
+              setCropY(rec.payload.cropY || 0);
+              if (rec.payload.backgroundColor) setBackgroundColor(rec.payload.backgroundColor);
+              if (rec.payload.nameDateStrip) setNameDateStrip(rec.payload.nameDateStrip);
+              if (rec.payload.filters) setFilters(rec.payload.filters);
+              setCurrentStep(
+                rec.payload.sheetPhotos && rec.payload.sheetPhotos.length > 1 ? "print" : "crop"
+              );
+              setActiveApp("passport");
+            }
+          } else if (d.key === "pvc-maker-batch") {
+            setPdfViewRequest({ id: Date.now(), tab: "sign" });
+            setActiveApp("pdf");
+          } else {
+            setScannerResumeRequest({ id: Date.now(), key: d.key });
+            setActiveApp("id-scan");
+          }
+          setDismissedRecoveryBar(true);
+        }}
+        onWipeLocalData={async () => {
+          await clearAllWorkspaceDrafts();
+          try {
+            window.localStorage.removeItem("photopdf_wifi_scanner_ip");
+          } catch {
+            // ignore storage restrictions
+          }
+          setSavedDrafts([]);
+          setDismissedRecoveryBar(true);
+        }}
+        onDismiss={() => setDismissedRecoveryBar(true)}
+      />
 
       {/* 2. Main Content Stage (Passport step tabs are now merged directly into the single top Desktop Command Bar) */}
 
@@ -4029,138 +3932,15 @@ export default function App() {
           /* ==================================== */
           /* STEP 1: PHOTO UPLOAD AND CAMERA CAPTURE */
           /* ==================================== */
-          <div className="flex-1 flex flex-col justify-center py-2">
-            <div className="max-w-3xl mx-auto w-full flex flex-col items-center">
-              <div className="text-center space-y-2.5 mb-6 px-2">
-                <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">
-                  100% Private &amp; Offline-First · Zero Login · 300 DPI Studio Quality
-                </p>
-                <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white max-w-2xl mx-auto text-balance leading-[1.15]">
-                  Create Studio-Quality Passport Photos Instantly
-                </h2>
-                <p className="text-xs sm:text-sm text-slate-500 dark:text-zinc-400 max-w-xl mx-auto leading-relaxed">
-                  Auto HD deblur, clean studio backdrop replacement with edge defringe, exact-mm A6/A4 print sheets, and Govt form KB compression.
-                </p>
-              </div>
-
-              {/* Quick Target Size Selector before Upload */}
-              <div className="w-full mb-3 flex flex-wrap items-center justify-center gap-1.5">
-                {PASSPORT_SIZES.slice(0, 5).map((sz) => {
-                  const isActive = selectedSize.id === sz.id;
-                  return (
-                    <button
-                      key={sz.id}
-                      type="button"
-                      onClick={() => setSelectedSize(sz)}
-                      className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
-                        isActive
-                          ? "border-amber-600 bg-amber-50 dark:bg-amber-950/35 text-amber-800 dark:text-amber-300"
-                          : "border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-600 dark:text-zinc-400 hover:border-slate-300 dark:hover:border-zinc-700"
-                      }`}
-                    >
-                      <span>{sz.name}</span>
-                      <span className="ml-1.5 font-mono tabular-nums text-[10px]">
-                        {sz.widthMm}×{sz.heightMm}mm
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Studio Upload Dropzone */}
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setIsDragOverUpload(true);
-                }}
-                onDragLeave={() => setIsDragOverUpload(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setIsDragOverUpload(false);
-                  const file = e.dataTransfer.files?.[0];
-                  if (file && file.type.startsWith("image/")) {
-                    loadImageFile(file);
-                  }
-                }}
-                className={`w-full bg-white dark:bg-zinc-900 border-2 border-dashed rounded-2xl p-6 sm:p-9 text-center flex flex-col items-center justify-center min-h-[240px] sm:min-h-[270px] transition-all group ${
-                  isDragOverUpload
-                    ? "border-amber-500 bg-amber-50/40 dark:bg-amber-950/15 scale-[1.01]"
-                    : "border-slate-300 dark:border-zinc-800 hover:border-amber-500 dark:hover:border-amber-500"
-                }`}
-              >
-                <div className="bg-amber-50 dark:bg-zinc-800/90 border border-amber-200/70 dark:border-zinc-700 p-3.5 rounded-xl mb-3 group-hover:scale-105 transition-transform duration-200">
-                  <Upload className="w-7 h-7 sm:w-8 sm:h-8 text-amber-600" />
-                </div>
-
-                <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-zinc-100 px-2">
-                  Drop your photo here / फोटो अपलोड करें या खींचें
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-zinc-400 max-w-md mx-auto mt-1 leading-relaxed">
-                  Supports JPEG, PNG, and WEBP. Even blurry or tilted photos can be straightened and sharpened in one click.
-                </p>
-
-                <div className="flex flex-col sm:flex-row gap-2.5 mt-5 w-full max-w-md justify-center">
-                  <label className="flex-1 py-2.5 sm:py-3 px-5 bg-amber-700 hover:bg-amber-700 text-white font-semibold rounded-xl text-xs shadow-sm cursor-pointer flex items-center justify-center gap-2 transition-colors">
-                    <Upload className="w-4 h-4 shrink-0" />
-                    <span>Upload from Device</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleFileChange}
-                      className="hidden"
-                    />
-                  </label>
-
-                  <button
-                    type="button"
-                    onClick={() => setShowCamera(true)}
-                    className="flex-1 py-2.5 sm:py-3 px-5 border border-slate-200 dark:border-zinc-700 hover:border-amber-500 hover:bg-slate-50 dark:hover:bg-zinc-800 bg-white dark:bg-zinc-950 text-slate-800 dark:text-zinc-200 font-semibold rounded-xl text-xs flex items-center justify-center gap-2 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-                  >
-                    <Camera className="w-4 h-4 text-amber-600 shrink-0" />
-                    <span>Take Live Photo</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* 3-Step Compact Studio Workflow Strip */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-6 w-full">
-                {[
-                  {
-                    step: "01",
-                    title: "Straighten & HD Deblur",
-                    desc: "Biometric face guides plus instant offline clarity recovery for soft photos.",
-                  },
-                  {
-                    step: "02",
-                    title: "Studio Backdrop & Defringe",
-                    desc: "14 official passport & visa shades with zero white halo around hair.",
-                  },
-                  {
-                    step: "03",
-                    title: "300 DPI Sheet & Govt KB",
-                    desc: "Exact-mm A6/A4 print PDF with cut marks, or 20–50 KB SSC/UPSC export.",
-                  },
-                ].map((item) => (
-                  <div
-                    key={item.step}
-                    className="bg-white dark:bg-zinc-900/60 px-4 py-3.5 rounded-xl border border-slate-200/80 dark:border-zinc-800/80 text-left"
-                  >
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className="font-mono tabular-nums text-[11px] font-bold text-amber-700 dark:text-amber-400">
-                        {item.step}
-                      </span>
-                      <h4 className="font-bold text-xs text-slate-900 dark:text-zinc-100">
-                        {item.title}
-                      </h4>
-                    </div>
-                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-relaxed">
-                      {item.desc}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
+          <PassportUploadStage
+            selectedSize={selectedSize}
+            isDragOverUpload={isDragOverUpload}
+            onSelectSize={setSelectedSize}
+            onSetDragOver={setIsDragOverUpload}
+            onLoadImageFile={loadImageFile}
+            onFileChange={handleFileChange}
+            onOpenCamera={() => setShowCamera(true)}
+          />
         ) : (
           /* ================================================================ */
           /* ZERO-SCROLL FULL-VIEWPORT STUDIO EDITOR (IDENTICAL ACROSS 4 TABS) */
