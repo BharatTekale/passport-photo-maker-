@@ -35,6 +35,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { StudioWorkspaceSkeleton } from "./components/studio/StudioWorkspaceSkeleton";
 import { CrashRecoveryBar } from "./components/studio/CrashRecoveryBar";
 import { PassportUploadStage } from "./components/passport/PassportUploadStage";
+import { PassportCanvasStage } from "./components/passport/PassportCanvasStage";
 import { PassportStepDock } from "./components/mobile/PassportStepDock";
 import { MobileAppDock } from "./components/mobile/MobileAppDock";
 import { MobileMoreSheet } from "./components/mobile/MobileMoreSheet";
@@ -103,11 +104,6 @@ const PrintLayoutPreview = lazy(() =>
     default: m.PrintLayoutPreview,
   }))
 );
-const FullImageCropStage = lazy(() =>
-  import("./components/FullImageCropStage").then((m) => ({
-    default: m.FullImageCropStage,
-  }))
-);
 import {
   Crop,
   Layers,
@@ -124,17 +120,13 @@ import {
   Paintbrush,
   Undo,
   Redo,
-  ZoomIn,
-  ZoomOut,
   RotateCcw,
-  RotateCw,
   Shield,
   Minus,
   Plus,
   FileSignature,
   Sun,
   Moon,
-  Columns2,
   Wand2,
   Calendar,
   Undo2,
@@ -5351,514 +5343,62 @@ export default function App() {
             {/* RIGHT DOMINANT CANVAS STAGE (Pinned on top on mobile so photo NEVER scrolls out of view) */}
             <div className="order-1 md:order-2 flex-1 min-w-0 min-h-0 h-full flex flex-col">
               {/* Steps 1-3 Interactive Photo Canvas Stage */}
-              <div
-                className={`${
-                  currentStep === "print" ? "hidden" : "flex"
-                } flex-1 min-h-0 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl overflow-hidden flex-col`}
-              >
-                {/* Stage Top Header */}
-                <div className="px-4 py-2 border-b border-slate-100 dark:border-zinc-800 flex flex-wrap justify-between items-center gap-2 shrink-0 min-h-[44px]">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-xs font-bold text-slate-900 dark:text-zinc-100 whitespace-nowrap">
-                      {currentStep === "crop"
-                        ? "Crop & Straighten"
-                        : currentStep === "bg-clothes"
-                        ? "Background Removal"
-                        : "Color, Lighting & DOP Label"}
-                    </span>
-                    <span className="hidden sm:inline text-slate-300 dark:text-zinc-700" aria-hidden="true">
-                      ·
-                    </span>
-                    <span className="hidden sm:inline text-[11px] text-slate-500 dark:text-zinc-400 truncate">
-                      {activeToolHint}
-                    </span>
-                    {originalUploadedImage && imageBase64 !== originalUploadedImage && (
-                      <button
-                        type="button"
-                        onClick={revertToOriginalImage}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-[10px] font-semibold text-slate-700 dark:text-zinc-300 cursor-pointer transition-colors shrink-0"
-                        title="Revert AI edits back to original uploaded photo"
-                      >
-                        <Undo2 className="w-3 h-3" /> Revert Original
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    {currentStep === "crop" && (
-                      <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800">
-                        <button
-                          type="button"
-                          onClick={() => setCropViewMode("mouse-crop")}
-                          className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
-                            cropViewMode === "mouse-crop"
-                              ? "bg-amber-700 text-white"
-                              : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200"
-                          }`}
-                        >
-                          <Crop className="w-3 h-3" />
-                          <span>Full Image Crop</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setCropViewMode("passport-frame")}
-                          className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
-                            cropViewMode === "passport-frame"
-                              ? "bg-amber-700 text-white"
-                              : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200"
-                          }`}
-                        >
-                          <ScanFace className="w-3 h-3" />
-                          <span>Passport Frame</span>
-                        </button>
-                      </div>
-                    )}
-                    {currentStep === "bg-clothes" && previewMatte && (
-                      <button
-                        type="button"
-                        onClick={togglePreviewMatte}
-                        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950 text-[10px] font-bold tracking-wide cursor-pointer hover:opacity-90 transition-opacity"
-                        title="Click or press M to exit Matte Preview"
-                      >
-                        <Contrast className="w-3 h-3" />
-                        <span>MATTE ON</span>
-                        <X className="w-3 h-3 opacity-75" />
-                      </button>
-                    )}
-                    <span className="font-mono tabular-nums text-[11px] font-semibold text-slate-500 dark:text-zinc-400 whitespace-nowrap">
-                      {selectedSize.id === "custom" ? customSize.widthMm : selectedSize.widthMm} ×{" "}
-                      {selectedSize.id === "custom" ? customSize.heightMm : selectedSize.heightMm} mm
-                    </span>
-                  </div>
-                </div>
-
-                {/* Large Studio Drafting-Mat Canvas Viewport */}
-                <div className="flex-1 min-h-[220px] flex items-center justify-center p-2.5 sm:p-4 bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] overflow-hidden relative">
-                  {/* Full-Image Interactive Mouse Cropper Stage (lazy-loaded) */}
-                  {currentStep === "crop" &&
-                    cropViewMode === "mouse-crop" &&
-                    (originalUploadedImage || imageBase64) && (
-                      <Suspense
-                        fallback={
-                          <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-zinc-400">
-                            <Loader2 className="w-4 h-4 animate-spin text-amber-600" />
-                            <span>Loading Mouse Cropper...</span>
-                          </div>
-                        }
-                      >
-                        <FullImageCropStage
-                          ref={fullCropStageRef}
-                          sourceImage={originalUploadedImage || imageBase64!}
-                          targetWidthMm={
-                            selectedSize.id === "custom" ? customSize.widthMm : selectedSize.widthMm
-                          }
-                          targetHeightMm={
-                            selectedSize.id === "custom" ? customSize.heightMm : selectedSize.heightMm
-                          }
-                          initialRect={lastFullCropRect}
-                          lockAspect={fullCropLockAspect}
-                          onLockAspectChange={setFullCropLockAspect}
-                          rotation90={fullCropRotation90}
-                          onRotation90Change={setFullCropRotation90}
-                          showGuides={showArGuides}
-                          onRectChange={setLastFullCropRect}
-                          onApplyCrop={handleApplyFullImageCrop}
-                          onSwitchToFrame={() => setCropViewMode("passport-frame")}
-                        />
-                      </Suspense>
-                    )}
-
-                  {/* Interactive Editor Canvas Frame (kept mounted so canvas/mask refs stay valid) */}
-                  <div
-                    className={`${
-                      currentStep === "crop" && cropViewMode === "mouse-crop" ? "hidden" : "flex"
-                    } relative border-[5px] border-white dark:border-zinc-800 shadow-[0_20px_50px_-14px_rgba(15,23,42,0.3)] dark:shadow-[0_24px_60px_-14px_rgba(0,0,0,0.9)] rounded-xl overflow-hidden items-center justify-center select-none max-w-full max-h-full shrink-0 transition-all duration-200 ${
-                      showBeforeAfter
-                        ? "cursor-ew-resize"
-                        : currentStep === "crop"
-                        ? "cursor-grab active:cursor-grabbing"
-                        : "cursor-crosshair"
-                    }`}
-                    style={{
-                      backgroundImage:
-                        backgroundColor === "transparent"
-                          ? "linear-gradient(45deg, #f3f4f6 25%, transparent 25%), linear-gradient(-45deg, #f3f4f6 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #f3f4f6 75%), linear-gradient(-45deg, transparent 75%, #f3f4f6 75%)"
-                          : "none",
-                      backgroundSize: "12px 12px",
-                      backgroundPosition: "0 0, 0 6px, 6px -6px, -6px 0px",
-                      backgroundColor: backgroundColor === "transparent" ? "#ffffff" : "transparent",
-                    }}
-                  >
-                    <canvas
-                      ref={editorCanvasRef}
-                      onMouseDown={handleCanvasMouseDown}
-                      onMouseMove={handleCanvasMouseMove}
-                      onMouseUp={handleCanvasMouseUp}
-                      onMouseLeave={handleCanvasMouseUp}
-                      onTouchStart={handleCanvasTouchStart}
-                      onTouchMove={handleCanvasTouchMove}
-                      onTouchEnd={handleCanvasTouchEnd}
-                      className="max-h-full md:max-h-[calc(100dvh-175px)] min-h-0 md:min-h-[190px] h-full w-auto max-w-full block touch-none"
-                    />
-
-                    {/* Interactive Pixel-Aligned Before / After Split Comparison Overlay */}
-                    {showBeforeAfter && originalUploadedImage && (
-                      <div className="absolute inset-0 z-25 select-none">
-                        <canvas
-                          ref={beforeCanvasRef}
-                          className="absolute inset-0 w-full h-full pointer-events-none block"
-                          style={{ clipPath: `inset(0 ${100 - compareSplitPct}% 0 0)` }}
-                        />
-                        <div
-                          className="absolute top-0 bottom-0 w-0.5 bg-white shadow-[0_0_8px_rgba(0,0,0,0.6)] pointer-events-none"
-                          style={{ left: `${compareSplitPct}%` }}
-                        >
-                          <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-7 h-7 rounded-full bg-white text-zinc-900 shadow-lg border border-gray-200 flex items-center justify-center">
-                            <Columns2 className="w-3.5 h-3.5" />
-                          </div>
-                        </div>
-                        <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded bg-black/75 text-white text-[9px] font-bold tracking-wider uppercase pointer-events-none">
-                          Before
-                        </span>
-                        <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded bg-amber-600/90 text-white text-[9px] font-bold tracking-wider uppercase pointer-events-none">
-                          After
-                        </span>
-                        <input
-                          type="range"
-                          min={0}
-                          max={100}
-                          value={compareSplitPct}
-                          onChange={(e) => setCompareSplitPct(parseInt(e.target.value, 10))}
-                          aria-label="Before and After comparison slider"
-                          className="absolute inset-0 w-full h-full opacity-0 cursor-ew-resize z-30"
-                        />
-                      </div>
-                    )}
-
-                    {/* Floating brush cursor preview */}
-                    {!showBeforeAfter &&
-                      currentStep === "bg-clothes" &&
-                      bgMethod === "canvas" &&
-                      brushCursor &&
-                      (bgTool === "brush-erase" ||
-                        bgTool === "brush-restore" ||
-                        bgTool === "brush-protect" ||
-                        bgTool === "brush-unprotect") && (
-                        <div
-                          className="absolute rounded-full border border-dashed pointer-events-none z-30"
-                          style={{
-                            left: brushCursor.x,
-                            top: brushCursor.y,
-                            width: `${
-                              editorCanvasRef.current
-                                ? brushSize *
-                                  (editorCanvasRef.current.getBoundingClientRect().width /
-                                    editorCanvasRef.current.width)
-                                : brushSize
-                            }px`,
-                            height: `${
-                              editorCanvasRef.current
-                                ? brushSize *
-                                  (editorCanvasRef.current.getBoundingClientRect().width /
-                                    editorCanvasRef.current.width)
-                                : brushSize
-                            }px`,
-                            transform: "translate(-50%, -50%)",
-                            borderColor:
-                              bgTool === "brush-protect"
-                                ? "#10b981"
-                                : bgTool === "brush-unprotect"
-                                ? "#ef4444"
-                                : bgTool === "brush-restore"
-                                ? "#3b82f6"
-                                : "#ef4444",
-                            boxShadow:
-                              "0 0 0 1px rgba(0,0,0,0.45), inset 0 0 0 1px rgba(255,255,255,0.65)",
-                            backgroundColor:
-                              bgTool === "brush-protect"
-                                ? "rgba(16,185,129,0.15)"
-                                : bgTool === "brush-unprotect"
-                                ? "rgba(239,68,68,0.15)"
-                                : bgTool === "brush-restore"
-                                ? "rgba(59,130,246,0.15)"
-                                : "rgba(239,68,68,0.15)",
-                          }}
-                        />
-                      )}
-
-                    {/* AI Loading State Overlay */}
-                    {isAiLoading && (
-                      <div className="absolute inset-0 bg-black/75 flex flex-col items-center justify-center text-center p-4 backdrop-blur-xs z-30">
-                        <div className="relative mb-3">
-                          <div className="w-12 h-12 border-4 border-purple-500/20 border-t-purple-500 rounded-full animate-spin" />
-                          <Sparkles className="w-5 h-5 text-purple-400 absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" />
-                        </div>
-                        <span className="text-white text-xs font-bold uppercase tracking-wider">
-                          {aiActionLabel}
-                        </span>
-                        <span className="text-zinc-300 text-[10px] max-w-xs mt-1 leading-normal">
-                          Processing studio image on server. Usually completes in 10–15 seconds.
-                        </span>
-                      </div>
-                    )}
-
-                    {/* Local Neural Multi-Background Cutout Overlay */}
-                    {isAutoSegmenting && !isAiLoading && (
-                      <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center text-center p-4 backdrop-blur-[2px] z-30">
-                        <div className="relative mb-2.5">
-                          <div className="w-11 h-11 border-4 border-amber-500/25 border-t-amber-500 rounded-full animate-spin" />
-                          <Sparkles className="w-4 h-4 text-amber-400 absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" />
-                        </div>
-                        <span className="text-white text-xs font-bold uppercase tracking-wider">
-                          Smart Subject Cutout
-                        </span>
-                        <span className="text-zinc-300 text-[10px] max-w-xs mt-1 leading-normal">
-                          Detecting person &amp; removing multi-color background locally...
-                        </span>
-                      </div>
-                    )}
-
-                    {/* AR guidelines overlay */}
-                    {!showBeforeAfter && !(previewMatte && currentStep === "bg-clothes") && showArGuides && (currentStep === "crop" || currentStep === "bg-clothes") && (
-                      <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center select-none">
-                        <div className="absolute top-3.5 left-3.5 w-5 h-5 border-t-2 border-l-2 border-amber-400/70" />
-                        <div className="absolute top-3.5 right-3.5 w-5 h-5 border-t-2 border-r-2 border-amber-400/70" />
-                        <div className="absolute bottom-3.5 left-3.5 w-5 h-5 border-b-2 border-l-2 border-amber-400/70" />
-                        <div className="absolute bottom-3.5 right-3.5 w-5 h-5 border-b-2 border-r-2 border-amber-400/70" />
-
-                        <div className="absolute top-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5 bg-black/80 px-2.5 py-0.5 rounded-md border border-amber-400/40 text-[9px] font-mono font-bold tracking-wider text-amber-400 shadow-md whitespace-nowrap">
-                          <span>PASSPORT ALIGNMENT GUIDE</span>
-                        </div>
-
-                        <div className="w-[66%] h-[78%] border border-dashed border-amber-400/60 rounded-[50%/60%_60%_40%_40%] relative flex flex-col items-center justify-center">
-                          <div className="absolute left-[33.33%] top-0 bottom-0 border-l border-dashed border-amber-400/20" />
-                          <div className="absolute left-[50%] top-0 bottom-0 border-l border-dotted border-amber-400/45" />
-                          <div className="absolute left-[66.67%] top-0 bottom-0 border-l border-dashed border-amber-400/20" />
-
-                          <div className="absolute top-[33.33%] left-0 right-0 border-t-2 border-amber-400/80 flex justify-between px-2.5">
-                            <span className="text-[7px] font-mono text-amber-400 bg-black/75 px-1 rounded-sm border border-amber-400/20 -translate-y-1/2 font-extrabold uppercase tracking-wider">
-                              EYE LEVEL (1/3)
-                            </span>
-                            <span className="text-[7px] font-mono text-amber-400 bg-black/75 px-1 rounded-sm border border-amber-400/20 -translate-y-1/2 font-extrabold">
-                              33.3%
-                            </span>
-                          </div>
-
-                          <div className="absolute top-[66.67%] left-0 right-0 border-t-2 border-amber-400/80 flex justify-between px-2.5">
-                            <span className="text-[7px] font-mono text-amber-400 bg-black/75 px-1 rounded-sm border border-amber-400/20 -translate-y-1/2 font-extrabold uppercase tracking-wider">
-                              CHIN (2/3)
-                            </span>
-                            <span className="text-[7px] font-mono text-amber-400 bg-black/75 px-1 rounded-sm border border-amber-400/20 -translate-y-1/2 font-extrabold">
-                              66.7%
-                            </span>
-                          </div>
-
-                          <div className="absolute top-[33.33%] bottom-[33.33%] left-0 right-0 bg-emerald-500/10 dark:bg-emerald-500/5 border-y border-dashed border-emerald-400/50 flex items-center justify-center">
-                            <div className="bg-black/85 text-emerald-400 text-[8px] font-extrabold tracking-widest uppercase px-2 py-0.5 rounded-sm border border-emerald-400/30 shadow-sm">
-                              FACE ZONE
-                            </div>
-                          </div>
-
-                          <div className="absolute top-[16%] text-[8px] font-extrabold tracking-wider text-amber-400 bg-black/75 px-2 py-0.5 rounded-sm border border-amber-400/15">
-                            HEAD TOP
-                          </div>
-
-                          <div className="absolute bottom-[14%] text-[8px] font-extrabold tracking-wider text-amber-400 bg-black/75 px-2 py-0.5 rounded-sm border border-amber-400/15">
-                            SHOULDERS
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Pinned Bottom Quick Controls Toolbar (hidden during Full-Image Mouse Crop which has its own toolbar) */}
-                <div
-                  className={`${
-                    currentStep === "crop" && cropViewMode === "mouse-crop" ? "hidden" : "flex"
-                  } px-2.5 sm:px-4 py-1.5 sm:py-2 bg-slate-50/80 dark:bg-zinc-900 border-t border-slate-100 dark:border-zinc-800 shrink-0 flex-wrap items-center justify-center gap-1.5 sm:gap-2`}
-                >
-                  {/* ZOOM CONTROLS */}
-                  <div className="flex items-center gap-1 border-r border-slate-200 dark:border-zinc-800 pr-2">
-                    <button
-                      type="button"
-                      onClick={() => setCropScale((prev) => Math.max(30, prev - 5))}
-                      className="w-7 h-7 flex items-center justify-center bg-white hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-lg text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer"
-                      data-tip="Zoom Out"
-                      data-tip-pos="top"
-                      aria-label="Zoom Out"
-                    >
-                      <ZoomOut className="w-3.5 h-3.5" />
-                    </button>
-                    <span className="text-[11px] font-mono tabular-nums font-semibold text-slate-600 dark:text-zinc-400 min-w-[34px] text-center">
-                      {cropScale}%
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setCropScale((prev) => Math.min(500, prev + 5))}
-                      className="w-7 h-7 flex items-center justify-center bg-white hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-lg text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer"
-                      data-tip="Zoom In"
-                      data-tip-pos="top"
-                      aria-label="Zoom In"
-                    >
-                      <ZoomIn className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  {/* ROTATION CONTROLS */}
-                  <div className="flex items-center gap-1 border-r border-slate-200 dark:border-zinc-800 pr-2">
-                    <button
-                      type="button"
-                      onClick={() => setCropRotate((prev) => Math.max(-180, prev - 2))}
-                      className="w-7 h-7 flex items-center justify-center bg-white hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-lg text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer"
-                      data-tip="Rotate Left"
-                      data-tip-pos="top"
-                      aria-label="Rotate Left"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                    </button>
-                    <span className="text-[11px] font-mono tabular-nums font-semibold text-slate-600 dark:text-zinc-400 min-w-[26px] text-center">
-                      {cropRotate}°
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setCropRotate((prev) => Math.min(180, prev + 2))}
-                      className="w-7 h-7 flex items-center justify-center bg-white hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-lg text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer"
-                      data-tip="Rotate Right"
-                      data-tip-pos="top"
-                      aria-label="Rotate Right"
-                    >
-                      <RotateCw className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  {/* UNDO / REDO */}
-                  <div className="hidden sm:flex items-center gap-1 border-r border-slate-200 dark:border-zinc-800 pr-2">
-                    <button
-                      type="button"
-                      onClick={handlePassportUndo}
-                      disabled={!canPassportUndo}
-                      className={`w-7 h-7 flex items-center justify-center rounded-lg border transition-colors ${
-                        canPassportUndo
-                          ? "bg-white hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-zinc-800 cursor-pointer"
-                          : "bg-slate-50 dark:bg-zinc-950/30 text-slate-300 dark:text-zinc-700 border-slate-100 dark:border-zinc-800/50 cursor-not-allowed"
-                      }`}
-                      data-tip="Undo (Ctrl+Z)"
-                      data-tip-pos="top"
-                      aria-label="Undo"
-                    >
-                      <Undo className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handlePassportRedo}
-                      disabled={!canPassportRedo}
-                      className={`w-7 h-7 flex items-center justify-center rounded-lg border transition-colors ${
-                        canPassportRedo
-                          ? "bg-white hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-zinc-800 cursor-pointer"
-                          : "bg-slate-50 dark:bg-zinc-950/30 text-slate-300 dark:text-zinc-700 border-slate-100 dark:border-zinc-800/50 cursor-not-allowed"
-                      }`}
-                      data-tip="Redo (Ctrl+Y)"
-                      data-tip-pos="top"
-                      aria-label="Redo"
-                    >
-                      <Redo className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  {/* PREVIEW MATTE QUICK TOGGLE (Step 2) */}
-                  {currentStep === "bg-clothes" && (
-                    <button
-                      type="button"
-                      onClick={togglePreviewMatte}
-                      aria-pressed={previewMatte}
-                      className={`h-7 px-2.5 flex items-center justify-center gap-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
-                        previewMatte
-                          ? "bg-zinc-900 border-zinc-900 text-white dark:bg-zinc-100 dark:border-zinc-100 dark:text-zinc-950"
-                          : "bg-white hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-zinc-800"
-                      }`}
-                      data-tip="Matte Preview (M)"
-                      data-tip-pos="top"
-                    >
-                      <Contrast className="w-3.5 h-3.5" />
-                      <span>Matte</span>
-                    </button>
-                  )}
-
-                  {/* BEFORE / AFTER COMPARE */}
-                  {originalUploadedImage && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = !showBeforeAfter;
-                        setShowBeforeAfter(next);
-                        if (next) setPreviewMatte(false);
-                      }}
-                      className={`h-7 px-2.5 flex items-center justify-center gap-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
-                        showBeforeAfter
-                          ? "bg-amber-600 border-amber-600 text-white"
-                          : "bg-white hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-zinc-800"
-                      }`}
-                      data-tip="Before / After Compare"
-                      data-tip-pos="top"
-                    >
-                      <Columns2 className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Compare</span>
-                    </button>
-                  )}
-
-                  {/* GUIDELINES TOGGLE */}
-                  <button
-                    type="button"
-                    onClick={() => setShowArGuides((prev) => !prev)}
-                    className={`w-7 h-7 flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${
-                      showArGuides
-                        ? "bg-amber-600 border-amber-600 text-white"
-                        : "bg-white hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-zinc-800"
-                    }`}
-                    data-tip="Face Alignment Guides"
-                    data-tip-pos="top"
-                    aria-label="Toggle Face Alignment Guides"
-                  >
-                    <Grid className="w-3.5 h-3.5" />
-                  </button>
-
-                  {/* RESET ADJUSTMENTS */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      resetEditorStates();
-                    }}
-                    className="w-7 h-7 flex items-center justify-center bg-red-50 hover:bg-red-100 dark:bg-red-950/20 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400 border border-red-200/70 dark:border-red-900/40 rounded-lg transition-colors cursor-pointer"
-                    data-tip="Reset All Adjustments"
-                    data-tip-pos="top"
-                    data-tip-align="right"
-                    aria-label="Reset All Adjustments"
-                  >
-                    <RefreshCcw className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                {/* Pre-load containers for active & original uploaded image elements */}
-                <img
-                  ref={originalImgRef}
-                  src={imageBase64}
-                  className="hidden"
-                  alt="Active cache"
-                  onLoad={renderEditorCanvas}
-                />
-                {originalUploadedImage && (
-                  <img
-                    ref={originalUploadedImgRef}
-                    src={originalUploadedImage}
-                    className="hidden"
-                    alt="Original upload cache"
-                    onLoad={() => {
-                      if (showBeforeAfter) renderEditorCanvas();
-                    }}
-                  />
-                )}
-              </div>
+              <PassportCanvasStage
+                currentStep={currentStep}
+                selectedSize={selectedSize}
+                customSize={customSize}
+                activeToolHint={activeToolHint}
+                imageBase64={imageBase64}
+                originalUploadedImage={originalUploadedImage}
+                cropViewMode={cropViewMode}
+                setCropViewMode={setCropViewMode}
+                previewMatte={previewMatte}
+                setPreviewMatte={setPreviewMatte}
+                togglePreviewMatte={togglePreviewMatte}
+                showBeforeAfter={showBeforeAfter}
+                setShowBeforeAfter={setShowBeforeAfter}
+                compareSplitPct={compareSplitPct}
+                setCompareSplitPct={setCompareSplitPct}
+                bgMethod={bgMethod}
+                bgTool={bgTool}
+                brushCursor={brushCursor}
+                brushSize={brushSize}
+                isAiLoading={isAiLoading}
+                aiActionLabel={aiActionLabel}
+                isAutoSegmenting={isAutoSegmenting}
+                showArGuides={showArGuides}
+                setShowArGuides={setShowArGuides}
+                backgroundColor={backgroundColor}
+                cropScale={cropScale}
+                setCropScale={setCropScale}
+                cropRotate={cropRotate}
+                setCropRotate={setCropRotate}
+                fullCropLockAspect={fullCropLockAspect}
+                setFullCropLockAspect={setFullCropLockAspect}
+                fullCropRotation90={fullCropRotation90}
+                setFullCropRotation90={setFullCropRotation90}
+                lastFullCropRect={lastFullCropRect}
+                setLastFullCropRect={setLastFullCropRect}
+                handleApplyFullImageCrop={handleApplyFullImageCrop}
+                revertToOriginalImage={revertToOriginalImage}
+                handleCanvasMouseDown={handleCanvasMouseDown}
+                handleCanvasMouseMove={handleCanvasMouseMove}
+                handleCanvasMouseUp={handleCanvasMouseUp}
+                handleCanvasTouchStart={handleCanvasTouchStart}
+                handleCanvasTouchMove={handleCanvasTouchMove}
+                handleCanvasTouchEnd={handleCanvasTouchEnd}
+                handlePassportUndo={handlePassportUndo}
+                handlePassportRedo={handlePassportRedo}
+                canPassportUndo={canPassportUndo}
+                canPassportRedo={canPassportRedo}
+                resetEditorStates={resetEditorStates}
+                renderEditorCanvas={renderEditorCanvas}
+                fullCropStageRef={fullCropStageRef}
+                editorCanvasRef={editorCanvasRef}
+                beforeCanvasRef={beforeCanvasRef}
+                originalImgRef={originalImgRef}
+                originalUploadedImgRef={originalUploadedImgRef}
+              />
 
               {/* Hidden input for "+ Edit Next" multi-photo studio upload */}
               <input
