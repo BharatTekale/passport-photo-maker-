@@ -2,7 +2,11 @@ import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import {ErrorBoundary} from './components/ErrorBoundary.tsx';
+import {initClientTelemetry} from './utils/clientTelemetry.ts';
 import './index.css';
+
+// Report browser crashes to the server log (privacy-safe, de-duplicated, capped).
+initClientTelemetry();
 
 // Every deploy replaces hashed chunks and refreshes the service worker precache.
 // If an already-open tab lazily loads a tool chunk that no longer exists, reload

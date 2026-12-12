@@ -7,6 +7,7 @@
 
 import React from "react";
 import { AlertTriangle, Home, RefreshCcw, RotateCcw } from "lucide-react";
+import { reportClientError } from "../utils/clientTelemetry";
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -40,6 +41,12 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
       error,
       info.componentStack
     );
+    reportClientError({
+      type: "boundary",
+      message: error?.message || "React ErrorBoundary crash",
+      stack: `${error?.stack ?? ""}\n\nComponent stack:${info.componentStack ?? ""}`,
+      path: typeof window !== "undefined" ? window.location.pathname : "/",
+    });
   }
 
   private handleResetView = () => {

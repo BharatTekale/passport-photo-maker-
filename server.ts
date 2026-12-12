@@ -309,6 +309,97 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
+// Client error reports: low-volume, per-IP throttled, with a strict payload ceiling.
+// Mounted before the 30 MB image parser so a bad report can never allocate that much.
+const clientErrorRateLimitMap = new Map<string, number[]>();
+const CLIENT_ERROR_MAX_PER_WINDOW = 10;
+
+const CLIENT_ERROR_TYPES = new Set(["error", "unhandledrejection", "boundary"]);
+
+function clipClientErrorText(value: unknown, maxLength: number): string {
+  if (typeof value !== "string") return "";
+  return value
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+    .trim()
+    .slice(0, maxLength);
+}
+
+function clientErrorThrottle(req: Request, res: Response, next: NextFunction): void {
+  const now = Date.now();
+  const ip = req.ip || req.socket.remoteAddress || "unknown";
+
+  if (clientErrorRateLimitMap.size > 500) {
+    for (const [key, timestamps] of clientErrorRateLimitMap.entries()) {
+      const fresh = timestamps.filter((t) => now - t < RATE_LIMIT_WINDOW_MS);
+      if (fresh.length === 0) clientErrorRateLimitMap.delete(key);
+      else clientErrorRateLimitMap.set(key, fresh);
+    }
+  }
+
+  const recent = (clientErrorRateLimitMap.get(ip) || []).filter(
+    (t) => now - t < RATE_LIMIT_WINDOW_MS
+  );
+  if (recent.length >= CLIENT_ERROR_MAX_PER_WINDOW) {
+    // Silently accept so a spamming client cannot probe the limit.
+    res.status(204).end();
+    return;
+  }
+  recent.push(now);
+  clientErrorRateLimitMap.set(ip, recent);
+  next();
+}
+
+app.post(
+  "/api/client-error",
+  clientErrorThrottle,
+  express.json({ limit: "16kb" }),
+  (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const message = clipClientErrorText(body.message, 500);
+    if (!message) {
+      res.status(400).json({ error: "Client error report requires a message." });
+      return;
+    }
+
+    const type = CLIENT_ERROR_TYPES.has(String(body.type)) ? String(body.type) : "error";
+    const line = Number(body.line);
+    const column = Number(body.column);
+    const entry: Record<string, unknown> = {
+      level: "error",
+      event: "client_error",
+      type,
+      message,
+      path: clipClientErrorText(body.path, 200) || "/",
+    };
+    const source = clipClientErrorText(body.source, 200);
+    if (source) entry.source = source;
+    if (Number.isFinite(line) && line >= 0) entry.line = Math.trunc(line);
+    if (Number.isFinite(column) && column >= 0) entry.column = Math.trunc(column);
+    const stack = clipClientErrorText(body.stack, 2000);
+    if (stack) entry.stack = stack;
+
+    console.log(JSON.stringify(entry));
+    res.status(204).end();
+  }
+);
+
+// Oversized/invalid telemetry bodies must not reuse the image-specific message.
+app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
+  if (req.path === "/api/client-error") {
+    const type =
+      typeof err === "object" && err !== null && "type" in err
+        ? (err as { type?: unknown }).type
+        : undefined;
+    if (type === "entity.too.large") {
+      res.status(413).json({ error: "Client error report is too large." });
+    } else {
+      res.status(400).json({ error: "Invalid client error report." });
+    }
+    return;
+  }
+  next(err);
+});
+
 // Set up body parsers with generous limits for high-resolution images
 app.use(express.json({ limit: "30mb" }));
 app.use(express.urlencoded({ limit: "30mb", extended: true }));

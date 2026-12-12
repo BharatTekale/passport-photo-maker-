@@ -531,6 +531,32 @@ async function testLiveExpressApiAndSecurityHeaders() {
   });
   assert.equal(emptyPromptRes.status, 400, "Empty AI prompt must be rejected with 400");
 
+  // Client error telemetry: valid report -> 204, oversized -> 413, malformed JSON -> 400
+  const telemetryRes = await fetch(`${baseUrl}/api/client-error`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      type: "error",
+      message: "verify-suite telemetry probe",
+      path: "/verify?secret=1",
+      line: 3,
+      column: 9,
+    }),
+  });
+  assert.equal(telemetryRes.status, 204, "Valid client error report must return 204");
+  const oversizedRes = await fetch(`${baseUrl}/api/client-error`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ type: "error", message: "x".repeat(20_000) }),
+  });
+  assert.equal(oversizedRes.status, 413, "Oversized client error report must return 413");
+  const malformedRes = await fetch(`${baseUrl}/api/client-error`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{not-valid-json",
+  });
+  assert.equal(malformedRes.status, 400, "Malformed client error report must return 400");
+
   // Compression verification on HTML entry response (>1 KB)
   const htmlRes = await fetch(`${baseUrl}/`, {
     headers: { "Accept-Encoding": "gzip" },
@@ -538,7 +564,7 @@ async function testLiveExpressApiAndSecurityHeaders() {
   assert.equal(htmlRes.status, 200, "GET / must return 200");
   const htmlText = await htmlRes.text();
   assert.ok(htmlText.includes("application/ld+json"), "Live HTML must serve Schema.org JSON-LD");
-  console.log("PASS [15/19]: Live Express API Security Headers, Magic-Byte Rejection, 404 JSON & HTML Serving");
+  console.log("PASS [15/19]: Live Express API Security Headers, Client Telemetry, Magic-Byte Rejection, 404 JSON & HTML Serving");
 }
 
 async function testZipEntrySanitizationAndArchive() {
