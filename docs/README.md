@@ -66,8 +66,9 @@ message, stack, source file and page path — never photos or user input. Set
   fetched when the scanner opens, so splitting it further was not worth the regression risk.
 - 43 explicit `any` remain in UI/PDF components (pdf.js interop). The server and all pure helpers
   are fully typed.
-- `App.tsx` is still ~6.3k lines. Phase 1 (Dec 2026) extracted the upload stage, the crash-recovery
-  bar, the workspace skeleton and the passport constants. The editor and print panels stay inline
+- `App.tsx` is still ~6.0k lines. Phase 1 (Dec 2026) extracted the upload stage, the crash-recovery
+  bar, the workspace skeleton and the passport constants; phase 2 extracted the three mobile docks
+  (passport step dock, app tab dock, "More" sheet). The editor and print panels stay inline
   until their shared state is moved into a hook — that refactor needs its own test-backed change set.
 - The full Hindi UI translation is still pending; it needs a string-extraction and dictionary pass.
 

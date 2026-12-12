@@ -35,6 +35,9 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { StudioWorkspaceSkeleton } from "./components/studio/StudioWorkspaceSkeleton";
 import { CrashRecoveryBar } from "./components/studio/CrashRecoveryBar";
 import { PassportUploadStage } from "./components/passport/PassportUploadStage";
+import { PassportStepDock } from "./components/mobile/PassportStepDock";
+import { MobileAppDock } from "./components/mobile/MobileAppDock";
+import { MobileMoreSheet } from "./components/mobile/MobileMoreSheet";
 import { useTheme } from "./hooks/useTheme";
 import {
   PWAInstallButton,
@@ -145,15 +148,11 @@ import {
   CreditCard,
   LayoutGrid,
   Keyboard,
-  History,
   ScanFace,
   Lock,
   Unlock,
   Maximize2,
   Search,
-  ChevronUp,
-  MoreHorizontal,
-  Download,
 } from "lucide-react";
 
 export default function App() {
@@ -5933,74 +5932,31 @@ export default function App() {
               )}
             </div>
 
-            {/* NATIVE MOBILE BOTTOM APP ICON DOCK (Passport Photo Steps 1-4 + Expandable Tools Toggle — Zero Image Scrolling!) */}
-            <nav
-              aria-label="Passport Editor Tools"
-              className="order-3 md:hidden shrink-0 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border-t border-slate-200 dark:border-zinc-800 px-1 pt-1 pb-safe grid grid-cols-5 gap-0.5 rounded-t-xl"
-            >
-              {[
-                { id: "crop" as const, label: "Crop", icon: Crop },
-                { id: "bg-clothes" as const, label: "BG", icon: Layers },
-                { id: "adjust" as const, label: "Color", icon: Sliders },
-                { id: "print" as const, label: "Print", icon: Printer },
-              ].map((step) => {
-                const Icon = step.icon;
-                const isActive = currentStep === step.id;
-                return (
-                  <button
-                    key={step.id}
-                    type="button"
-                    onClick={() => {
-                      if (step.id === "print") {
-                        if (currentStep === "print") {
-                          setMobileToolsOpen((v) => !v);
-                          return;
-                        }
-                        renderEditorCanvas();
-                        const dataUrl = getEditorCanvasDataUrl();
-                        if (dataUrl) setFinalProcessedImage(dataUrl);
-                        setCurrentStep("print");
-                        setMobileToolsOpen(false);
-                        return;
-                      }
-                      if (currentStep === step.id) {
-                        setMobileToolsOpen((v) => !v);
-                      } else {
-                        setCurrentStep(step.id);
-                        setMobileToolsOpen(true);
-                      }
-                    }}
-                    className={`flex flex-col items-center justify-center py-1.5 rounded-lg transition-colors cursor-pointer ${
-                      isActive
-                        ? "text-amber-700 dark:text-amber-400 bg-amber-50/90 dark:bg-amber-950/40"
-                        : "text-slate-500 dark:text-zinc-400"
-                    }`}
-                  >
-                    <Icon className="w-4 h-4 mb-0.5" />
-                    <span className="text-[10px] font-bold leading-none">{step.label}</span>
-                  </button>
-                );
-              })}
-
-              <button
-                type="button"
-                onClick={() => setMobileToolsOpen((v) => !v)}
-                className={`flex flex-col items-center justify-center py-1.5 rounded-lg transition-colors cursor-pointer ${
-                  mobileToolsOpen
-                    ? "bg-amber-700 text-white"
-                    : "text-slate-600 dark:text-zinc-300 bg-slate-100/80 dark:bg-zinc-800/80"
-                }`}
-              >
-                {mobileToolsOpen ? (
-                  <ChevronDown className="w-4 h-4 mb-0.5" />
-                ) : (
-                  <ChevronUp className="w-4 h-4 mb-0.5" />
-                )}
-                <span className="text-[10px] font-bold leading-none">
-                  {mobileToolsOpen ? "Hide" : "Tools"}
-                </span>
-              </button>
-            </nav>
+            {/* NATIVE MOBILE BOTTOM APP ICON DOCK (Passport steps + tools toggle) */}
+            <PassportStepDock
+              currentStep={currentStep}
+              mobileToolsOpen={mobileToolsOpen}
+              onSelectStep={(step) => {
+                if (currentStep === step) {
+                  setMobileToolsOpen((v) => !v);
+                } else {
+                  setCurrentStep(step);
+                  setMobileToolsOpen(true);
+                }
+              }}
+              onSelectPrint={() => {
+                if (currentStep === "print") {
+                  setMobileToolsOpen((v) => !v);
+                  return;
+                }
+                renderEditorCanvas();
+                const dataUrl = getEditorCanvasDataUrl();
+                if (dataUrl) setFinalProcessedImage(dataUrl);
+                setCurrentStep("print");
+                setMobileToolsOpen(false);
+              }}
+              onToggleTools={() => setMobileToolsOpen((v) => !v)}
+            />
           </div>
         )}
         </ErrorBoundary>
@@ -6008,247 +5964,39 @@ export default function App() {
 
       {/* NATIVE MOBILE 5-TAB BOTTOM NAVIGATION DOCK (Home Hub & Passport Upload Screen) */}
       {(activeApp === "home" || (activeApp === "passport" && (currentStep === "upload" || !imageBase64))) && (
-        <nav
-          aria-label="Mobile app navigation"
-          className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border-t border-slate-200 dark:border-zinc-800 px-1.5 pt-1.5 pb-safe grid grid-cols-5 gap-1 shadow-[0_-6px_20px_rgba(0,0,0,0.08)]"
-        >
-          {[
-            { id: "home" as const, label: "Home", icon: LayoutGrid },
-            { id: "passport" as const, label: "Passport", icon: Printer },
-            { id: "pdf" as const, label: "PDF", icon: FileSignature },
-            { id: "id-scan" as const, label: "ID Scan", icon: CreditCard },
-          ].map((item) => {
-            const Icon = item.icon;
-            const isActive = activeApp === item.id && !showMobileMoreSheet;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setShowMobileMoreSheet(false);
-                  setActiveApp(item.id);
-                }}
-                className={`min-h-[46px] flex flex-col items-center justify-center py-1 rounded-xl transition-colors cursor-pointer ${
-                  isActive
-                    ? "text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40"
-                    : "text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200"
-                }`}
-              >
-                <Icon className="w-[18px] h-[18px] mb-0.5" />
-                <span className="text-[10px] font-bold leading-none">{item.label}</span>
-              </button>
-            );
-          })}
-
-          <button
-            type="button"
-            aria-expanded={showMobileMoreSheet}
-            aria-label="More studio tools and settings"
-            onClick={() => setShowMobileMoreSheet((v) => !v)}
-            className={`min-h-[46px] flex flex-col items-center justify-center py-1 rounded-xl transition-colors cursor-pointer ${
-              showMobileMoreSheet
-                ? "text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40"
-                : "text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200"
-            }`}
-          >
-            <MoreHorizontal className="w-[18px] h-[18px] mb-0.5" />
-            <span className="text-[10px] font-bold leading-none">More</span>
-          </button>
-        </nav>
+        <MobileAppDock
+          activeApp={activeApp}
+          moreSheetOpen={showMobileMoreSheet}
+          onSelectApp={(app) => {
+            setShowMobileMoreSheet(false);
+            setActiveApp(app);
+          }}
+          onToggleMore={() => setShowMobileMoreSheet((v) => !v)}
+        />
       )}
 
       {/* SLIDE-UP MOBILE "MORE" SHEET (AI Studio, Compressor, Reprints, Search, Theme & Shortcuts) */}
-      {showMobileMoreSheet && (
-        <div
-          className="md:hidden fixed inset-0 z-50 flex flex-col justify-end"
-          role="dialog"
-          aria-modal="true"
-          aria-label="More Studio Tools"
-        >
-          <button
-            type="button"
-            aria-label="Close More menu"
-            onClick={() => setShowMobileMoreSheet(false)}
-            className="absolute inset-0 bg-black/50 backdrop-blur-[2px]"
-          />
-          <div className="relative z-10 bg-white dark:bg-zinc-900 border-t border-slate-200 dark:border-zinc-800 rounded-t-3xl px-4 pt-2.5 pb-safe shadow-2xl max-h-[82dvh] overflow-y-auto">
-            <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-zinc-700 mx-auto mb-3" />
-            <div className="flex items-center justify-between mb-3">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-zinc-100">
-                  More Studio Tools
-                </h3>
-                <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                  AI Studio, Image Compressor &amp; Quick Utilities
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label="Close More menu"
-                onClick={() => setShowMobileMoreSheet(false)}
-                className="w-9 h-9 rounded-full bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Primary Creative Tools Grid */}
-            <div className="grid grid-cols-2 gap-2.5 mb-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowMobileMoreSheet(false);
-                  setActiveApp("image-studio");
-                }}
-                className="min-h-[68px] p-3 rounded-2xl border border-amber-200/80 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/30 flex items-center gap-2.5 text-left cursor-pointer active:scale-[0.98] transition-transform"
-              >
-                <div className="w-10 h-10 rounded-xl bg-amber-700 text-white flex items-center justify-center shrink-0 shadow-xs">
-                  <Wand2 className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-900 dark:text-zinc-100 truncate">
-                    AI Studio
-                  </div>
-                  <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
-                    AI Generate &amp; Edit
-                  </div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setShowMobileMoreSheet(false);
-                  setActiveApp("compress");
-                }}
-                className="min-h-[68px] p-3 rounded-2xl border border-emerald-200/80 dark:border-emerald-900/50 bg-emerald-50/70 dark:bg-emerald-950/30 flex items-center gap-2.5 text-left cursor-pointer active:scale-[0.98] transition-transform"
-              >
-                <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                  <Minimize2 className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-900 dark:text-zinc-100 truncate">
-                    Compress
-                  </div>
-                  <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
-                    Govt KB &amp; Batch
-                  </div>
-                </div>
-              </button>
-            </div>
-
-            {/* Studio Utilities List */}
-            <div className="space-y-1.5 mb-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowMobileMoreSheet(false);
-                  setShowCommandPalette(true);
-                }}
-                className="w-full min-h-[46px] px-3 py-2 rounded-xl border border-slate-200/80 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-950 flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-zinc-200 cursor-pointer"
-              >
-                <span className="flex items-center gap-2.5">
-                  <Search className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                  <span>Quick Jump / Search All Tools</span>
-                </span>
-                <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowMobileReprintsList((v) => !v)}
-                className="w-full min-h-[46px] px-3 py-2 rounded-xl border border-slate-200/80 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-950 flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-zinc-200 cursor-pointer"
-              >
-                <span className="flex items-center gap-2.5">
-                  <History className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                  <span>Quick Reprints ({mobileReprints.length})</span>
-                </span>
-                {showMobileReprintsList ? (
-                  <ChevronUp className="w-4 h-4 text-slate-400" />
-                ) : (
-                  <ChevronDown className="w-4 h-4 text-slate-400" />
-                )}
-              </button>
-
-              {showMobileReprintsList && (
-                <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-2 space-y-1.5">
-                  {mobileReprints.length === 0 ? (
-                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 text-center py-2">
-                      No recent print exports saved on this device yet.
-                    </p>
-                  ) : (
-                    mobileReprints.map((job) => (
-                      <div
-                        key={job.id}
-                        className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-zinc-900"
-                      >
-                        <div className="min-w-0">
-                          <div className="text-[11px] font-semibold text-slate-800 dark:text-zinc-200 truncate">
-                            {job.title}
-                          </div>
-                          <div className="text-[10px] text-slate-500 dark:text-zinc-400 truncate">
-                            {job.subtitle}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const url = URL.createObjectURL(job.blob);
-                            const link = document.createElement("a");
-                            link.href = url;
-                            link.download = job.filename;
-                            link.click();
-                            setTimeout(() => URL.revokeObjectURL(url), 5000);
-                          }}
-                          className="shrink-0 min-h-[36px] px-2.5 py-1 rounded-lg bg-amber-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
-                        >
-                          <Download className="w-3 h-3" />
-                          <span>Save</span>
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={() => toggleTheme()}
-                className="w-full min-h-[46px] px-3 py-2 rounded-xl border border-slate-200/80 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-950 flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-zinc-200 cursor-pointer"
-              >
-                <span className="flex items-center gap-2.5">
-                  {theme === "dark" ? (
-                    <Sun className="w-4 h-4 text-amber-500" />
-                  ) : (
-                    <Moon className="w-4 h-4 text-slate-600" />
-                  )}
-                  <span>
-                    Appearance: {theme === "dark" ? "Dark Mode" : "Light Mode"}
-                  </span>
-                </span>
-                <span className="text-[10.5px] font-bold text-amber-600 dark:text-amber-400">
-                  Switch
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setShowMobileMoreSheet(false);
-                  setShowShortcutHelp(true);
-                }}
-                className="w-full min-h-[46px] px-3 py-2 rounded-xl border border-slate-200/80 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-950 flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-zinc-200 cursor-pointer"
-              >
-                <span className="flex items-center gap-2.5">
-                  <Keyboard className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                  <span>Keyboard Shortcuts &amp; Tips</span>
-                </span>
-                <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <MobileMoreSheet
+        open={showMobileMoreSheet}
+        onClose={() => setShowMobileMoreSheet(false)}
+        onOpenApp={(app) => {
+          setShowMobileMoreSheet(false);
+          setActiveApp(app);
+        }}
+        onOpenCommandPalette={() => {
+          setShowMobileMoreSheet(false);
+          setShowCommandPalette(true);
+        }}
+        reprints={mobileReprints}
+        showReprints={showMobileReprintsList}
+        onToggleReprints={() => setShowMobileReprintsList((v) => !v)}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onOpenShortcuts={() => {
+          setShowMobileMoreSheet(false);
+          setShowShortcutHelp(true);
+        }}
+      />
 
       {/* Footer shown only outside active full-viewport studio workbenches */}
       {!isCompactStudioActive && (
