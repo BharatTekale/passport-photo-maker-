@@ -270,6 +270,7 @@ export function usePassportStudioController() {
   // Background removal / replacement states
   const [isBgRemoved, setIsBgRemoved] = useState(false);
   const [backgroundColor, setBackgroundColor] = useState(DEFAULT_BG_COLOR);
+  const [bgAutoMode, setBgAutoMode] = useState(true);
   const [autoBgRemove, setAutoBgRemove] = useState(true);
   const [tolerance, setTolerance] = useState(35);
   const [bgMethod, setBgMethod] = useState<"canvas" | "ai" | "none">("none");
@@ -731,6 +732,7 @@ export function usePassportStudioController() {
     setBgMethod("none");
     setBgTool("magic-wand");
     setBackgroundColor(DEFAULT_BG_COLOR);
+    setBgAutoMode(true);
     setAutoBgRemove(true);
     setBgColorDropdownOpen(false);
     setTolerance(35);
@@ -792,6 +794,7 @@ export function usePassportStudioController() {
               label: item.label,
               copies: item.copies,
               bgColor: item.bgColor,
+              bgMode: item.bgMode,
               dataBlob,
               rawBlob,
             });
@@ -808,6 +811,7 @@ export function usePassportStudioController() {
           cropX,
           cropY,
           backgroundColor,
+          bgAutoMode,
           nameDateStrip,
           filters,
           activeSheetPhotoId,
@@ -837,6 +841,7 @@ export function usePassportStudioController() {
     cropX,
     cropY,
     backgroundColor,
+    bgAutoMode,
     nameDateStrip,
     filters,
     sheetPhotos,
@@ -2803,14 +2808,23 @@ export function usePassportStudioController() {
 
     const effectiveBg = backgroundColor || DEFAULT_BG_COLOR;
     const hasSolidBackdrop = (autoBgRemove || isBgRemoved) && effectiveBg !== "transparent";
+    let resolvedBg = effectiveBg;
     let cutoutUrl: string | undefined;
 
     if (autoBgRemove && snapshot && effectiveBg !== "transparent") {
       try {
-        const result = await replaceStudioBackgroundWithCutout(snapshot, effectiveBg, 48);
+        const result = await replaceStudioBackgroundWithCutout(snapshot, effectiveBg, 48, {
+          smartAuto: bgAutoMode,
+        });
         if (result) {
           snapshot = result.dataUrl;
           cutoutUrl = result.cutoutUrl;
+          if (result.appliedColor) {
+            resolvedBg = result.appliedColor;
+            if (bgAutoMode && result.appliedColor !== backgroundColor) {
+              setBackgroundColor(result.appliedColor);
+            }
+          }
         }
       } catch {
         // Keep the crisp cropped photo even if the offline matte fails.
@@ -2847,7 +2861,7 @@ export function usePassportStudioController() {
             comp.height = out.height;
             const cCtx = comp.getContext("2d");
             if (cCtx) {
-              cCtx.fillStyle = effectiveBg;
+              cCtx.fillStyle = resolvedBg;
               cCtx.fillRect(0, 0, comp.width, comp.height);
               cCtx.drawImage(out, 0, 0);
               snapshot = comp.toDataURL("image/png");
@@ -2888,7 +2902,8 @@ export function usePassportStudioController() {
                   ...item,
                   dataUrl: snapshot,
                   cutoutUrl,
-                  bgColor: hasSolidBackdrop ? effectiveBg : undefined,
+                  bgColor: hasSolidBackdrop ? resolvedBg : undefined,
+                  bgMode: bgAutoMode ? "auto" : "manual",
                 }
               : item
           )
@@ -3333,6 +3348,7 @@ export function usePassportStudioController() {
     autoBgRemove,
     autoEnhance,
     backgroundColor,
+    bgAutoMode,
     beforeCanvasRef,
     bgColorDropdownOpen,
     bgColorDropdownRef,
@@ -3433,6 +3449,7 @@ export function usePassportStudioController() {
     setAutoBgRemove,
     setAutoEnhance,
     setBackgroundColor,
+    setBgAutoMode,
     setBgColorDropdownOpen,
     setBgMethod,
     setBgTool,

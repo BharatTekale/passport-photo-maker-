@@ -48,6 +48,7 @@ export function PassportStudioWorkspace(props: Controller) {
     autoBgRemove,
     autoEnhance,
     backgroundColor,
+    bgAutoMode,
     beforeCanvasRef,
     bgColorDropdownOpen,
     bgColorDropdownRef,
@@ -143,6 +144,7 @@ export function PassportStudioWorkspace(props: Controller) {
     setAutoBgRemove,
     setAutoEnhance,
     setBackgroundColor,
+    setBgAutoMode,
     setBgColorDropdownOpen,
     setBgMethod,
     setBgTool,
@@ -345,6 +347,8 @@ export function PassportStudioWorkspace(props: Controller) {
               customSize={customSize}
               backgroundColor={backgroundColor}
               setBackgroundColor={setBackgroundColor}
+              bgAutoMode={bgAutoMode}
+              setBgAutoMode={setBgAutoMode}
               autoBgRemove={autoBgRemove}
               setAutoBgRemove={setAutoBgRemove}
               borderWidthPx={borderWidthPx}
@@ -561,6 +565,8 @@ export function PassportStudioWorkspace(props: Controller) {
                     showCuttingLines={showCuttingLines}
                     backgroundColor={backgroundColor}
                     onChangeBackgroundColor={setBackgroundColor}
+                    bgAutoMode={bgAutoMode}
+                    onChangeBgAutoMode={setBgAutoMode}
                     filters={filters}
                     cropScale={cropScale}
                     cropRotate={cropRotate}

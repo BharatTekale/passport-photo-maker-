@@ -23,6 +23,7 @@ export interface SerializedSheetPhotoDraft {
   label: string;
   copies: number;
   bgColor?: string;
+  bgMode?: "auto" | "manual";
   dataBlob: Blob;
   rawBlob?: Blob;
 }
@@ -36,6 +37,7 @@ export interface PassportDraftPayload {
   cropX: number;
   cropY: number;
   backgroundColor: string;
+  bgAutoMode?: boolean;
   nameDateStrip: NameDateStripConfig;
   filters?: PhotoFilters;
   activeSheetPhotoId?: string | null;
@@ -54,6 +56,8 @@ export const QUICK_BG_COLORS = [
  * followed by the common White / Blue / Grey overrides.
  */
 export const DEFAULT_BG_COLOR = "#D32F2F";
+export const SMART_AUTO_RED_COLOR = "#D32F2F";
+export const SMART_AUTO_BLUE_COLOR = "#1976D2";
 export const DEFAULT_SHEET_GAP_MM = 2;
 export const DEFAULT_BORDER_WIDTH_PX = 2;
 export const DEFAULT_BORDER_COLOR = "#000000";

@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import type { PassportSize } from "../../types";
 import { PRINT_BG_COLORS } from "../../constants/passportStudio";
+import { getStudioBgDisplayName } from "../../utils/dressColor";
 
 type PassportStep = "upload" | "crop" | "bg-clothes" | "adjust" | "print";
 type AdvancedTab = "crop" | "bg" | "adjust";
@@ -20,6 +21,8 @@ interface QuickReadySidebarProps {
   customSize: { widthMm: number; heightMm: number };
   backgroundColor: string;
   setBackgroundColor: (value: string) => void;
+  bgAutoMode: boolean;
+  setBgAutoMode: (next: boolean) => void;
   autoBgRemove: boolean;
   setAutoBgRemove: (value: boolean) => void;
   borderWidthPx: number;
@@ -98,6 +101,8 @@ export function QuickReadySidebar({
   customSize,
   backgroundColor,
   setBackgroundColor,
+  bgAutoMode,
+  setBgAutoMode,
   autoBgRemove,
   setAutoBgRemove,
   borderWidthPx,
@@ -183,23 +188,52 @@ export function QuickReadySidebar({
       <div className="p-3 sm:p-3.5 space-y-3.5 flex-1 overflow-y-auto">
         {/* Background Colour */}
         <div className="space-y-2">
-          <div className="flex items-center gap-1.5">
-            <span
-              className="w-3.5 h-3.5 rounded-full border border-slate-300 dark:border-zinc-600 shadow-inner"
-              style={{ backgroundColor }}
-            />
-            <span className="text-[11.5px] font-bold text-slate-800 dark:text-zinc-100">
-              Background Color
-            </span>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span
+                className="w-3.5 h-3.5 rounded-full border border-slate-300 dark:border-zinc-600 shadow-inner shrink-0"
+                style={{ backgroundColor }}
+              />
+              <span className="text-[11.5px] font-bold text-slate-800 dark:text-zinc-100 truncate">
+                Background Color
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setBgAutoMode(true)}
+              aria-label="Smart Auto background"
+              aria-pressed={bgAutoMode}
+              title="Automatically choose contrasting Studio Blue or Red from outfit colour"
+              className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-[10px] font-bold border transition-all cursor-pointer shrink-0 ${
+                bgAutoMode
+                  ? "border-amber-500 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 ring-2 ring-amber-500/20"
+                  : "border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 text-slate-600 dark:text-zinc-400 hover:border-slate-300 dark:hover:border-zinc-600"
+              }`}
+            >
+              <Sparkles className="w-3 h-3 shrink-0" />
+              <span>
+                {bgAutoMode ? `Auto (${getStudioBgDisplayName(backgroundColor)})` : "Smart Auto"}
+              </span>
+              {bgAutoMode && (
+                <span
+                  className="w-2.5 h-2.5 rounded-full border border-white/80 dark:border-zinc-900 shadow-xs shrink-0"
+                  style={{ backgroundColor }}
+                />
+              )}
+            </button>
           </div>
           <div className="grid grid-cols-5 gap-1.5">
             {PRINT_BG_COLORS.map((color) => {
-              const active = backgroundColor.toLowerCase() === color.val.toLowerCase();
+              const active =
+                !bgAutoMode && backgroundColor.toLowerCase() === color.val.toLowerCase();
               return (
                 <button
                   key={color.val}
                   type="button"
-                  onClick={() => setBackgroundColor(color.val)}
+                  onClick={() => {
+                    setBgAutoMode(false);
+                    setBackgroundColor(color.val);
+                  }}
                   aria-label={`${color.label} background`}
                   aria-pressed={active}
                   className="flex flex-col items-center gap-1 cursor-pointer group"
@@ -233,7 +267,7 @@ export function QuickReadySidebar({
             <label className="flex flex-col items-center gap-1 cursor-pointer group">
               <span
                 className={`relative w-9 h-9 rounded-full border-2 flex items-center justify-center overflow-hidden transition-all ${
-                  !isPresetColor
+                  !bgAutoMode && !isPresetColor
                     ? "border-amber-500 ring-2 ring-amber-500/25 scale-105"
                     : "border-slate-200 dark:border-zinc-700 group-hover:scale-105"
                 }`}
@@ -248,7 +282,10 @@ export function QuickReadySidebar({
                 <input
                   type="color"
                   value={isPresetColor ? "#8b5cf6" : backgroundColor}
-                  onChange={(e) => setBackgroundColor(e.target.value)}
+                  onChange={(e) => {
+                    setBgAutoMode(false);
+                    setBackgroundColor(e.target.value);
+                  }}
                   aria-label="Pick a custom background colour"
                   className="absolute inset-0 opacity-0 cursor-pointer"
                 />

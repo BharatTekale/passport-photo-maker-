@@ -55,6 +55,8 @@ export interface SheetPhotoItem {
   copies: number;
   /** Per-photo flat background colour override (defaults to the studio default red). */
   bgColor?: string;
+  /** Whether this photo uses Smart Dress-Aware Auto BG or a manual override. */
+  bgMode?: "auto" | "manual";
 }
 
 export type GovtPresetCategory =

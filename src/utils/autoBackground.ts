@@ -12,6 +12,8 @@ import {
   segmentPortraitNeural,
   writeNeuralMatteToMaskPixels,
 } from "./neuralSegmentation";
+import { detectDressContrastFromPixels } from "./dressColor";
+import { SMART_AUTO_RED_COLOR } from "../constants/passportStudio";
 
 interface Rgb {
   r: number;
@@ -151,6 +153,21 @@ function narrowToDominantSeeds(seeds: Rgb[], maxDistance = 92): Rgb[] {
 export interface StudioBackgroundResult {
   dataUrl: string;
   cutoutUrl?: string;
+  appliedColor?: string;
+}
+
+/** Sample the torso pixels of a cutout canvas and pick the best contrasting studio BG. */
+export function detectDressContrastOnCanvas(subjectCanvas: HTMLCanvasElement): string {
+  const ctx = subjectCanvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx || subjectCanvas.width < 4 || subjectCanvas.height < 4) {
+    return SMART_AUTO_RED_COLOR;
+  }
+  try {
+    const imgData = ctx.getImageData(0, 0, subjectCanvas.width, subjectCanvas.height);
+    return detectDressContrastFromPixels(imgData.data, subjectCanvas.width, subjectCanvas.height).color;
+  } catch {
+    return SMART_AUTO_RED_COLOR;
+  }
 }
 
 /**
@@ -501,13 +518,40 @@ export async function compositeCutoutOnBackground(
 }
 
 /**
- * Replace any portrait or flat studio backdrop with a solid colour and return
- * both the flattened data URL and a reusable transparent cutout URL.
+ * Run Smart Dress-Aware detection on an already-extracted transparent cutout
+ * PNG and composite it onto the recommended contrasting studio background.
+ */
+export async function resolveAutoBackgroundFromCutout(
+  cutoutUrl: string
+): Promise<StudioBackgroundResult | null> {
+  const img = await loadImageElement(cutoutUrl);
+  if (!img) return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(img, 0, 0);
+  const chosenColor = detectDressContrastOnCanvas(canvas);
+  const flattened = compositeSubjectOnSolidColor(canvas, chosenColor);
+  if (!flattened) return null;
+  return {
+    dataUrl: flattened.toDataURL("image/png"),
+    cutoutUrl,
+    appliedColor: chosenColor,
+  };
+}
+
+/**
+ * Replace any portrait or flat studio backdrop with a solid colour (or Smart
+ * Dress-Aware auto colour when `options.smartAuto` is true) and return both
+ * the flattened data URL and a reusable transparent cutout URL.
  */
 export async function replaceStudioBackgroundWithCutout(
   dataUrl: string,
   targetColor: string,
-  tolerance = 46
+  tolerance = 46,
+  options?: { smartAuto?: boolean }
 ): Promise<StudioBackgroundResult | null> {
   const img = await loadImageElement(dataUrl);
   if (!img) return null;
@@ -521,12 +565,21 @@ export async function replaceStudioBackgroundWithCutout(
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
   const cutout = await extractStudioCutoutCanvas(canvas, tolerance);
-  if (!cutout) return { dataUrl };
-  const flattened = compositeSubjectOnSolidColor(cutout, targetColor);
+  if (!cutout) {
+    return {
+      dataUrl,
+      appliedColor: options?.smartAuto ? SMART_AUTO_RED_COLOR : targetColor,
+    };
+  }
+  const chosenColor = options?.smartAuto
+    ? detectDressContrastOnCanvas(cutout)
+    : targetColor;
+  const flattened = compositeSubjectOnSolidColor(cutout, chosenColor);
   if (!flattened) return { dataUrl };
   return {
     dataUrl: flattened.toDataURL("image/png"),
     cutoutUrl: cutout.toDataURL("image/png"),
+    appliedColor: chosenColor,
   };
 }
 
@@ -550,6 +603,7 @@ export async function renderPhotoWithStudioBackground(options: {
   widthMm: number;
   heightMm: number;
   color: string;
+  smartAuto?: boolean;
   zoom?: number;
   offsetX?: number;
   offsetY?: number;
@@ -561,6 +615,7 @@ export async function renderPhotoWithStudioBackground(options: {
     widthMm,
     heightMm,
     color,
+    smartAuto = false,
     zoom = 1,
     offsetX = 0,
     offsetY = 0,
@@ -582,7 +637,8 @@ export async function renderPhotoWithStudioBackground(options: {
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) return null;
 
-  ctx.fillStyle = color;
+  const prefill = smartAuto ? SMART_AUTO_RED_COLOR : color;
+  ctx.fillStyle = prefill;
   ctx.fillRect(0, 0, targetW, targetH);
 
   const safeZoom = clamp(Number(zoom) || 1, 0.5, 4);
@@ -602,15 +658,20 @@ export async function renderPhotoWithStudioBackground(options: {
 
   const cutout = await extractStudioCutoutCanvas(canvas, tolerance);
   if (!cutout) {
-    return { dataUrl: canvas.toDataURL("image/png") };
+    return {
+      dataUrl: canvas.toDataURL("image/png"),
+      appliedColor: prefill,
+    };
   }
-  const flattened = compositeSubjectOnSolidColor(cutout, color);
+  const chosenColor = smartAuto ? detectDressContrastOnCanvas(cutout) : color;
+  const flattened = compositeSubjectOnSolidColor(cutout, chosenColor);
   if (!flattened) {
-    return { dataUrl: canvas.toDataURL("image/png") };
+    return { dataUrl: canvas.toDataURL("image/png"), appliedColor: chosenColor };
   }
   return {
     dataUrl: flattened.toDataURL("image/png"),
     cutoutUrl: cutout.toDataURL("image/png"),
+    appliedColor: chosenColor,
   };
 }
 

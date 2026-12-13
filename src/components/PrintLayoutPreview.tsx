@@ -37,6 +37,7 @@ import {
   Loader2,
   ArrowRight,
   RotateCcw,
+  Sparkles,
 } from "lucide-react";
 import {
   compositeCutoutOnBackground,
@@ -45,8 +46,11 @@ import {
   recolorFlatBackground,
   renderPhotoWithSolidBackground,
   renderPhotoWithStudioBackground,
+  replaceStudioBackgroundWithCutout,
+  resolveAutoBackgroundFromCutout,
 } from "../utils/autoBackground";
 import { detectPortraitFramingBox } from "../utils/neuralSegmentation";
+import { getStudioBgDisplayName } from "../utils/dressColor";
 import { DEFAULT_BG_COLOR, PRINT_BG_COLORS } from "../constants/passportStudio";
 
 interface PrintLayoutPreviewProps {
@@ -62,6 +66,8 @@ interface PrintLayoutPreviewProps {
   /** Current global backdrop colour, used by quick switchers and new photos. */
   backgroundColor: string;
   onChangeBackgroundColor: (color: string) => void;
+  bgAutoMode: boolean;
+  onChangeBgAutoMode: (auto: boolean) => void;
   filters: PhotoFilters;
   cropScale: number;
   cropRotate: number;
@@ -203,6 +209,7 @@ function QuickCropModal({
   photoWmm,
   photoHmm,
   bgColor,
+  bgAutoMode,
   borderWidthPx,
   onCancel,
   onAdd,
@@ -211,6 +218,7 @@ function QuickCropModal({
   photoWmm: number;
   photoHmm: number;
   bgColor: string;
+  bgAutoMode: boolean;
   borderWidthPx: number;
   onCancel: () => void;
   onAdd: (payload: {
@@ -218,6 +226,7 @@ function QuickCropModal({
     rawSourceUrl: string;
     cutoutUrl?: string;
     bgColor: string;
+    bgMode: "auto" | "manual";
   }) => void;
 }) {
   const [zoom, setZoom] = useState(100);
@@ -309,6 +318,7 @@ function QuickCropModal({
         widthMm: photoWmm,
         heightMm: photoHmm,
         color: bgColor,
+        smartAuto: bgAutoMode,
         zoom: zoom / 100,
         offsetX,
         offsetY,
@@ -318,7 +328,8 @@ function QuickCropModal({
         dataUrl: processed?.dataUrl || sourceUrl,
         rawSourceUrl: sourceUrl,
         cutoutUrl: processed?.cutoutUrl,
-        bgColor,
+        bgColor: processed?.appliedColor || bgColor,
+        bgMode: bgAutoMode ? "auto" : "manual",
       });
     } finally {
       setIsPreparing(false);
@@ -339,7 +350,7 @@ function QuickCropModal({
           <div>
             <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">Quick Crop</h3>
             <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
-              {photoWmm} × {photoHmm} mm frame · auto BG
+              {photoWmm} × {photoHmm} mm frame · {bgAutoMode ? "Smart Auto BG" : "auto BG"}
               {borderWidthPx > 0 ? ` & ${borderWidthPx}px black border` : ""}
             </p>
           </div>
@@ -593,6 +604,8 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
   showCuttingLines,
   backgroundColor,
   onChangeBackgroundColor,
+  bgAutoMode,
+  onChangeBgAutoMode,
   cropScale: _cropScale,
   sheetPhotos,
   activeSheetPhotoId,
@@ -1032,6 +1045,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     rawSourceUrl: string;
     cutoutUrl?: string;
     bgColor: string;
+    bgMode: "auto" | "manual";
   }) => {
     setIsAddingPhotos(true);
     try {
@@ -1046,6 +1060,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                   dataUrl: processedImage,
                   copies: Math.min(8, maxAllowedPhotos),
                   bgColor: backgroundColor,
+                  bgMode: (bgAutoMode ? "auto" : "manual") as "auto" | "manual",
                 },
               ];
 
@@ -1056,6 +1071,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
           rawSourceUrl: payload.rawSourceUrl,
           cutoutUrl: payload.cutoutUrl,
           bgColor: payload.bgColor,
+          bgMode: payload.bgMode,
           copies: 1,
         };
 
@@ -1088,7 +1104,16 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
   const handlePhotoBgChange = async (photoId: string, color: string) => {
     const target = resolvedPhotos.find((photo) => photo.id === photoId);
     if (!target) return;
-    await recolorPhotos([target], color);
+    await recolorPhotos([target], color, { smartAuto: false });
+  };
+
+  /** Re-run Smart Dress-Aware Auto Background for a single photo on the sheet. */
+  const handlePhotoAutoBg = async (photoId: string) => {
+    const target = resolvedPhotos.find((photo) => photo.id === photoId);
+    if (!target) return;
+    await recolorPhotos([target], target.bgColor || backgroundColor || DEFAULT_BG_COLOR, {
+      smartAuto: true,
+    });
   };
 
   /**
@@ -1097,39 +1122,92 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
    * pills can still override a single photo afterwards.
    */
   const handleSheetBgChange = async (color: string) => {
+    onChangeBgAutoMode(false);
     onChangeBackgroundColor(color);
-    await recolorPhotos(resolvedPhotos, color);
+    await recolorPhotos(resolvedPhotos, color, { smartAuto: false });
+  };
+
+  /** Run Smart Dress-Aware Auto Background independently for each photo on the sheet. */
+  const handleSheetAutoBg = async () => {
+    onChangeBgAutoMode(true);
+    await recolorPhotos(resolvedPhotos, backgroundColor || DEFAULT_BG_COLOR, { smartAuto: true });
   };
 
   /** Recolour photos in place (reusable cutout first, existing crop second, raw source as fallback). */
-  const recolorPhotos = async (photos: SheetPhotoItem[], color: string) => {
+  const recolorPhotos = async (
+    photos: SheetPhotoItem[],
+    color: string,
+    options?: { smartAuto?: boolean }
+  ) => {
+    const useSmartAuto = Boolean(options?.smartAuto);
     const updates = await Promise.all(
       photos.map(async (photo) => {
         let nextUrl: string | null = null;
         let nextCutout = photo.cutoutUrl;
-        if (photo.cutoutUrl) {
-          nextUrl = await compositeCutoutOnBackground(photo.cutoutUrl, color);
-        }
-        if (!nextUrl) {
-          const img = await loadImageElement(photo.dataUrl);
-          if (img) {
-            const canvas = recolorFlatBackground(img, color);
-            if (canvas) nextUrl = canvas.toDataURL("image/png");
+        let appliedColor = color;
+
+        if (useSmartAuto) {
+          if (photo.cutoutUrl) {
+            const resolved = await resolveAutoBackgroundFromCutout(photo.cutoutUrl);
+            if (resolved) {
+              nextUrl = resolved.dataUrl;
+              nextCutout = resolved.cutoutUrl;
+              appliedColor = resolved.appliedColor || color;
+            }
+          }
+          if (!nextUrl && photo.rawSourceUrl) {
+            const rendered = await renderPhotoWithStudioBackground({
+              sourceUrl: photo.rawSourceUrl,
+              widthMm: photoW,
+              heightMm: photoH,
+              color,
+              smartAuto: true,
+            });
+            if (rendered) {
+              nextUrl = rendered.dataUrl;
+              if (rendered.cutoutUrl) nextCutout = rendered.cutoutUrl;
+              appliedColor = rendered.appliedColor || color;
+            }
+          }
+          if (!nextUrl && photo.dataUrl) {
+            const replaced = await replaceStudioBackgroundWithCutout(photo.dataUrl, color, 48, {
+              smartAuto: true,
+            });
+            if (replaced) {
+              nextUrl = replaced.dataUrl;
+              nextCutout = replaced.cutoutUrl;
+              appliedColor = replaced.appliedColor || color;
+            }
+          }
+        } else {
+          if (photo.cutoutUrl) {
+            nextUrl = await compositeCutoutOnBackground(photo.cutoutUrl, color);
+          }
+          if (!nextUrl) {
+            const img = await loadImageElement(photo.dataUrl);
+            if (img) {
+              const canvas = recolorFlatBackground(img, color);
+              if (canvas) nextUrl = canvas.toDataURL("image/png");
+            }
+          }
+          if (!nextUrl && photo.rawSourceUrl) {
+            const rendered = await renderPhotoWithStudioBackground({
+              sourceUrl: photo.rawSourceUrl,
+              widthMm: photoW,
+              heightMm: photoH,
+              color,
+            });
+            nextUrl = rendered?.dataUrl ?? null;
+            if (rendered?.cutoutUrl) nextCutout = rendered.cutoutUrl;
           }
         }
-        if (!nextUrl && photo.rawSourceUrl) {
-          const rendered = await renderPhotoWithStudioBackground({
-            sourceUrl: photo.rawSourceUrl,
-            widthMm: photoW,
-            heightMm: photoH,
-            color,
-          });
-          nextUrl = rendered?.dataUrl ?? null;
-          if (rendered?.cutoutUrl) nextCutout = rendered.cutoutUrl;
-        }
-        return { id: photo.id, nextUrl, nextCutout };
+        return { id: photo.id, nextUrl, nextCutout, appliedColor };
       })
     );
+
+    if (useSmartAuto && updates.length === 1 && resolvedPhotos.length === 1 && updates[0]?.nextUrl) {
+      onChangeBackgroundColor(updates[0].appliedColor);
+    }
 
     onUpdateSheetPhotos((prev) => {
       const base = prev.length > 0 ? prev : resolvedPhotos;
@@ -1140,7 +1218,8 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
               ...item,
               dataUrl: update.nextUrl,
               cutoutUrl: update.nextCutout ?? item.cutoutUrl,
-              bgColor: color,
+              bgColor: update.appliedColor,
+              bgMode: useSmartAuto ? "auto" : "manual",
             }
           : item;
       });
@@ -1730,13 +1809,52 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
               </div>
             )}
 
-            {/* Background Quick Switcher (Red is the studio default + Custom colour picker) */}
+            {/* Background Quick Switcher (Smart Auto default + Red/White/Blue/Grey + Custom) */}
             <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800">
               <span className="pl-1 text-[10px] font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wide">
                 BG
               </span>
+              <button
+                type="button"
+                onClick={() => void handleSheetAutoBg()}
+                aria-label="Smart Auto background"
+                aria-pressed={bgAutoMode}
+                title="Smart Auto: detects dress colour per photo and picks contrasting Studio Blue or Red"
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold border transition-all cursor-pointer whitespace-nowrap ${
+                  bgAutoMode
+                    ? "border-amber-500 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 shadow-xs"
+                    : "border-transparent text-slate-600 dark:text-zinc-300 hover:bg-slate-200/70 dark:hover:bg-zinc-800"
+                }`}
+              >
+                <Sparkles className="w-2.5 h-2.5 shrink-0" />
+                <span>
+                  {bgAutoMode
+                    ? (() => {
+                        const autoColors = Array.from(
+                          new Set(
+                            resolvedPhotos
+                              .filter((p) => p.bgMode === "auto" || resolvedPhotos.length === 1)
+                              .map((p) => getStudioBgDisplayName(p.bgColor || backgroundColor))
+                          )
+                        );
+                        return autoColors.length > 1
+                          ? "Auto (Multi)"
+                          : `Auto (${autoColors[0] || getStudioBgDisplayName(backgroundColor)})`;
+                      })()
+                    : "Auto"}
+                </span>
+                {bgAutoMode && (
+                  <span
+                    className="w-2.5 h-2.5 rounded-full border border-white/80 dark:border-zinc-900 shrink-0"
+                    style={{
+                      backgroundColor: resolvedPhotos[0]?.bgColor || backgroundColor,
+                    }}
+                  />
+                )}
+              </button>
               {PRINT_BG_COLORS.map((color) => {
-                const active = backgroundColor.toLowerCase() === color.val.toLowerCase();
+                const active =
+                  !bgAutoMode && backgroundColor.toLowerCase() === color.val.toLowerCase();
                 return (
                   <button
                     key={color.val}
@@ -1757,7 +1875,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
               <label
                 title="Pick custom background colour for sheet"
                 className={`relative w-6 h-6 rounded-full border-2 flex items-center justify-center overflow-hidden cursor-pointer transition-all ${
-                  !isPresetBgColor
+                  !bgAutoMode && !isPresetBgColor
                     ? "border-amber-500 ring-2 ring-amber-500/25"
                     : "border-slate-300 dark:border-zinc-700 hover:scale-105"
                 }`}
@@ -2007,16 +2125,37 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                     </button>
                   </div>
                   <div className="flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() => void handlePhotoAutoBg(photo.id)}
+                      aria-label={`${photo.label} Smart Auto background`}
+                      aria-pressed={photo.bgMode === "auto"}
+                      title={`Smart Auto background for ${photo.label}`}
+                      className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded text-[8.5px] font-bold border transition-all cursor-pointer ${
+                        photo.bgMode === "auto"
+                          ? "border-amber-500 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200"
+                          : "border-slate-200 dark:border-zinc-700 text-slate-500 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800"
+                      }`}
+                    >
+                      <Sparkles className="w-2 h-2" />
+                      <span>
+                        {photo.bgMode === "auto"
+                          ? getStudioBgDisplayName(photo.bgColor || backgroundColor)
+                          : "Auto"}
+                      </span>
+                    </button>
                     {PRINT_BG_COLORS.map((color) => {
                       const active =
+                        photo.bgMode !== "auto" &&
                         (photo.bgColor || backgroundColor).toLowerCase() ===
-                        color.val.toLowerCase();
+                          color.val.toLowerCase();
                       return (
                         <button
                           key={color.val}
                           type="button"
-                          onClick={() => handlePhotoBgChange(photo.id, color.val)}
+                          onClick={() => void handlePhotoBgChange(photo.id, color.val)}
                           aria-label={`${photo.label} ${color.label} background`}
+                          aria-pressed={active}
                           className={`w-2.5 h-2.5 rounded-full border transition-transform cursor-pointer ${
                             active
                               ? "border-amber-500 ring-1 ring-amber-500/40 scale-110"
@@ -2177,6 +2316,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
             photoWmm={photoW}
             photoHmm={photoH}
             bgColor={backgroundColor || DEFAULT_BG_COLOR}
+            bgAutoMode={bgAutoMode}
             borderWidthPx={borderWidthPx}
             onCancel={handleQuickCropCancel}
             onAdd={handleQuickCropAdd}

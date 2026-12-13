@@ -48,6 +48,7 @@ export default function App() {
     setActiveApp,
     setActiveSheetPhotoId,
     setBackgroundColor,
+    setBgAutoMode,
     setCropRotate,
     setCropScale,
     setCropX,
@@ -143,6 +144,7 @@ export default function App() {
                     label: sp.label,
                     copies: sp.copies,
                     bgColor: sp.bgColor,
+                    bgMode: sp.bgMode,
                     dataUrl: spDataUrl,
                     rawSourceUrl: spRawUrl,
                   });
@@ -164,6 +166,9 @@ export default function App() {
               setCropX(rec.payload.cropX || 0);
               setCropY(rec.payload.cropY || 0);
               if (rec.payload.backgroundColor) setBackgroundColor(rec.payload.backgroundColor);
+              if (typeof rec.payload.bgAutoMode === "boolean") {
+                setBgAutoMode(rec.payload.bgAutoMode);
+              }
               if (rec.payload.nameDateStrip) setNameDateStrip(rec.payload.nameDateStrip);
               if (rec.payload.filters) setFilters(rec.payload.filters);
               setCurrentStep(
