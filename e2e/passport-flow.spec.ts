@@ -64,6 +64,10 @@ test("2-step 1-click print preview, header re-entry, border options & multi-phot
     "aria-checked",
     "true"
   );
+  await expect(page.getByRole("switch", { name: /Auto HD Enhance/i })).toHaveAttribute(
+    "aria-checked",
+    "true"
+  );
   await expect(page.getByRole("button", { name: /Advanced Edit/i })).toHaveAttribute(
     "aria-expanded",
     "false"
@@ -77,6 +81,8 @@ test("2-step 1-click print preview, header re-entry, border options & multi-phot
   await expect(page.getByRole("button", { name: "Smart Auto background" })).toHaveText(
     /Auto \(Blue\)/i
   );
+  // 192x192 low-res source triggers Tier 1 Auto-HD badge & >= 600x771 upscaling
+  await expect(page.getByTestId("hd-enhanced-badge")).toHaveText(/HD Enhanced/i);
 
   const sampleSheetCell = async (col: number, row: number) =>
     page.evaluate(
@@ -132,6 +138,13 @@ test("2-step 1-click print preview, header re-entry, border options & multi-phot
   await expect(dialog).toBeVisible({ timeout: 10_000 });
   await dialog.getByRole("button", { name: /Add to Sheet/i }).click();
 
+  await expect(page.getByText(/8 Photos \(2 sets\)/i)).toBeVisible({ timeout: 15_000 });
+
+  // Multi-Photo pill card exposes an Edit button that opens Step 1 with Update & Return CTA
+  await page.getByRole("button", { name: "Edit Photo B" }).click();
+  const updateReturnBtn = page.getByRole("button", { name: /Update & Return to Preview/i }).first();
+  await expect(updateReturnBtn).toBeVisible({ timeout: 10_000 });
+  await updateReturnBtn.click();
   await expect(page.getByText(/8 Photos \(2 sets\)/i)).toBeVisible({ timeout: 15_000 });
 
   // Per-photo BG swap on Photo B -> White, while Photo A stays Studio Blue

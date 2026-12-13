@@ -47,6 +47,7 @@ export function PassportStudioWorkspace(props: Controller) {
     aiError,
     autoBgRemove,
     autoEnhance,
+    autoHdEnhance,
     backgroundColor,
     bgAutoMode,
     beforeCanvasRef,
@@ -71,6 +72,7 @@ export function PassportStudioWorkspace(props: Controller) {
     customSize,
     edgeDefringe,
     edgeTrimPx,
+    editingSheetPhotoId,
     editorCanvasRef,
     enhanceMode,
     enhanceStrength,
@@ -143,6 +145,7 @@ export function PassportStudioWorkspace(props: Controller) {
     setAiError,
     setAutoBgRemove,
     setAutoEnhance,
+    setAutoHdEnhance,
     setBackgroundColor,
     setBgAutoMode,
     setBgColorDropdownOpen,
@@ -351,12 +354,15 @@ export function PassportStudioWorkspace(props: Controller) {
               setBgAutoMode={setBgAutoMode}
               autoBgRemove={autoBgRemove}
               setAutoBgRemove={setAutoBgRemove}
+              autoHdEnhance={autoHdEnhance}
+              setAutoHdEnhance={setAutoHdEnhance}
               borderWidthPx={borderWidthPx}
               setBorderWidthPx={setBorderWidthPx}
               setBorderColor={setBorderColor}
               mobileToolsOpen={mobileToolsOpen}
               onHideMobile={() => setMobileToolsOpen(false)}
               onOneClickPrintPreview={handleOneClickPrintPreview}
+              isEditingSheetPhoto={Boolean(editingSheetPhotoId)}
               isAiLoading={isAiLoading}
               onAdvancedStepChange={(step) => {
                 if (step !== "crop" && currentStep === "crop" && cropViewMode === "mouse-crop") {
@@ -567,6 +573,7 @@ export function PassportStudioWorkspace(props: Controller) {
                     onChangeBackgroundColor={setBackgroundColor}
                     bgAutoMode={bgAutoMode}
                     onChangeBgAutoMode={setBgAutoMode}
+                    autoHdEnhance={autoHdEnhance}
                     filters={filters}
                     cropScale={cropScale}
                     cropRotate={cropRotate}

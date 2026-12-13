@@ -486,9 +486,15 @@ export function applyOfflineStudioEnhance(
       // Soft symmetric overshoot protection (eliminates harsh white ringing around dark hair)
       deltaY = maxDelta * Math.tanh(deltaY / maxDelta);
 
-      // Protect bright white highlights from clipping
-      if (deltaY > 0 && yVal > 218) {
-        deltaY *= clamp((255 - yVal) / 37, 0, 1);
+      // Protect bright white highlights (L > 92%, yVal > 234.6) from blowing out to flat #FFFFFF
+      if (deltaY > 0) {
+        if (yVal >= 234.6) {
+          deltaY = 0;
+        } else if (yVal > 205) {
+          deltaY *= (234.6 - yVal) / 29.6;
+        }
+        const maxGain = Math.max(0, 248 - yVal);
+        if (deltaY > maxGain) deltaY = maxGain;
       }
 
       nextLum[i] = clamp(yVal + deltaY, 0, 255);

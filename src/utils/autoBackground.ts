@@ -7,12 +7,23 @@
  * single click, even when the AI service is unavailable.
  */
 
-import { refineCutoutAndDecontaminate } from "./edgeMatting";
+import {
+  refineCutoutAndDecontaminate,
+  snapFrameEdgesAndProtectLowerBounds,
+} from "./edgeMatting";
 import {
   segmentPortraitNeural,
   writeNeuralMatteToMaskPixels,
 } from "./neuralSegmentation";
 import { detectDressContrastFromPixels } from "./dressColor";
+import {
+  applyAdaptiveHdToCanvas,
+  classifyAutoHdTier,
+  computeTargetPrintDimensions,
+  resampleCanvasProgressive,
+  softenUpscaledCutoutAlpha,
+  type AutoHdTier,
+} from "./autoHdEnhance";
 import { SMART_AUTO_RED_COLOR } from "../constants/passportStudio";
 
 interface Rgb {
@@ -154,6 +165,7 @@ export interface StudioBackgroundResult {
   dataUrl: string;
   cutoutUrl?: string;
   appliedColor?: string;
+  hdTier?: AutoHdTier;
 }
 
 /** Sample the torso pixels of a cutout canvas and pick the best contrasting studio BG. */
@@ -229,13 +241,19 @@ function buildFlatCutoutCanvas(
   for (let x = 0; x < width; x++) {
     enqueueIfBackground(x, 0);
   }
-  // Seed only the upper side edges; lower side/bottom edges are where the
-  // subject's shoulders and clothing normally meet the frame.
-  const sideSeedLimit = Math.floor(height * 0.72);
+  // Seed flood fill only from top and upper-left/upper-right edges (Y: 0%–65%);
+  // lower edges (Y > 65%) and bottom border are where shirt sleeves meet the frame.
+  const sideSeedLimit = Math.floor(height * 0.65);
   for (let y = 0; y < sideSeedLimit; y++) {
     enqueueIfBackground(0, y);
     enqueueIfBackground(width - 1, y);
   }
+
+  // Torso/Shoulder Protection Zone (X: 15%–85%, Y: 70%–100%): stops bright/white
+  // clothing from being erased when the original background is also white/light.
+  const protMinX = Math.floor(width * 0.15);
+  const protMaxX = Math.ceil(width * 0.85);
+  const protMinY = Math.floor(height * 0.70);
 
   const edgeThreshold = Math.max(34, tolerance * 1.15);
   while (head < tail) {
@@ -264,6 +282,11 @@ function buildFlatCutoutCanvas(
       const nr = data[nIdx];
       const ng = data[nIdx + 1];
       const nb = data[nIdx + 2];
+      const nLum = 0.299 * nr + 0.587 * ng + 0.114 * nb;
+      if (ny >= protMinY && nx >= protMinX && nx <= protMaxX && nLum >= 165) {
+        visited[nIndex] = 1;
+        continue;
+      }
       const localGradient = colorDistance(r, g, b, nr, ng, nb);
       if (localGradient > edgeThreshold) {
         visited[nIndex] = 1;
@@ -285,13 +308,21 @@ function buildFlatCutoutCanvas(
   // loses most of the photo.
   if (tail < total * 0.025) return null;
 
+  const alphaBuf = new Uint8Array(total);
   for (let i = 0; i < total; i++) {
-    if (!visited[i]) continue;
+    if (!visited[i]) {
+      alphaBuf[i] = data[i * 4 + 3];
+      continue;
+    }
     const idx = i * 4;
     const { distance } = nearestSeedDistance(data[idx], data[idx + 1], data[idx + 2], seeds);
     // Feather the last ~30% of the tolerance band cleanly into alpha transparency.
     const ratio = clamp((distance - tolerance * 0.7) / (tolerance * 0.3 || 1), 0, 1);
-    data[idx + 3] = Math.round(data[idx + 3] * ratio);
+    alphaBuf[i] = Math.round(data[idx + 3] * ratio);
+  }
+  snapFrameEdgesAndProtectLowerBounds(alphaBuf, width, height);
+  for (let i = 0; i < total; i++) {
+    data[i * 4 + 3] = alphaBuf[i];
   }
 
   ctx.putImageData(imageData, 0, 0);
@@ -394,6 +425,92 @@ function snapCutoutToBottomTorsoEdge(subjectCanvas: HTMLCanvasElement): void {
 }
 
 /**
+ * Protect lower-center torso & white/light shirts (`X: 15%–85%`, `Y: 70%–100%`)
+ * from segmentation erosion when the subject's white shirt blends against a
+ * light/white studio wall.
+ */
+export function protectTorsoInSegmentationMask(
+  maskPixels: Uint8ClampedArray,
+  imgPixels: Uint8ClampedArray,
+  width: number,
+  height: number
+): void {
+  if (width < 16 || height < 16) return;
+
+  // Verify neck/head foreground exists above Y=70% before activating torso shield
+  const probeYStart = Math.floor(height * 0.45);
+  const probeYEnd = Math.floor(height * 0.70);
+  const probeXStart = Math.floor(width * 0.25);
+  const probeXEnd = Math.ceil(width * 0.75);
+  let upperFg = 0;
+  for (let y = probeYStart; y < probeYEnd; y++) {
+    const row = y * width;
+    for (let x = probeXStart; x < probeXEnd; x++) {
+      if (maskPixels[(row + x) * 4 + 3] >= 128) upperFg++;
+    }
+  }
+  if (upperFg < 16) return;
+
+  const minX = Math.floor(width * 0.15);
+  const maxX = Math.min(width - 1, Math.ceil(width * 0.85));
+  const seedBandY = Math.max(0, Math.floor(height * 0.66));
+  const torsoStartY = Math.floor(height * 0.70);
+
+  // Track vertical torso column occupancy from Y=66%..70% downward
+  const activeCol = new Uint8Array(width);
+  for (let y = seedBandY; y < torsoStartY; y++) {
+    const row = y * width;
+    for (let x = minX; x <= maxX; x++) {
+      if (maskPixels[(row + x) * 4 + 3] >= 128) {
+        activeCol[x] = 1;
+      }
+    }
+  }
+
+  for (let y = torsoStartY; y < height; y++) {
+    const row = y * width;
+    let rowLeft = -1;
+    let rowRight = -1;
+    for (let x = minX; x <= maxX; x++) {
+      if (maskPixels[(row + x) * 4 + 3] >= 128) {
+        if (rowLeft === -1) rowLeft = x;
+        rowRight = x;
+      }
+    }
+
+    // 1. Bridge any dipped holes inside horizontal torso envelope [rowLeft..rowRight]
+    if (rowLeft !== -1 && rowRight > rowLeft) {
+      for (let x = rowLeft; x <= rowRight; x++) {
+        const idx4 = (row + x) * 4;
+        if (maskPixels[idx4 + 3] < 255) {
+          maskPixels[idx4 + 3] = 255;
+        }
+        activeCol[x] = 1;
+      }
+    }
+
+    // 2. Protect light/white shirt pixels continuing straight down from collar/shoulders
+    for (let x = minX; x <= maxX; x++) {
+      const idx4 = (row + x) * 4;
+      if (maskPixels[idx4 + 3] >= 255) {
+        activeCol[x] = 1;
+        continue;
+      }
+      if (!activeCol[x]) continue;
+      const r = imgPixels[idx4];
+      const g = imgPixels[idx4 + 1];
+      const b = imgPixels[idx4 + 2];
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+      // Light/white low-chroma fabric directly under upper shoulder/collar stays solid
+      if (lum >= 165 && chroma <= 48) {
+        maskPixels[idx4 + 3] = 255;
+      }
+    }
+  }
+}
+
+/**
  * Isolate the portrait subject with local MediaPipe neural segmentation (guided
  * edge refinement + colour decontamination), falling back to edge flood-fill
  * for flat graphics or offline runs without a cached model.
@@ -433,6 +550,7 @@ async function extractStudioCutoutCanvas(
           height,
           35
         );
+        protectTorsoInSegmentationMask(maskData.data, imgData.data, width, height);
         let fgCount = 0;
         const total = width * height;
         for (let i = 3; i < maskData.data.length; i += 4) {
@@ -447,8 +565,9 @@ async function extractStudioCutoutCanvas(
           const sCtx = subjectCanvas.getContext("2d", { willReadFrequently: true });
           if (sCtx) {
             sCtx.drawImage(sourceCanvas, 0, 0);
-            refineCutoutAndDecontaminate(sCtx, maskCanvas, width, height, 1.5, 1.2);
+            refineCutoutAndDecontaminate(sCtx, maskCanvas, width, height, 1.3, 0.85);
             snapCutoutToBottomTorsoEdge(subjectCanvas);
+            softenUpscaledCutoutAlpha(subjectCanvas, 0.75);
             return subjectCanvas;
           }
         }
@@ -551,35 +670,72 @@ export async function replaceStudioBackgroundWithCutout(
   dataUrl: string,
   targetColor: string,
   tolerance = 46,
-  options?: { smartAuto?: boolean }
+  options?: {
+    smartAuto?: boolean;
+    autoHdEnhance?: boolean;
+    sourceCropWidth?: number;
+    widthMm?: number;
+    heightMm?: number;
+  }
 ): Promise<StudioBackgroundResult | null> {
   const img = await loadImageElement(dataUrl);
   if (!img) return null;
-  const maxWidth = 1000;
-  const scale = Math.min(1, maxWidth / img.naturalWidth);
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-  canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  if (!ctx) return null;
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-  const cutout = await extractStudioCutoutCanvas(canvas, tolerance);
+  const enableHd = Boolean(options?.autoHdEnhance);
+  const cropW = options?.sourceCropWidth ?? img.naturalWidth;
+  const hdTier: AutoHdTier = enableHd ? classifyAutoHdTier(cropW) : "none";
+
+  const srcCanvas = document.createElement("canvas");
+  srcCanvas.width = img.naturalWidth;
+  srcCanvas.height = img.naturalHeight;
+  const srcCtx = srcCanvas.getContext("2d", { willReadFrequently: true });
+  if (!srcCtx) return null;
+  srcCtx.drawImage(img, 0, 0);
+
+  let workCanvas: HTMLCanvasElement;
+  if (enableHd) {
+    const minTarget = computeTargetPrintDimensions(
+      options?.widthMm ?? 35,
+      options?.heightMm ?? 45
+    );
+    const outW =
+      img.naturalWidth < minTarget.width
+        ? minTarget.width
+        : Math.min(1200, img.naturalWidth);
+    const outH =
+      img.naturalWidth < minTarget.width
+        ? minTarget.height
+        : Math.max(160, Math.round((outW * img.naturalHeight) / Math.max(1, img.naturalWidth)));
+    workCanvas = resampleCanvasProgressive(srcCanvas, outW, outH);
+    if (hdTier !== "none") {
+      applyAdaptiveHdToCanvas(workCanvas, hdTier);
+    }
+  } else {
+    const maxWidth = 1000;
+    const scale = Math.min(1, maxWidth / img.naturalWidth);
+    const w = Math.max(1, Math.round(img.naturalWidth * scale));
+    const h = Math.max(1, Math.round(img.naturalHeight * scale));
+    workCanvas = resampleCanvasProgressive(srcCanvas, w, h);
+  }
+
+  const cutout = await extractStudioCutoutCanvas(workCanvas, tolerance);
   if (!cutout) {
     return {
-      dataUrl,
+      dataUrl: enableHd ? workCanvas.toDataURL("image/png") : dataUrl,
       appliedColor: options?.smartAuto ? SMART_AUTO_RED_COLOR : targetColor,
+      hdTier,
     };
   }
   const chosenColor = options?.smartAuto
     ? detectDressContrastOnCanvas(cutout)
     : targetColor;
   const flattened = compositeSubjectOnSolidColor(cutout, chosenColor);
-  if (!flattened) return { dataUrl };
+  if (!flattened) return { dataUrl: enableHd ? workCanvas.toDataURL("image/png") : dataUrl, hdTier };
   return {
     dataUrl: flattened.toDataURL("image/png"),
     cutoutUrl: cutout.toDataURL("image/png"),
     appliedColor: chosenColor,
+    hdTier,
   };
 }
 
@@ -594,9 +750,9 @@ export async function replaceFlatBackgroundOnDataUrl(
 }
 
 /**
- * Cover-crop a source photo into the exact passport aspect box, optionally
- * zoomed/panned inside the frame, then flatten its studio background onto the
- * selected solid colour and return both flattened and cutout URLs.
+ * Cover-crop a source photo from full original resolution (`naturalWidth` x `naturalHeight`)
+ * into at least 600x771 px, optionally applying Quality-Aware Auto-HD enhancement
+ * before studio background segmentation, then flatten onto the studio colour.
  */
 export async function renderPhotoWithStudioBackground(options: {
   sourceUrl: string;
@@ -604,6 +760,7 @@ export async function renderPhotoWithStudioBackground(options: {
   heightMm: number;
   color: string;
   smartAuto?: boolean;
+  autoHdEnhance?: boolean;
   zoom?: number;
   offsetX?: number;
   offsetY?: number;
@@ -616,6 +773,7 @@ export async function renderPhotoWithStudioBackground(options: {
     heightMm,
     color,
     smartAuto = false,
+    autoHdEnhance = true,
     zoom = 1,
     offsetX = 0,
     offsetY = 0,
@@ -626,52 +784,83 @@ export async function renderPhotoWithStudioBackground(options: {
   const img = await loadImageElement(sourceUrl);
   if (!img) return null;
 
-  const safeWmm = clamp(Number(widthMm) || 35, 10, 300);
-  const safeHmm = clamp(Number(heightMm) || 45, 10, 300);
-  const targetW = Math.max(420, Math.min(1200, Math.ceil((safeWmm / 25.4) * 300)));
-  const targetH = Math.max(160, Math.min(1600, Math.round((targetW * safeHmm) / safeWmm)));
-
-  const canvas = document.createElement("canvas");
-  canvas.width = targetW;
-  canvas.height = targetH;
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  if (!ctx) return null;
-
+  const { width: targetW, height: targetH } = computeTargetPrintDimensions(widthMm, heightMm);
   const prefill = smartAuto ? SMART_AUTO_RED_COLOR : color;
-  ctx.fillStyle = prefill;
-  ctx.fillRect(0, 0, targetW, targetH);
 
-  const safeZoom = clamp(Number(zoom) || 1, 0.5, 4);
+  const safeZoom = clamp(Number(zoom) || 1, 1, 4);
   const coverScale = Math.max(targetW / img.naturalWidth, targetH / img.naturalHeight);
   const drawScale = coverScale * safeZoom;
   const drawW = img.naturalWidth * drawScale;
   const drawH = img.naturalHeight * drawScale;
   const panX = clamp(offsetX, -140, 140) * 0.005 * targetW;
   const panY = clamp(offsetY, -140, 140) * 0.005 * targetH;
-  const baseX = (targetW - drawW) / 2 + panX;
-  const baseY =
-    (targetH - drawH) * clamp(verticalAnchor, 0, 1) + panY;
+  // Clamp cover framing strictly so 100% of targetW x targetH is filled with zero edge gaps
+  const minBaseX = Math.min(0, targetW - drawW);
+  const minBaseY = Math.min(0, targetH - drawH);
+  const baseX = clamp((targetW - drawW) / 2 + panX, minBaseX, 0);
+  const baseY = clamp((targetH - drawH) * clamp(verticalAnchor, 0, 1) + panY, minBaseY, 0);
 
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(img, baseX, baseY, drawW, drawH);
+  // Compute the true source cropped pixel width before upscaling to targetW x targetH
+  const sourceCropW = Math.max(16, Math.round(targetW / Math.max(0.1, drawScale)));
+  const hdTier: AutoHdTier = autoHdEnhance ? classifyAutoHdTier(sourceCropW) : "none";
+
+  let canvas: HTMLCanvasElement;
+  if (drawScale > 1.25) {
+    // Capture at native source pixel scale first, then upscale progressively in <= 1.5x steps
+    const nativeW = Math.max(32, Math.round(sourceCropW));
+    const nativeH = Math.max(32, Math.round(targetH / Math.max(0.1, drawScale)));
+    const nativeStage = document.createElement("canvas");
+    nativeStage.width = nativeW;
+    nativeStage.height = nativeH;
+    const nCtx = nativeStage.getContext("2d", { willReadFrequently: true });
+    if (!nCtx) return null;
+    nCtx.fillStyle = prefill;
+    nCtx.fillRect(0, 0, nativeW, nativeH);
+    nCtx.imageSmoothingEnabled = true;
+    nCtx.imageSmoothingQuality = "high";
+    nCtx.drawImage(
+      img,
+      baseX / drawScale,
+      baseY / drawScale,
+      img.naturalWidth,
+      img.naturalHeight
+    );
+    canvas = resampleCanvasProgressive(nativeStage, targetW, targetH);
+  } else {
+    canvas = document.createElement("canvas");
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.fillStyle = prefill;
+    ctx.fillRect(0, 0, targetW, targetH);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img, baseX, baseY, drawW, drawH);
+  }
+
+  if (autoHdEnhance && hdTier !== "none") {
+    applyAdaptiveHdToCanvas(canvas, hdTier);
+  }
 
   const cutout = await extractStudioCutoutCanvas(canvas, tolerance);
   if (!cutout) {
     return {
       dataUrl: canvas.toDataURL("image/png"),
       appliedColor: prefill,
+      hdTier,
     };
   }
   const chosenColor = smartAuto ? detectDressContrastOnCanvas(cutout) : color;
   const flattened = compositeSubjectOnSolidColor(cutout, chosenColor);
   if (!flattened) {
-    return { dataUrl: canvas.toDataURL("image/png"), appliedColor: chosenColor };
+    return { dataUrl: canvas.toDataURL("image/png"), appliedColor: chosenColor, hdTier };
   }
   return {
     dataUrl: flattened.toDataURL("image/png"),
     cutoutUrl: cutout.toDataURL("image/png"),
     appliedColor: chosenColor,
+    hdTier,
   };
 }
 

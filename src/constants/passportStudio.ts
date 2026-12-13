@@ -2,6 +2,7 @@ import {
   NameDateStripConfig,
   PhotoFilters,
 } from "../types";
+import type { AutoHdTier } from "../utils/autoHdEnhance";
 
 export type StudioAppId =
   | "home"
@@ -24,6 +25,7 @@ export interface SerializedSheetPhotoDraft {
   copies: number;
   bgColor?: string;
   bgMode?: "auto" | "manual";
+  hdTier?: AutoHdTier;
   dataBlob: Blob;
   rawBlob?: Blob;
 }
@@ -38,6 +40,7 @@ export interface PassportDraftPayload {
   cropY: number;
   backgroundColor: string;
   bgAutoMode?: boolean;
+  autoHdEnhance?: boolean;
   nameDateStrip: NameDateStripConfig;
   filters?: PhotoFilters;
   activeSheetPhotoId?: string | null;

@@ -35,6 +35,13 @@ export interface FullImageCropStageHandle {
   resetSelection: () => void;
   /** Build the cropped 300-DPI-ready data URL without mutating studio state. */
   getCroppedDataUrl: () => string | null;
+  /** Build the cropped data URL together with the original cropped pixel dimensions. */
+  getCroppedCapture?: () => {
+    dataUrl: string;
+    sourceWidth: number;
+    sourceHeight: number;
+    rect: NormalizedCropRect;
+  } | null;
 }
 
 interface FullImageCropStageProps {
@@ -507,6 +514,16 @@ export const FullImageCropStage = forwardRef<FullImageCropStageHandle, FullImage
         applyCrop,
         resetSelection,
         getCroppedDataUrl: () => buildCropped()?.dataUrl ?? null,
+        getCroppedCapture: () => {
+          const built = buildCropped();
+          if (!built) return null;
+          return {
+            dataUrl: built.dataUrl,
+            sourceWidth: built.dims.width,
+            sourceHeight: built.dims.height,
+            rect: built.rect,
+          };
+        },
       }),
       [applyCrop, resetSelection, buildCropped]
     );

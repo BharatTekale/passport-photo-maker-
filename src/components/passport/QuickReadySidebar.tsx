@@ -25,12 +25,15 @@ interface QuickReadySidebarProps {
   setBgAutoMode: (next: boolean) => void;
   autoBgRemove: boolean;
   setAutoBgRemove: (value: boolean) => void;
+  autoHdEnhance: boolean;
+  setAutoHdEnhance: (value: boolean) => void;
   borderWidthPx: number;
   setBorderWidthPx: (value: number) => void;
   setBorderColor: (value: string) => void;
   mobileToolsOpen: boolean;
   onHideMobile: () => void;
   onOneClickPrintPreview: () => void;
+  isEditingSheetPhoto?: boolean;
   isAiLoading: boolean;
   advancedPanels: {
     crop: ReactNode;
@@ -105,12 +108,15 @@ export function QuickReadySidebar({
   setBgAutoMode,
   autoBgRemove,
   setAutoBgRemove,
+  autoHdEnhance,
+  setAutoHdEnhance,
   borderWidthPx,
   setBorderWidthPx,
   setBorderColor,
   mobileToolsOpen,
   onHideMobile,
   onOneClickPrintPreview,
+  isEditingSheetPhoto = false,
   isAiLoading,
   advancedPanels,
   onAdvancedStepChange,
@@ -316,6 +322,17 @@ export function QuickReadySidebar({
             hint={borderOn ? "Solid outline around every photo" : "No outline"}
             icon={<span className="block w-4 h-4 border-2 border-current rounded-[3px]" />}
           />
+          <ToggleSwitch
+            checked={autoHdEnhance}
+            onChange={setAutoHdEnhance}
+            label="Auto HD Enhance"
+            hint={
+              autoHdEnhance
+                ? "Upscales tight crops (600×771+ px) & sharpens"
+                : "Original crop sharpness only"
+            }
+            icon={<Sparkles className="w-4 h-4" />}
+          />
         </div>
 
         {/* Advanced Edit accordion (closed by default) */}
@@ -386,7 +403,15 @@ export function QuickReadySidebar({
           className="w-full py-2.5 px-3 bg-amber-600 hover:bg-amber-500 active:scale-[0.99] disabled:opacity-70 text-white font-bold rounded-xl text-[12.5px] shadow-sm shadow-amber-600/20 flex items-center justify-center gap-1.5 cursor-pointer transition-all"
         >
           {isAiLoading && <Loader2 className="w-4 h-4 animate-spin" />}
-          <span>{isAiLoading ? "Preparing Preview..." : "1-Click Print Preview"}</span>
+          <span>
+            {isAiLoading
+              ? isEditingSheetPhoto
+                ? "Updating Preview..."
+                : "Preparing Preview..."
+              : isEditingSheetPhoto
+              ? "Update & Return to Preview"
+              : "1-Click Print Preview"}
+          </span>
           {!isAiLoading && <ArrowRight className="w-4 h-4" />}
         </button>
       </div>

@@ -45,6 +45,8 @@ export interface NameDateStripConfig {
   showDatePrefix: boolean;
 }
 
+import type { AutoHdTier } from "./utils/autoHdEnhance";
+
 export interface SheetPhotoItem {
   id: string;
   label: string;
@@ -57,6 +59,8 @@ export interface SheetPhotoItem {
   bgColor?: string;
   /** Whether this photo uses Smart Dress-Aware Auto BG or a manual override. */
   bgMode?: "auto" | "manual";
+  /** Adaptive Auto-HD tier applied when preparing this photo for print. */
+  hdTier?: AutoHdTier;
 }
 
 export type GovtPresetCategory =

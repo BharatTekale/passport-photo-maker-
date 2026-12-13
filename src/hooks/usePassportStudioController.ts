@@ -39,6 +39,11 @@ import {
   OfflineEnhanceMode,
 } from "../utils/imageEnhance";
 import {
+  computeTargetPrintDimensions,
+  enhanceDataUrlWithAutoHd,
+  type AutoHdTier,
+} from "../utils/autoHdEnhance";
+import {
   segmentPortraitNeural,
   writeNeuralMatteToMaskPixels,
 } from "../utils/neuralSegmentation";
@@ -261,6 +266,7 @@ export function usePassportStudioController() {
   const [fullCropLockAspect, setFullCropLockAspect] = useState<boolean>(defaultFullCropLockAspect);
   const [fullCropRotation90, setFullCropRotation90] = useState<0 | 90 | 180 | 270>(0);
   const [lastFullCropRect, setLastFullCropRect] = useState<NormalizedCropRect | null>(null);
+  const [editingSheetPhotoId, setEditingSheetPhotoId] = useState<string | null>(null);
   const fullCropStageRef = useRef<FullImageCropStageHandle | null>(null);
 
   // Before / After split comparison overlay
@@ -272,6 +278,7 @@ export function usePassportStudioController() {
   const [backgroundColor, setBackgroundColor] = useState(DEFAULT_BG_COLOR);
   const [bgAutoMode, setBgAutoMode] = useState(true);
   const [autoBgRemove, setAutoBgRemove] = useState(true);
+  const [autoHdEnhance, setAutoHdEnhance] = useState(true);
   const [tolerance, setTolerance] = useState(35);
   const [bgMethod, setBgMethod] = useState<"canvas" | "ai" | "none">("none");
   const [selectedBgColorSample, setSelectedBgColorSample] = useState<{ r: number; g: number; b: number } | null>(null);
@@ -578,6 +585,7 @@ export function usePassportStudioController() {
         setOriginalUploadedImage(resultStr);
         resetEditorStates();
         if (mode === "replace-all") {
+          setEditingSheetPhotoId(null);
           setSheetSize(SHEET_SIZES[1]);
           setBorderColor(DEFAULT_BORDER_COLOR);
           setBorderWidthPx(DEFAULT_BORDER_WIDTH_PX);
@@ -629,7 +637,13 @@ export function usePassportStudioController() {
   };
 
   const handleEditSheetPhoto = (photoId: string) => {
+    const target = sheetPhotos.find((p) => p.id === photoId);
+    if (!target) return;
+
     if (photoId === activeSheetPhotoId) {
+      setEditingSheetPhotoId(photoId);
+      if (target.bgColor) setBackgroundColor(target.bgColor);
+      setBgAutoMode(target.bgMode !== "manual");
       setCurrentStep("crop");
       return;
     }
@@ -650,8 +664,6 @@ export function usePassportStudioController() {
       );
     }
 
-    const target = sheetPhotos.find((p) => p.id === photoId);
-    if (!target) return;
     const sourceToLoad = target.rawSourceUrl || target.dataUrl;
     if (!sourceToLoad) return;
 
@@ -664,6 +676,9 @@ export function usePassportStudioController() {
       "Loaded from Multi-Photo Print Sheet queue for Studio Crop & Background editing."
     );
     resetEditorStates();
+    setEditingSheetPhotoId(photoId);
+    if (target.bgColor) setBackgroundColor(target.bgColor);
+    setBgAutoMode(target.bgMode !== "manual");
     setCurrentStep("crop");
   };
 
@@ -734,6 +749,7 @@ export function usePassportStudioController() {
     setBackgroundColor(DEFAULT_BG_COLOR);
     setBgAutoMode(true);
     setAutoBgRemove(true);
+    setAutoHdEnhance(true);
     setBgColorDropdownOpen(false);
     setTolerance(35);
     setFeatherAmount(1.2);
@@ -764,6 +780,7 @@ export function usePassportStudioController() {
 
   const resetAll = () => {
     metadataRequestIdRef.current++;
+    setEditingSheetPhotoId(null);
     setImageBase64(null);
     setOriginalUploadedImage(null);
     setUploadedMetadata(null);
@@ -795,6 +812,7 @@ export function usePassportStudioController() {
               copies: item.copies,
               bgColor: item.bgColor,
               bgMode: item.bgMode,
+              hdTier: item.hdTier,
               dataBlob,
               rawBlob,
             });
@@ -812,6 +830,7 @@ export function usePassportStudioController() {
           cropY,
           backgroundColor,
           bgAutoMode,
+          autoHdEnhance,
           nameDateStrip,
           filters,
           activeSheetPhotoId,
@@ -842,6 +861,7 @@ export function usePassportStudioController() {
     cropY,
     backgroundColor,
     bgAutoMode,
+    autoHdEnhance,
     nameDateStrip,
     filters,
     sheetPhotos,
@@ -2761,12 +2781,13 @@ export function usePassportStudioController() {
     });
   };
 
-  // Render crisp 300 DPI print-ready snapshot matching the active physical Photo Size (never stretches on size changes)
+  // Render crisp >= 600x771 px (435+ DPI) snapshot matching the active physical Photo Size
   const getEditorCanvasDataUrl = (): string => {
     const rawW = selectedSize.id === "custom" ? customSize.widthMm : selectedSize.widthMm;
+    const rawH = selectedSize.id === "custom" ? customSize.heightMm : selectedSize.heightMm;
     const widthMm = Math.max(10, Math.min(300, Number(rawW) || 35));
-    const target300DpiWidth = Math.ceil((widthMm / 25.4) * 300);
-    const exportWidth = Math.max(560, Math.min(1800, target300DpiWidth));
+    const heightMm = Math.max(10, Math.min(300, Number(rawH) || 45));
+    const exportWidth = computeTargetPrintDimensions(widthMm, heightMm).width;
 
     const offscreen = document.createElement("canvas");
     const rendered = renderCompositeToCanvas(offscreen, exportWidth, {
@@ -2795,13 +2816,32 @@ export function usePassportStudioController() {
       return;
     }
 
+    const rawW = selectedSize.id === "custom" ? customSize.widthMm : selectedSize.widthMm;
+    const rawH = selectedSize.id === "custom" ? customSize.heightMm : selectedSize.heightMm;
+    const widthMm = Math.max(10, Math.min(300, Number(rawW) || 35));
+    const heightMm = Math.max(10, Math.min(300, Number(rawH) || 45));
+
     const fromMouseCrop = currentStep === "crop" && cropViewMode === "mouse-crop";
     let snapshot = "";
+    let sourceCropWidth: number | undefined;
     if (fromMouseCrop) {
-      snapshot = fullCropStageRef.current?.getCroppedDataUrl() || "";
+      const capture = fullCropStageRef.current?.getCroppedCapture?.() ?? null;
+      if (capture) {
+        snapshot = capture.dataUrl;
+        sourceCropWidth = capture.sourceWidth;
+      } else {
+        snapshot = fullCropStageRef.current?.getCroppedDataUrl() || "";
+      }
     }
     const usedMouseCrop = fromMouseCrop && Boolean(snapshot);
     if (!snapshot) {
+      const srcImg = originalImgRef.current;
+      if (srcImg && srcImg.naturalWidth > 0) {
+        sourceCropWidth = Math.max(
+          16,
+          Math.round(srcImg.naturalWidth / Math.max(0.25, cropScale / 100))
+        );
+      }
       renderEditorCanvas();
       snapshot = getEditorCanvasDataUrl();
     }
@@ -2810,15 +2850,22 @@ export function usePassportStudioController() {
     const hasSolidBackdrop = (autoBgRemove || isBgRemoved) && effectiveBg !== "transparent";
     let resolvedBg = effectiveBg;
     let cutoutUrl: string | undefined;
+    let hdTier: AutoHdTier = "none";
 
-    if (autoBgRemove && snapshot && effectiveBg !== "transparent") {
+    const hasManualBrushMask = isBgRemoved && bgMethod === "canvas";
+    if (autoBgRemove && !hasManualBrushMask && snapshot && effectiveBg !== "transparent") {
       try {
         const result = await replaceStudioBackgroundWithCutout(snapshot, effectiveBg, 48, {
           smartAuto: bgAutoMode,
+          autoHdEnhance,
+          sourceCropWidth,
+          widthMm,
+          heightMm,
         });
         if (result) {
           snapshot = result.dataUrl;
           cutoutUrl = result.cutoutUrl;
+          hdTier = result.hdTier ?? "none";
           if (result.appliedColor) {
             resolvedBg = result.appliedColor;
             if (bgAutoMode && result.appliedColor !== backgroundColor) {
@@ -2828,6 +2875,20 @@ export function usePassportStudioController() {
         }
       } catch {
         // Keep the crisp cropped photo even if the offline matte fails.
+      }
+    } else if (autoHdEnhance && snapshot) {
+      try {
+        const hd = await enhanceDataUrlWithAutoHd(snapshot, {
+          sourceCropWidth,
+          widthMm,
+          heightMm,
+        });
+        if (hd) {
+          snapshot = hd.dataUrl;
+          hdTier = hd.tier;
+        }
+      } catch {
+        // Keep the cropped snapshot if Auto-HD fails.
       }
     }
 
@@ -2904,12 +2965,14 @@ export function usePassportStudioController() {
                   cutoutUrl,
                   bgColor: hasSolidBackdrop ? resolvedBg : undefined,
                   bgMode: bgAutoMode ? "auto" : "manual",
+                  hdTier,
                 }
               : item
           )
         );
       }
     }
+    setEditingSheetPhotoId(null);
     setCurrentStep("print");
   };
 
@@ -3342,11 +3405,13 @@ export function usePassportStudioController() {
     activeHistory,
     activeSheetPhotoId,
     activeToolHint,
+    editingSheetPhotoId,
     addNextPhotoInputRef,
     aiActionLabel,
     aiError,
     autoBgRemove,
     autoEnhance,
+    autoHdEnhance,
     backgroundColor,
     bgAutoMode,
     beforeCanvasRef,
@@ -3448,6 +3513,7 @@ export function usePassportStudioController() {
     setAiError,
     setAutoBgRemove,
     setAutoEnhance,
+    setAutoHdEnhance,
     setBackgroundColor,
     setBgAutoMode,
     setBgColorDropdownOpen,

@@ -38,6 +38,7 @@ import {
   ArrowRight,
   RotateCcw,
   Sparkles,
+  Pencil,
 } from "lucide-react";
 import {
   compositeCutoutOnBackground,
@@ -51,6 +52,7 @@ import {
 } from "../utils/autoBackground";
 import { detectPortraitFramingBox } from "../utils/neuralSegmentation";
 import { getStudioBgDisplayName } from "../utils/dressColor";
+import type { AutoHdTier } from "../utils/autoHdEnhance";
 import { DEFAULT_BG_COLOR, PRINT_BG_COLORS } from "../constants/passportStudio";
 
 interface PrintLayoutPreviewProps {
@@ -68,6 +70,7 @@ interface PrintLayoutPreviewProps {
   onChangeBackgroundColor: (color: string) => void;
   bgAutoMode: boolean;
   onChangeBgAutoMode: (auto: boolean) => void;
+  autoHdEnhance?: boolean;
   filters: PhotoFilters;
   cropScale: number;
   cropRotate: number;
@@ -210,6 +213,7 @@ function QuickCropModal({
   photoHmm,
   bgColor,
   bgAutoMode,
+  autoHdEnhance,
   borderWidthPx,
   onCancel,
   onAdd,
@@ -219,6 +223,7 @@ function QuickCropModal({
   photoHmm: number;
   bgColor: string;
   bgAutoMode: boolean;
+  autoHdEnhance: boolean;
   borderWidthPx: number;
   onCancel: () => void;
   onAdd: (payload: {
@@ -227,6 +232,7 @@ function QuickCropModal({
     cutoutUrl?: string;
     bgColor: string;
     bgMode: "auto" | "manual";
+    hdTier?: AutoHdTier;
   }) => void;
 }) {
   const [zoom, setZoom] = useState(100);
@@ -254,15 +260,26 @@ function QuickCropModal({
       if (cancelled || userAdjustedRef.current || !probe.naturalWidth || !probe.naturalHeight) return;
       try {
         const box = await detectPortraitFramingBox(probe);
-        if (cancelled || userAdjustedRef.current || !box || box.headHeightRatio >= 0.52) return;
+        if (cancelled || userAdjustedRef.current || !box) return;
         const coverScale = Math.max(photoWmm / probe.naturalWidth, photoHmm / probe.naturalHeight);
+        // Overscan tight passport scans by >= 106% to automatically trim printed outer borders
+        const baseZoomPct = 106;
         const baseDrawH = probe.naturalHeight * coverScale;
-        const targetDrawH = (0.38 * photoHmm) / Math.max(0.08, box.headHeightRatio);
-        const idealZoom = Math.min(225, Math.max(100, Math.round((targetDrawH / baseDrawH) * 100)));
+        const targetDrawH =
+          box.headHeightRatio >= 0.52
+            ? baseDrawH * (baseZoomPct / 100)
+            : (0.38 * photoHmm) / Math.max(0.08, box.headHeightRatio);
+        const idealZoom = Math.min(
+          225,
+          Math.max(baseZoomPct, Math.round((targetDrawH / baseDrawH) * 100))
+        );
         const drawW = probe.naturalWidth * coverScale * (idealZoom / 100);
         const drawH = baseDrawH * (idealZoom / 100);
         const panX = (0.5 - box.faceCenterX) * drawW;
-        const panY = 0.12 * photoHmm - (photoHmm - drawH) * 0.42 - box.headTop * drawH;
+        const panY =
+          box.headHeightRatio >= 0.52
+            ? 0
+            : 0.12 * photoHmm - (photoHmm - drawH) * 0.42 - box.headTop * drawH;
         setZoom(idealZoom);
         setOffsetX(clampOffset(panX / (0.005 * Math.max(1, photoWmm))));
         setOffsetY(clampOffset(panY / (0.005 * Math.max(1, photoHmm))));
@@ -319,6 +336,7 @@ function QuickCropModal({
         heightMm: photoHmm,
         color: bgColor,
         smartAuto: bgAutoMode,
+        autoHdEnhance,
         zoom: zoom / 100,
         offsetX,
         offsetY,
@@ -330,6 +348,7 @@ function QuickCropModal({
         cutoutUrl: processed?.cutoutUrl,
         bgColor: processed?.appliedColor || bgColor,
         bgMode: bgAutoMode ? "auto" : "manual",
+        hdTier: processed?.hdTier,
       });
     } finally {
       setIsPreparing(false);
@@ -606,10 +625,12 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
   onChangeBackgroundColor,
   bgAutoMode,
   onChangeBgAutoMode,
+  autoHdEnhance = true,
   cropScale: _cropScale,
   sheetPhotos,
   activeSheetPhotoId,
   onUpdateSheetPhotos,
+  onEditSheetPhoto,
   onRemoveSheetPhoto,
   onBackToFilters,
   onBackToCrop,
@@ -1046,6 +1067,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     cutoutUrl?: string;
     bgColor: string;
     bgMode: "auto" | "manual";
+    hdTier?: AutoHdTier;
   }) => {
     setIsAddingPhotos(true);
     try {
@@ -1072,6 +1094,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
           cutoutUrl: payload.cutoutUrl,
           bgColor: payload.bgColor,
           bgMode: payload.bgMode,
+          hdTier: payload.hdTier,
           copies: 1,
         };
 
@@ -1145,6 +1168,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
         let nextUrl: string | null = null;
         let nextCutout = photo.cutoutUrl;
         let appliedColor = color;
+        let nextHdTier = photo.hdTier;
 
         if (useSmartAuto) {
           if (photo.cutoutUrl) {
@@ -1162,21 +1186,27 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
               heightMm: photoH,
               color,
               smartAuto: true,
+              autoHdEnhance,
             });
             if (rendered) {
               nextUrl = rendered.dataUrl;
               if (rendered.cutoutUrl) nextCutout = rendered.cutoutUrl;
               appliedColor = rendered.appliedColor || color;
+              if (rendered.hdTier) nextHdTier = rendered.hdTier;
             }
           }
           if (!nextUrl && photo.dataUrl) {
             const replaced = await replaceStudioBackgroundWithCutout(photo.dataUrl, color, 48, {
               smartAuto: true,
+              autoHdEnhance,
+              widthMm: photoW,
+              heightMm: photoH,
             });
             if (replaced) {
               nextUrl = replaced.dataUrl;
               nextCutout = replaced.cutoutUrl;
               appliedColor = replaced.appliedColor || color;
+              if (replaced.hdTier) nextHdTier = replaced.hdTier;
             }
           }
         } else {
@@ -1196,12 +1226,14 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
               widthMm: photoW,
               heightMm: photoH,
               color,
+              autoHdEnhance,
             });
             nextUrl = rendered?.dataUrl ?? null;
             if (rendered?.cutoutUrl) nextCutout = rendered.cutoutUrl;
+            if (rendered?.hdTier) nextHdTier = rendered.hdTier;
           }
         }
-        return { id: photo.id, nextUrl, nextCutout, appliedColor };
+        return { id: photo.id, nextUrl, nextCutout, appliedColor, nextHdTier };
       })
     );
 
@@ -1220,6 +1252,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
               cutoutUrl: update.nextCutout ?? item.cutoutUrl,
               bgColor: update.appliedColor,
               bgMode: useSmartAuto ? "auto" : "manual",
+              hdTier: update.nextHdTier ?? item.hdTier,
             }
           : item;
       });
@@ -2100,9 +2133,21 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                   className="w-8 h-10 object-cover rounded-md ring-1 ring-slate-200 dark:ring-zinc-700"
                 />
                 <div className="flex flex-col gap-0.5">
-                  <span className="text-[10px] font-bold text-slate-700 dark:text-zinc-200 whitespace-nowrap">
-                    {photo.label}
-                  </span>
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[10px] font-bold text-slate-700 dark:text-zinc-200 whitespace-nowrap">
+                      {photo.label}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onEditSheetPhoto(photo.id)}
+                      aria-label={`Edit ${photo.label}`}
+                      title={`Edit ${photo.label} in Crop & Ready studio`}
+                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 hover:bg-amber-100 dark:hover:bg-amber-950/60 text-slate-700 dark:text-zinc-200 hover:text-amber-800 dark:hover:text-amber-300 text-[9px] font-bold cursor-pointer transition-colors"
+                    >
+                      <Pencil className="w-2.5 h-2.5" />
+                      <span>Edit</span>
+                    </button>
+                  </div>
                   <div className="inline-flex items-center rounded-md border border-slate-200 dark:border-zinc-700">
                     <button
                       type="button"
@@ -2233,6 +2278,19 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                 {totalRequestedPhotos} Photos
                 {resolvedPhotos.length > 1 ? ` (${resolvedPhotos.length} sets)` : ""} · 300 DPI
               </span>
+              {resolvedPhotos.some((p) => p.hdTier === "low") && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span
+                    data-testid="hd-enhanced-badge"
+                    title="Low-resolution / tight crop automatically upscaled & HD sharpened to 600×771+ px"
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border border-emerald-300/60 dark:border-emerald-800/60 font-sans text-[10px] font-bold"
+                  >
+                    <Sparkles className="w-2.5 h-2.5 shrink-0" />
+                    <span>HD Enhanced • 300+ DPI</span>
+                  </span>
+                </>
+              )}
             </div>
           </div>
 
@@ -2317,6 +2375,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
             photoHmm={photoH}
             bgColor={backgroundColor || DEFAULT_BG_COLOR}
             bgAutoMode={bgAutoMode}
+            autoHdEnhance={autoHdEnhance}
             borderWidthPx={borderWidthPx}
             onCancel={handleQuickCropCancel}
             onAdd={handleQuickCropAdd}

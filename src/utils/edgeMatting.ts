@@ -226,6 +226,77 @@ export function applySmartBoundaryMatting(
 }
 
 /**
+ * Protect bottom (`Y > 95%`) and lower-side (`Y > 75%` where opaque torso/shirt pixels touch
+ * or sit within 3px of left/right frame boundaries) alpha values so inward defringe/erosion
+ * never carves a 2–4px red/backdrop sliver along the edges of the shirt.
+ */
+export function snapFrameEdgesAndProtectLowerBounds(
+  alpha: Uint8Array,
+  width: number,
+  height: number
+): { leftEdgeTouched: Uint8Array; rightEdgeTouched: Uint8Array; bottomEdgeTouched: Uint8Array } {
+  const leftEdgeTouched = new Uint8Array(height);
+  const rightEdgeTouched = new Uint8Array(height);
+  const bottomEdgeTouched = new Uint8Array(width);
+
+  const lowerSideStartY = Math.floor(height * 0.75);
+  const snapDist = Math.min(3, Math.floor(width * 0.05));
+  const bottomSnapRows = Math.min(3, Math.floor(height * 0.05));
+
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    // Left frame edge within 3px (prioritize lower torso sides Y > 75% or flush touch)
+    let hasLeftFg = false;
+    for (let x = 0; x <= snapDist && x < width; x++) {
+      if (alpha[row + x] >= 128) {
+        hasLeftFg = true;
+        break;
+      }
+    }
+    if (hasLeftFg && (y >= lowerSideStartY || alpha[row] >= 128)) {
+      leftEdgeTouched[y] = 1;
+      for (let x = 0; x <= snapDist && x < width; x++) {
+        alpha[row + x] = 255;
+      }
+    }
+
+    // Right frame edge within 3px
+    let hasRightFg = false;
+    for (let x = Math.max(0, width - 1 - snapDist); x < width; x++) {
+      if (alpha[row + x] >= 128) {
+        hasRightFg = true;
+        break;
+      }
+    }
+    if (hasRightFg && (y >= lowerSideStartY || alpha[row + width - 1] >= 128)) {
+      rightEdgeTouched[y] = 1;
+      for (let x = Math.max(0, width - 1 - snapDist); x < width; x++) {
+        alpha[row + x] = 255;
+      }
+    }
+  }
+
+  // Bottom frame edge within 3px
+  for (let x = 0; x < width; x++) {
+    let hasBottomFg = false;
+    for (let y = Math.max(0, height - 1 - bottomSnapRows); y < height; y++) {
+      if (alpha[y * width + x] >= 128) {
+        hasBottomFg = true;
+        break;
+      }
+    }
+    if (hasBottomFg) {
+      bottomEdgeTouched[x] = 1;
+      for (let y = Math.max(0, height - 1 - bottomSnapRows); y < height; y++) {
+        alpha[y * width + x] = 255;
+      }
+    }
+  }
+
+  return { leftEdgeTouched, rightEdgeTouched, bottomEdgeTouched };
+}
+
+/**
  * Separable O(W*H) morphological erosion (minimum filter) on a 1-channel alpha buffer.
  */
 function erodeAlphaSeparable(
@@ -376,11 +447,17 @@ export function refineCutoutAndDecontaminate(
   const subjImgData = subjectCtx.getImageData(0, 0, width, height);
   const subj = subjImgData.data;
 
-  // 1. Extract base alpha from mask canvas
+  // 1. Extract base alpha from mask canvas & snap opaque torso/shirt pixels within 3px of frame edges
   const baseAlpha = new Uint8Array(total);
   for (let i = 0; i < total; i++) {
     baseAlpha[i] = maskData[i * 4 + 3];
   }
+  const { leftEdgeTouched, rightEdgeTouched, bottomEdgeTouched } =
+    snapFrameEdgesAndProtectLowerBounds(baseAlpha, width, height);
+
+  const lowerSideY = Math.floor(height * 0.75);
+  const bottomProtectY = Math.floor(height * 0.95);
+  const protectMarginX = 6;
 
   // 2. Sub-pixel inward morphological choke (Edge Defringe)
   // Slight automatic inward choke (0.65 * defringePx) pulls stubborn pale fringe inward without eating hair
@@ -400,6 +477,24 @@ export function refineCutoutAndDecontaminate(
       erodedAlpha = new Uint8Array(total);
       for (let i = 0; i < total; i++) {
         erodedAlpha[i] = Math.round(lowBuf[i] * (1 - frac) + highBuf[i] * frac);
+      }
+    }
+  }
+
+  // Exclude bottom border (Y > 95%) and lower-side frame touches (Y > 75%) from inward erosion
+  for (let y = lowerSideY; y < height; y++) {
+    const row = y * width;
+    const isBottomBand = y > bottomProtectY;
+    const lockLeft = leftEdgeTouched[y] === 1;
+    const lockRight = rightEdgeTouched[y] === 1;
+    if (!isBottomBand && !lockLeft && !lockRight) continue;
+    for (let x = 0; x < width; x++) {
+      if (
+        (isBottomBand && bottomEdgeTouched[x] === 1 && baseAlpha[row + x] >= 128) ||
+        (lockLeft && x < protectMarginX && baseAlpha[row + x] >= 128) ||
+        (lockRight && x >= width - protectMarginX && baseAlpha[row + x] >= 128)
+      ) {
+        erodedAlpha[row + x] = baseAlpha[row + x];
       }
     }
   }
@@ -454,6 +549,24 @@ export function refineCutoutAndDecontaminate(
     finalAlpha.set(aaAlpha);
   } else {
     finalAlpha.set(erodedAlpha);
+  }
+
+  // Final guard: keep bottom/lower-side frame-touching shirt pixels flush solid (alpha = 255)
+  for (let y = lowerSideY; y < height; y++) {
+    const row = y * width;
+    const isBottomBand = y > bottomProtectY;
+    const lockLeft = leftEdgeTouched[y] === 1;
+    const lockRight = rightEdgeTouched[y] === 1;
+    if (!isBottomBand && !lockLeft && !lockRight) continue;
+    for (let x = 0; x < width; x++) {
+      if (
+        (isBottomBand && bottomEdgeTouched[x] === 1 && baseAlpha[row + x] >= 128) ||
+        (lockLeft && x < protectMarginX && baseAlpha[row + x] >= 128) ||
+        (lockRight && x >= width - protectMarginX && baseAlpha[row + x] >= 128)
+      ) {
+        finalAlpha[row + x] = 255;
+      }
+    }
   }
 
   // 5. Edge Color Decontamination (Photoshop-style Spill Removal)
