@@ -57,6 +57,13 @@ import {
 export function usePassportStudioController() {
   const { theme, toggleTheme } = useTheme();
 
+  // Mobile starts in Free Crop (unlocked rectangle) because customers hold the
+  // phone and need the whole photo visible; desktop keeps the biometric 35x45 lock.
+  const defaultFullCropLockAspect = () => {
+    if (typeof window === "undefined") return true;
+    return !window.matchMedia("(max-width: 767px)").matches;
+  };
+
   // Primary State (supports PWA App Shortcuts via ?tool=passport|id-scan|pdf|compress|image-studio)
   const [activeApp, setActiveApp] = useState<
     "home" | "passport" | "image-studio" | "pdf" | "id-scan" | "compress"
@@ -243,7 +250,7 @@ export function usePassportStudioController() {
 
   // Full-Image Interactive Mouse Crop mode
   const [cropViewMode, setCropViewMode] = useState<"mouse-crop" | "passport-frame">("mouse-crop");
-  const [fullCropLockAspect, setFullCropLockAspect] = useState<boolean>(true);
+  const [fullCropLockAspect, setFullCropLockAspect] = useState<boolean>(defaultFullCropLockAspect);
   const [fullCropRotation90, setFullCropRotation90] = useState<0 | 90 | 180 | 270>(0);
   const [lastFullCropRect, setLastFullCropRect] = useState<NormalizedCropRect | null>(null);
   const fullCropStageRef = useRef<FullImageCropStageHandle | null>(null);
@@ -698,6 +705,7 @@ export function usePassportStudioController() {
     lastBgActionRef.current = null;
     setLastFullCropRect(null);
     setFullCropRotation90(0);
+    setFullCropLockAspect(defaultFullCropLockAspect());
     setCropViewMode("mouse-crop");
     setIsBgRemoved(false);
     setBgMethod("none");

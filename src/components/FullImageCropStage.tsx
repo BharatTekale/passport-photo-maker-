@@ -143,6 +143,30 @@ export const FullImageCropStage = forwardRef<FullImageCropStageHandle, FullImage
   ) => {
     const [orientedDataUrl, setOrientedDataUrl] = useState<string>(sourceImage);
     const [naturalDims, setNaturalDims] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+    const [stageArea, setStageArea] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+    const stageAreaRef = useRef<HTMLDivElement | null>(null);
+
+    // Measure the free space so the full photo always fits on screen — including
+    // small phones and when the mobile tool sheet reduces the stage height.
+    useEffect(() => {
+      const el = stageAreaRef.current;
+      if (!el) return;
+      const update = () => {
+        const r = el.getBoundingClientRect();
+        setStageArea({
+          w: Math.max(0, Math.floor(r.width)),
+          h: Math.max(0, Math.floor(r.height)),
+        });
+      };
+      update();
+      const ro = new ResizeObserver(update);
+      ro.observe(el);
+      window.addEventListener("orientationchange", update);
+      return () => {
+        ro.disconnect();
+        window.removeEventListener("orientationchange", update);
+      };
+    }, []);
     const [cropRect, setCropRect] = useState<NormalizedCropRect>(
       initialRect || { x: 0.15, y: 0.1, w: 0.7, h: 0.8 }
     );
@@ -695,13 +719,17 @@ export const FullImageCropStage = forwardRef<FullImageCropStageHandle, FullImage
     return (
       <div className="w-full h-full flex flex-col items-center justify-between gap-2.5 select-none">
         {/* Interactive Full-Image Canvas Wrapper (tightly wraps image pixels for zero offset error) */}
-        <div className="flex-1 min-h-0 w-full flex items-center justify-center overflow-hidden">
+        <div ref={stageAreaRef} className="flex-1 min-h-0 w-full flex items-center justify-center overflow-hidden">
           <div
             ref={containerRef}
             onPointerDown={(e) => startDrag("draw", e)}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
+            style={{
+              maxWidth: stageArea.w || undefined,
+              maxHeight: stageArea.h || undefined,
+            }}
             className="relative inline-block max-w-full max-h-full rounded-lg overflow-hidden shadow-[0_20px_50px_-14px_rgba(15,23,42,0.4)] dark:shadow-[0_24px_60px_-14px_rgba(0,0,0,0.9)] border-2 border-white dark:border-zinc-700 cursor-crosshair touch-none"
           >
             <img
@@ -715,7 +743,11 @@ export const FullImageCropStage = forwardRef<FullImageCropStageHandle, FullImage
                   setNaturalDims({ w: el.naturalWidth, h: el.naturalHeight });
                 }
               }}
-              className="block max-h-full md:max-h-[calc(100dvh-205px)] min-h-0 md:min-h-[180px] max-w-full w-auto h-auto object-contain pointer-events-none select-none"
+              style={{
+                maxWidth: stageArea.w ? stageArea.w - 4 : undefined,
+                maxHeight: stageArea.h ? stageArea.h - 4 : undefined,
+              }}
+              className="block max-w-full w-auto h-auto object-contain pointer-events-none select-none"
             />
 
             {/* 4-Panel Dark Mask Outside Crop Box */}
@@ -781,7 +813,7 @@ export const FullImageCropStage = forwardRef<FullImageCropStageHandle, FullImage
                   )}
 
                   {/* Floating Live Pixel Size Tag */}
-                  <div className="absolute -top-6 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded bg-zinc-950/90 border border-amber-400/50 text-[10px] font-mono font-bold text-amber-300 whitespace-nowrap pointer-events-none shadow-md">
+                  <div className="absolute top-1 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded bg-zinc-950/90 border border-amber-400/50 text-[10px] font-mono font-bold text-amber-300 whitespace-nowrap pointer-events-none shadow-md">
                     {cropPxW} × {cropPxH} px{estimatedDpi > 0 ? ` · ~${estimatedDpi} DPI` : ""}
                   </div>
 
@@ -865,7 +897,7 @@ export const FullImageCropStage = forwardRef<FullImageCropStageHandle, FullImage
         </div>
 
         {/* Floating Bottom Action Strip inside Stage */}
-        <div className="w-full max-w-2xl px-3 py-1.5 rounded-xl bg-white/95 dark:bg-zinc-900/95 border border-slate-200 dark:border-zinc-700 shadow-lg flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <div className="w-full max-w-2xl px-2 sm:px-3 py-1.5 rounded-xl bg-white/95 dark:bg-zinc-900/95 border border-slate-200 dark:border-zinc-700 shadow-lg flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 text-[11px]">
           <div className="flex items-center gap-1.5 flex-wrap">
             <button
               type="button"
@@ -933,7 +965,7 @@ export const FullImageCropStage = forwardRef<FullImageCropStageHandle, FullImage
               onClick={onSwitchToFrame}
               data-tip="Switch to Biometric Frame"
               data-tip-pos="top"
-              className="h-7 px-2.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white hover:bg-slate-50 dark:bg-zinc-950 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-300 font-semibold cursor-pointer"
+              className="hidden sm:flex h-7 px-2.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white hover:bg-slate-50 dark:bg-zinc-950 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-300 font-semibold cursor-pointer"
             >
               Passport Frame
             </button>

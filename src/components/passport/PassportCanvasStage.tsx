@@ -1,4 +1,4 @@
-import { lazy, Suspense, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import {
   Columns2,
   Contrast,
@@ -142,6 +142,33 @@ export function PassportCanvasStage({
   originalImgRef,
   originalUploadedImgRef,
 }: PassportCanvasStageProps) {
+  const stageViewportRef = useRef<HTMLDivElement | null>(null);
+  const [stageBox, setStageBox] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+
+  // Fit the framed canvas to the real available box. Percentage max-height does
+  // not resolve reliably inside the mobile flex column, which used to clip the
+  // photo when the tool sheet was open.
+  useEffect(() => {
+    const el = stageViewportRef.current;
+    if (!el) return;
+    const update = () => {
+      const cs = window.getComputedStyle(el);
+      const w =
+        el.clientWidth - parseFloat(cs.paddingLeft || "0") - parseFloat(cs.paddingRight || "0");
+      const h =
+        el.clientHeight - parseFloat(cs.paddingTop || "0") - parseFloat(cs.paddingBottom || "0");
+      setStageBox({ w: Math.max(0, Math.floor(w)), h: Math.max(0, Math.floor(h)) });
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    window.addEventListener("orientationchange", update);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("orientationchange", update);
+    };
+  }, []);
+
   return (
               <div
                 className={`${
@@ -225,7 +252,7 @@ export function PassportCanvasStage({
                 </div>
 
                 {/* Large Studio Drafting-Mat Canvas Viewport */}
-                <div className="flex-1 min-h-[220px] flex items-center justify-center p-2.5 sm:p-4 bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] overflow-hidden relative">
+                <div ref={stageViewportRef} className="flex-1 min-h-0 flex items-center justify-center p-2.5 sm:p-4 bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] overflow-hidden relative">
                   {/* Full-Image Interactive Mouse Cropper Stage (lazy-loaded) */}
                   {currentStep === "crop" &&
                     cropViewMode === "mouse-crop" &&
@@ -290,7 +317,11 @@ export function PassportCanvasStage({
                       onTouchStart={handleCanvasTouchStart}
                       onTouchMove={handleCanvasTouchMove}
                       onTouchEnd={handleCanvasTouchEnd}
-                      className="max-h-full md:max-h-[calc(100dvh-175px)] min-h-0 md:min-h-[190px] h-full w-auto max-w-full block touch-none"
+                      style={{
+                        maxWidth: stageBox.w ? stageBox.w - 12 : undefined,
+                        maxHeight: stageBox.h ? stageBox.h - 12 : undefined,
+                      }}
+                      className="max-w-full w-auto h-auto block touch-none"
                     />
 
                     {/* Interactive Pixel-Aligned Before / After Split Comparison Overlay */}
