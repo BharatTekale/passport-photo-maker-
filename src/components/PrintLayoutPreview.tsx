@@ -1762,7 +1762,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
               </span>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center justify-end gap-2 shrink-0 w-full sm:w-auto">
               <button
                 type="button"
                 disabled={isGenerating || totalRequestedPhotos === 0}

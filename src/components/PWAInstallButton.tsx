@@ -108,7 +108,7 @@ export const OfflineIndicator: React.FC = () => {
   return (
     <div
       role="status"
-      className="fixed bottom-20 md:bottom-4 left-3 md:left-4 z-50 flex items-center gap-2 rounded-xl bg-slate-900 dark:bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white shadow-lg border border-slate-700 dark:border-amber-500"
+      className="fixed bottom-40 md:bottom-24 left-3 md:left-4 z-50 flex items-center gap-2 rounded-xl bg-slate-900 dark:bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white shadow-lg border border-slate-700 dark:border-amber-500"
     >
       <WifiOff className="w-3.5 h-3.5 shrink-0" />
       <span>Offline Mode — Local photo &amp; PDF tools active</span>
@@ -169,7 +169,7 @@ export const PWAUpdatePrompt: React.FC = () => {
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-20 md:bottom-4 right-3 md:right-4 z-50 flex items-center gap-2.5 rounded-xl bg-slate-900 dark:bg-zinc-900 px-3.5 py-2.5 text-xs text-white shadow-xl border border-slate-700 dark:border-zinc-700"
+      className="fixed bottom-40 md:bottom-24 right-3 md:right-4 z-50 flex items-center gap-2.5 rounded-xl bg-slate-900 dark:bg-zinc-900 px-3.5 py-2.5 text-xs text-white shadow-xl border border-slate-700 dark:border-zinc-700"
     >
       <RefreshCw className="w-3.5 h-3.5 text-amber-400 shrink-0" />
       <span className="font-semibold">New update ready</span>
