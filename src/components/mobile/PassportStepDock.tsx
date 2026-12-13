@@ -1,18 +1,18 @@
-import { ChevronDown, ChevronUp, Crop, Layers, Printer, Sliders } from "lucide-react";
+import { ChevronDown, ChevronUp, Crop, Printer } from "lucide-react";
 
 export type PassportStep = "upload" | "crop" | "bg-clothes" | "adjust" | "print";
 
 interface PassportStepDockProps {
   currentStep: PassportStep;
   mobileToolsOpen: boolean;
-  onSelectStep: (step: Exclude<PassportStep, "upload">) => void;
+  onSelectStep: (step: "crop") => void;
   onSelectPrint: () => void;
   onToggleTools: () => void;
 }
 
 /**
- * Native mobile bottom dock for the four passport editing steps plus a
- * tools show/hide toggle. All state transitions stay in App.
+ * Native mobile bottom dock for the simplified 2-step passport flow
+ * (1. Crop & Ready → 2. Print Preview) plus the tools show/hide toggle.
  */
 export function PassportStepDock({
   currentStep,
@@ -21,19 +21,18 @@ export function PassportStepDock({
   onSelectPrint,
   onToggleTools,
 }: PassportStepDockProps) {
+  const steps = [
+    { id: "crop" as const, label: "1. Crop", icon: Crop, active: currentStep !== "print" },
+    { id: "print" as const, label: "2. Print", icon: Printer, active: currentStep === "print" },
+  ];
+
   return (
     <nav
       aria-label="Passport Editor Tools"
-      className="order-3 md:hidden shrink-0 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border-t border-slate-200 dark:border-zinc-800 px-1 pt-1 pb-safe grid grid-cols-5 gap-0.5 rounded-t-xl"
+      className="order-3 md:hidden shrink-0 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border-t border-slate-200 dark:border-zinc-800 px-1 pt-1 pb-safe grid grid-cols-3 gap-0.5 rounded-t-xl"
     >
-      {[
-        { id: "crop" as const, label: "Crop", icon: Crop },
-        { id: "bg-clothes" as const, label: "BG", icon: Layers },
-        { id: "adjust" as const, label: "Color", icon: Sliders },
-        { id: "print" as const, label: "Print", icon: Printer },
-      ].map((step) => {
+      {steps.map((step) => {
         const Icon = step.icon;
-        const isActive = currentStep === step.id;
         return (
           <button
             key={step.id}
@@ -43,10 +42,10 @@ export function PassportStepDock({
                 onSelectPrint();
                 return;
               }
-              onSelectStep(step.id);
+              onSelectStep("crop");
             }}
             className={`flex flex-col items-center justify-center py-1.5 rounded-lg transition-colors cursor-pointer ${
-              isActive
+              step.active
                 ? "text-amber-700 dark:text-amber-400 bg-amber-50/90 dark:bg-amber-950/40"
                 : "text-slate-500 dark:text-zinc-400"
             }`}

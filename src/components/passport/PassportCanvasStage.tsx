@@ -180,10 +180,10 @@ export function PassportCanvasStage({
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="text-xs font-bold text-slate-900 dark:text-zinc-100 whitespace-nowrap">
                       {currentStep === "crop"
-                        ? "Crop & Straighten"
+                        ? "Crop & Ready"
                         : currentStep === "bg-clothes"
-                        ? "Background Removal"
-                        : "Color, Lighting & DOP Label"}
+                        ? "Advanced BG Touch-up"
+                        : "Color & Enhance"}
                     </span>
                     <span className="hidden sm:inline text-slate-300 dark:text-zinc-700" aria-hidden="true">
                       ·
@@ -533,12 +533,13 @@ export function PassportCanvasStage({
                     <button
                       type="button"
                       onClick={() => setCropRotate((prev) => Math.max(-180, prev - 2))}
-                      className="w-7 h-7 flex items-center justify-center bg-white hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-lg text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer"
+                      className="h-7 px-2 flex items-center justify-center gap-1 bg-white hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-lg text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer"
                       data-tip="Rotate Left"
                       data-tip-pos="top"
                       aria-label="Rotate Left"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline text-[11px] font-semibold">Rotate Left</span>
                     </button>
                     <span className="text-[11px] font-mono tabular-nums font-semibold text-slate-600 dark:text-zinc-400 min-w-[26px] text-center">
                       {cropRotate}°
@@ -546,12 +547,13 @@ export function PassportCanvasStage({
                     <button
                       type="button"
                       onClick={() => setCropRotate((prev) => Math.min(180, prev + 2))}
-                      className="w-7 h-7 flex items-center justify-center bg-white hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-lg text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer"
+                      className="h-7 px-2 flex items-center justify-center gap-1 bg-white hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-lg text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer"
                       data-tip="Rotate Right"
                       data-tip-pos="top"
                       aria-label="Rotate Right"
                     >
                       <RotateCw className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline text-[11px] font-semibold">Rotate Right</span>
                     </button>
                   </div>
 
@@ -652,13 +654,14 @@ export function PassportCanvasStage({
                     onClick={() => {
                       resetEditorStates();
                     }}
-                    className="w-7 h-7 flex items-center justify-center bg-red-50 hover:bg-red-100 dark:bg-red-950/20 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400 border border-red-200/70 dark:border-red-900/40 rounded-lg transition-colors cursor-pointer"
+                    className="h-7 px-2 flex items-center justify-center gap-1 bg-red-50 hover:bg-red-100 dark:bg-red-950/20 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400 border border-red-200/70 dark:border-red-900/40 rounded-lg transition-colors cursor-pointer"
                     data-tip="Reset All Adjustments"
                     data-tip-pos="top"
                     data-tip-align="right"
                     aria-label="Reset All Adjustments"
                   >
                     <RefreshCcw className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline text-[11px] font-semibold">Reset</span>
                   </button>
                 </div>
 

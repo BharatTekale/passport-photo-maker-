@@ -580,8 +580,8 @@ export async function detectPortraitFramingBox(
       const row = y * maskW;
       for (let x = 0; x < maskW; x++) {
         const idx = row + x;
-        const isFace = faceArr ? faceArr[idx] > 0.45 : false;
-        const isHair = hairArr ? hairArr[idx] > 0.42 : false;
+        const isFace = faceArr ? faceArr[idx] > 0.35 : false;
+        const isHair = hairArr ? hairArr[idx] > 0.35 : false;
         const isFg = masks.length > 1 ? 1 - bgArr[idx] > 0.55 : bgArr[idx] > 0.55;
 
         if (isFace) {
@@ -608,7 +608,7 @@ export async function detectPortraitFramingBox(
 
     for (const m of masks) m.close();
 
-    if (faceCount < maskW * maskH * 0.008 || headMaxY <= headMinY) {
+    if (faceCount < maskW * maskH * 0.0008 || headMaxY <= headMinY) {
       return null;
     }
 
@@ -617,7 +617,7 @@ export async function detectPortraitFramingBox(
     const headBottom = (faceMaxY > headMinY ? Math.max(faceMaxY, headMinY + (faceMaxY - headMinY)) : headMaxY) / maskH;
     const faceCenterX = faceSumX / faceCount / maskW;
     const faceCenterY = faceSumY / faceCount / maskH;
-    const headHeightRatio = Math.max(0.12, Math.min(0.95, headBottom - headTop));
+    const headHeightRatio = Math.max(0.06, Math.min(0.95, headBottom - headTop));
 
     return {
       headTop,

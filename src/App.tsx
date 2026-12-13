@@ -33,7 +33,6 @@ export default function App() {
     customSize,
     dismissedRecoveryBar,
     extractMetadataForDataUrl,
-    getEditorCanvasDataUrl,
     handleApplyOptimalPrintSize,
     handleHomeLaunch,
     imageBase64,
@@ -41,7 +40,7 @@ export default function App() {
     isCompactStudioActive,
     isPassportEditorActive,
     mobileReprints,
-    renderEditorCanvas,
+    openPrintPreview,
     resetAll,
     resetEditorStates,
     savedDrafts,
@@ -57,7 +56,6 @@ export default function App() {
     setCustomSize,
     setDismissedRecoveryBar,
     setFilters,
-    setFinalProcessedImage,
     setImageBase64,
     setNameDateStrip,
     setOriginalUploadedImage,
@@ -105,16 +103,14 @@ export default function App() {
         theme={theme}
         toolSwitcherRef={toolSwitcherRef}
         uploadedMetadata={uploadedMetadata}
-        getEditorCanvasDataUrl={getEditorCanvasDataUrl}
         handleApplyOptimalPrintSize={handleApplyOptimalPrintSize}
-        renderEditorCanvas={renderEditorCanvas}
+        onOpenPrintPreview={openPrintPreview}
         resetAll={resetAll}
         toggleTheme={toggleTheme}
         setActiveApp={setActiveApp}
         setCurrentStep={setCurrentStep}
         setCustomSize={setCustomSize}
         setDismissedRecoveryBar={setDismissedRecoveryBar}
-        setFinalProcessedImage={setFinalProcessedImage}
         setSavedDrafts={setSavedDrafts}
         setSelectedSize={setSelectedSize}
         setShowCommandPalette={setShowCommandPalette}
@@ -146,6 +142,7 @@ export default function App() {
                     id: sp.id,
                     label: sp.label,
                     copies: sp.copies,
+                    bgColor: sp.bgColor,
                     dataUrl: spDataUrl,
                     rawSourceUrl: spRawUrl,
                   });

@@ -14,10 +14,139 @@ test("passport flow: upload opens the crop studio without console errors", async
   await fileInput.setInputFiles("public/pwa-192x192.png");
 
   // The editor switches to the crop step and renders the uploaded photo.
-  await expect(page.getByText(/Apply Crop/i).first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(/1-Click Print Preview/i).first()).toBeVisible({ timeout: 20_000 });
   expect(await page.locator("canvas").count()).toBeGreaterThanOrEqual(1);
   // DPI readout proves the image actually decoded and was measured.
   await expect(page.getByText(/DPI/i).first()).toBeVisible();
+
+  const real = errors.filter(
+    (e) => !/ResizeObserver|net::ERR_ABORTED|Failed to fetch|ERR_INTERNET_DISCONNECTED/i.test(e)
+  );
+  expect(real).toEqual([]);
+});
+
+test("2-step 1-click print preview, header re-entry, border options & multi-photo split", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error") errors.push(msg.text());
+  });
+  page.on("pageerror", (err) => errors.push(String(err)));
+
+  await page.goto("/?tool=passport");
+  await page.locator('input[type="file"]').first().setInputFiles("public/pwa-192x192.png");
+
+  const cta = page.getByRole("button", { name: /1-Click Print Preview/i }).first();
+  await expect(cta).toBeVisible({ timeout: 20_000 });
+
+  // Step 1 defaults: Red active, Auto BG ON, 2px Black Border ON, Advanced Edit collapsed
+  await expect(page.getByRole("button", { name: "Red background" }).first()).toHaveAttribute(
+    "aria-pressed",
+    "true"
+  );
+  await expect(page.getByRole("switch", { name: /Auto BG Remove/i })).toHaveAttribute(
+    "aria-checked",
+    "true"
+  );
+  await expect(page.getByRole("switch", { name: /2px Black Border/i })).toHaveAttribute(
+    "aria-checked",
+    "true"
+  );
+  await expect(page.getByRole("button", { name: /Advanced Edit/i })).toHaveAttribute(
+    "aria-expanded",
+    "false"
+  );
+
+  // 1-Click CTA -> Step 2 A6 Landscape 4x2 with Red backdrop
+  await cta.click();
+  await expect(page.getByText(/A6 Landscape/i)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(/Grid 4×2/i)).toBeVisible();
+  await expect(page.getByText(/8 Photos/i)).toBeVisible();
+
+  const sampleSheetCell = async (col: number, row: number) =>
+    page.evaluate(
+      ({ c, r }) => {
+        const canvas = document.querySelector("#print-layout-component canvas") as HTMLCanvasElement | null;
+        if (!canvas) return null;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return null;
+        const x = Math.round(canvas.width * (0.04 + c * 0.24));
+        const y = Math.round(canvas.height * (0.08 + r * 0.46));
+        const d = ctx.getImageData(x, y, 1, 1).data;
+        return { r: d[0], g: d[1], b: d[2] };
+      },
+      { c: col, r: row }
+    );
+
+  // Wait for async proof canvas draw
+  await expect
+    .poll(async () => (await sampleSheetCell(0, 0))?.r ?? 0, { timeout: 10_000 })
+    .toBeGreaterThan(180);
+  const firstCell = await sampleSheetCell(0, 0);
+  expect(firstCell!.g).toBeLessThan(80);
+  expect(firstCell!.b).toBeLessThan(80);
+
+  // Border group supports Off / 1px / 2px
+  const borderGroup = page.getByRole("group", { name: "Photo outline border" });
+  await borderGroup.getByRole("button", { name: "1px" }).click();
+  await expect(borderGroup.getByRole("button", { name: "1px" })).toHaveAttribute("aria-pressed", "true");
+  await borderGroup.getByRole("button", { name: "2px" }).click();
+  await expect(borderGroup.getByRole("button", { name: "2px" })).toHaveAttribute("aria-pressed", "true");
+
+  // Custom paper size reveals inline W x H inputs
+  await page.getByRole("button", { name: "Custom", exact: true }).click();
+  await expect(page.getByRole("spinbutton", { name: "Custom paper width mm" })).toBeVisible();
+  await expect(page.getByRole("spinbutton", { name: "Custom paper height mm" })).toBeVisible();
+  await page.getByRole("button", { name: "A6", exact: true }).click();
+
+  // Header Step 2 re-entry must preserve flattened Red backdrop
+  await page.getByRole("button", { name: /Back to Crop/i }).click();
+  await page.getByRole("button", { name: /2\. Print Preview/i }).click();
+  await expect(page.getByText(/A6 Landscape/i)).toBeVisible({ timeout: 20_000 });
+  await expect
+    .poll(async () => (await sampleSheetCell(0, 0))?.r ?? 0, { timeout: 10_000 })
+    .toBeGreaterThan(180);
+  const afterHeaderReentry = await sampleSheetCell(0, 0);
+  expect(afterHeaderReentry!.g).toBeLessThan(80);
+
+  // 1-Click Multi-Photo -> Quick Crop modal -> Add to Sheet -> 4+4 even split
+  await page
+    .locator('#print-layout-component input[type="file"]')
+    .setInputFiles("public/pwa-192x192.png");
+  const dialog = page.getByRole("dialog", { name: /Quick crop photo/i });
+  await expect(dialog).toBeVisible({ timeout: 10_000 });
+  await dialog.getByRole("button", { name: /Add to Sheet/i }).click();
+
+  await expect(page.getByText(/8 Photos \(2 sets\)/i)).toBeVisible({ timeout: 15_000 });
+
+  // Per-photo BG swap on Photo B -> White, while Photo A stays Red
+  await page.getByRole("button", { name: "Photo B White background" }).click();
+  await expect
+    .poll(async () => (await sampleSheetCell(0, 1))?.g ?? 0, { timeout: 10_000 })
+    .toBeGreaterThan(230);
+  const row1Red = await sampleSheetCell(0, 0);
+  expect(row1Red!.r).toBeGreaterThan(180);
+  expect(row1Red!.g).toBeLessThan(80);
+
+  // Decrement Photo B then click Even Split -> restores 4+4
+  await page.getByRole("button", { name: "Decrease Photo B copies" }).click();
+  await expect(page.getByText(/7 Photos \(2 sets\)/i)).toBeVisible();
+  await page.getByRole("button", { name: /Even Split/i }).click();
+  await expect(page.getByText(/8 Photos \(2 sets\)/i)).toBeVisible();
+
+  // Turning off 2px Black Border in Step 1 is respected by 1-Click Print Preview
+  await page.getByRole("button", { name: /Back to Crop/i }).click();
+  await page.getByRole("switch", { name: /2px Black Border/i }).click();
+  await expect(page.getByRole("switch", { name: /2px Black Border/i })).toHaveAttribute(
+    "aria-checked",
+    "false"
+  );
+  await page.getByRole("button", { name: /1-Click Print Preview/i }).first().click();
+  await expect(borderGroup.getByRole("button", { name: "Off" })).toHaveAttribute(
+    "aria-pressed",
+    "true"
+  );
 
   const real = errors.filter(
     (e) => !/ResizeObserver|net::ERR_ABORTED|Failed to fetch|ERR_INTERNET_DISCONNECTED/i.test(e)

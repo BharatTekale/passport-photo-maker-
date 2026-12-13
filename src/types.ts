@@ -50,7 +50,11 @@ export interface SheetPhotoItem {
   label: string;
   dataUrl: string;
   rawSourceUrl?: string;
+  /** Transparent-background subject cutout PNG for lossless instant BG swaps. */
+  cutoutUrl?: string;
   copies: number;
+  /** Per-photo flat background colour override (defaults to the studio default red). */
+  bgColor?: string;
 }
 
 export type GovtPresetCategory =

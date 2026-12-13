@@ -1,7 +1,7 @@
 import { Suspense, lazy } from "react";
 import { Loader2 } from "lucide-react";
 import { PassportCanvasStage } from "./PassportCanvasStage";
-import { PassportToolSidebar } from "./PassportToolSidebar";
+import { QuickReadySidebar } from "./QuickReadySidebar";
 import { PassportUploadStage } from "./PassportUploadStage";
 import { PassportStepDock } from "../mobile/PassportStepDock";
 import { CropControlsPanel } from "./CropControlsPanel";
@@ -45,6 +45,7 @@ export function PassportStudioWorkspace(props: Controller) {
     addNextPhotoInputRef,
     aiActionLabel,
     aiError,
+    autoBgRemove,
     autoEnhance,
     backgroundColor,
     beforeCanvasRef,
@@ -96,6 +97,7 @@ export function PassportStudioWorkspace(props: Controller) {
     handleEditSheetPhoto,
     handleFileChange,
     handleHomeLaunch,
+    handleOneClickPrintPreview,
     handlePassportRedo,
     handlePassportUndo,
     handleRemoveSheetPhoto,
@@ -124,6 +126,7 @@ export function PassportStudioWorkspace(props: Controller) {
     originalImgRef,
     originalUploadedImage,
     originalUploadedImgRef,
+    openPrintPreview,
     pdfViewRequest,
     previewMatte,
     renderEditorCanvas,
@@ -137,6 +140,7 @@ export function PassportStudioWorkspace(props: Controller) {
     selectedSize,
     setActiveApp,
     setAiError,
+    setAutoBgRemove,
     setAutoEnhance,
     setBackgroundColor,
     setBgColorDropdownOpen,
@@ -334,28 +338,30 @@ export function PassportStudioWorkspace(props: Controller) {
           /* ZERO-SCROLL FULL-VIEWPORT STUDIO EDITOR (IDENTICAL ACROSS 4 TABS) */
           /* ================================================================ */
           <div className="flex flex-col md:flex-row gap-1.5 md:gap-2.5 lg:gap-3 w-full flex-1 min-h-0 overflow-hidden">
-            {/* TOOL SIDEBAR: Left panel on Desktop (md:+); Collapsible Docked Bottom Sheet below live photo on Mobile (< md) */}
-            <PassportToolSidebar
+            {/* STEP 1: CLEAN 2-STEP SIDEBAR · background, auto-cutout, border + collapsed advanced tools */}
+            <QuickReadySidebar
               currentStep={currentStep}
-              cropViewMode={cropViewMode}
+              selectedSize={selectedSize}
+              customSize={customSize}
+              backgroundColor={backgroundColor}
+              setBackgroundColor={setBackgroundColor}
+              autoBgRemove={autoBgRemove}
+              setAutoBgRemove={setAutoBgRemove}
+              borderWidthPx={borderWidthPx}
+              setBorderWidthPx={setBorderWidthPx}
+              setBorderColor={setBorderColor}
               mobileToolsOpen={mobileToolsOpen}
               onHideMobile={() => setMobileToolsOpen(false)}
-              onChangeStep={setCurrentStep}
-              onApplyCropAndContinue={() => {
-                if (cropViewMode === "mouse-crop") {
+              onOneClickPrintPreview={handleOneClickPrintPreview}
+              isAiLoading={isAiLoading}
+              onAdvancedStepChange={(step) => {
+                if (step !== "crop" && currentStep === "crop" && cropViewMode === "mouse-crop") {
                   fullCropStageRef.current?.applyCrop();
                 }
-                setCurrentStep("bg-clothes");
+                setCurrentStep(step);
               }}
-              onPrintSheet={() => {
-                renderEditorCanvas();
-                const dataUrl = getEditorCanvasDataUrl();
-                setFinalProcessedImage(dataUrl);
-                setCurrentStep("print");
-              }}
-            >
-                {/* TAB 1: CROP & STRAIGHTEN */}
-                {currentStep === "crop" && (
+              advancedPanels={{
+                crop: (
                   <CropControlsPanel
                     aiError={aiError}
                     autoEnhance={autoEnhance}
@@ -394,10 +400,8 @@ export function PassportStudioWorkspace(props: Controller) {
                     revertToOriginalImage={revertToOriginalImage}
                     handleAiStudioEnhance={handleAiStudioEnhance}
                   />
-                )}
-
-                {/* TAB 2: SIMPLIFIED & COMPACT BACKGROUND REMOVAL (Zero Scroll + Dropdown Color Palette) */}
-                {currentStep === "bg-clothes" && (
+                ),
+                bg: (
                   <BackgroundControlsPanel
                     aiError={aiError}
                     backgroundColor={backgroundColor}
@@ -448,10 +452,8 @@ export function PassportStudioWorkspace(props: Controller) {
                     runCleanScanBorders={runCleanScanBorders}
                     togglePreviewMatte={togglePreviewMatte}
                   />
-                )}
-
-                {/* TAB 3: COMPACT COLOR ADJUST + DOP STRIP */}
-                {currentStep === "adjust" && (
+                ),
+                adjust: (
                   <AdjustControlsPanel
                     aiError={aiError}
                     autoEnhance={autoEnhance}
@@ -464,8 +466,9 @@ export function PassportStudioWorkspace(props: Controller) {
                     setNameDateStrip={setNameDateStrip}
                     handleAiStudioEnhance={handleAiStudioEnhance}
                   />
-                )}
-            </PassportToolSidebar>
+                ),
+              }}
+            />
 
             {/* RIGHT DOMINANT CANVAS STAGE (Pinned on top on mobile so photo NEVER scrolls out of view) */}
             <div className="order-1 md:order-2 flex-1 min-w-0 min-h-0 h-full flex flex-col">
@@ -556,6 +559,8 @@ export function PassportStudioWorkspace(props: Controller) {
                     borderColor={borderColor}
                     gapMm={gapMm}
                     showCuttingLines={showCuttingLines}
+                    backgroundColor={backgroundColor}
+                    onChangeBackgroundColor={setBackgroundColor}
                     filters={filters}
                     cropScale={cropScale}
                     cropRotate={cropRotate}
@@ -603,11 +608,11 @@ export function PassportStudioWorkspace(props: Controller) {
             <PassportStepDock
               currentStep={currentStep}
               mobileToolsOpen={mobileToolsOpen}
-              onSelectStep={(step) => {
-                if (currentStep === step) {
+              onSelectStep={() => {
+                if (currentStep === "crop") {
                   setMobileToolsOpen((v) => !v);
                 } else {
-                  setCurrentStep(step);
+                  setCurrentStep("crop");
                   setMobileToolsOpen(true);
                 }
               }}
@@ -616,10 +621,7 @@ export function PassportStudioWorkspace(props: Controller) {
                   setMobileToolsOpen((v) => !v);
                   return;
                 }
-                renderEditorCanvas();
-                const dataUrl = getEditorCanvasDataUrl();
-                if (dataUrl) setFinalProcessedImage(dataUrl);
-                setCurrentStep("print");
+                void openPrintPreview();
                 setMobileToolsOpen(false);
               }}
               onToggleTools={() => setMobileToolsOpen((v) => !v)}

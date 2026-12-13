@@ -17,10 +17,18 @@ import type { StudioLaunchTarget } from "../components/StudioHomeHub";
 import {
   QUICK_BG_COLORS,
   DROPDOWN_BG_COLORS,
+  DEFAULT_BG_COLOR,
+  DEFAULT_BORDER_COLOR,
+  DEFAULT_BORDER_WIDTH_PX,
+  DEFAULT_SHEET_GAP_MM,
   getTodayDDMMYYYY,
   type PassportDraftPayload,
   type SerializedSheetPhotoDraft,
 } from "../constants/passportStudio";
+import {
+  loadImageElement,
+  replaceStudioBackgroundWithCutout,
+} from "../utils/autoBackground";
 import { useTheme } from "./useTheme";
 import {
   applySmartBoundaryMatting,
@@ -261,7 +269,8 @@ export function usePassportStudioController() {
 
   // Background removal / replacement states
   const [isBgRemoved, setIsBgRemoved] = useState(false);
-  const [backgroundColor, setBackgroundColor] = useState("#ffffff");
+  const [backgroundColor, setBackgroundColor] = useState(DEFAULT_BG_COLOR);
+  const [autoBgRemove, setAutoBgRemove] = useState(true);
   const [tolerance, setTolerance] = useState(35);
   const [bgMethod, setBgMethod] = useState<"canvas" | "ai" | "none">("none");
   const [selectedBgColorSample, setSelectedBgColorSample] = useState<{ r: number; g: number; b: number } | null>(null);
@@ -319,6 +328,9 @@ export function usePassportStudioController() {
 
   // Final compiled image & Multi-Photo Print Sheet queue
   const [finalProcessedImage, setFinalProcessedImage] = useState<string>("");
+  // Locks the exact 1-Click flattened snapshot so print-step auto-sync cannot
+  // overwrite it with the pre-flattened editor canvas.
+  const lockedPrintSnapshotRef = useRef<string | null>(null);
   const [sheetPhotos, setSheetPhotos] = useState<SheetPhotoItem[]>([]);
   const [activeSheetPhotoId, setActiveSheetPhotoId] = useState<string | null>(null);
   const addNextPhotoInputRef = useRef<HTMLInputElement | null>(null);
@@ -351,12 +363,12 @@ export function usePassportStudioController() {
     showDatePrefix: true,
   });
 
-  // Print Configuration states
+  // Print Configuration states (fast studio defaults: 2mm gap, 2px black border, cut marks ON)
   const [sheetSize, setSheetSize] = useState<SheetSize>(SHEET_SIZES[1]); // Default A6 paper
   const [customSheetSize, setCustomSheetSize] = useState({ widthMm: 105, heightMm: 148 });
-  const [borderWidthPx, setBorderWidthPx] = useState(1);
-  const [borderColor, setBorderColor] = useState("#000000");
-  const [gapMm, setGapMm] = useState(3);
+  const [borderWidthPx, setBorderWidthPx] = useState(DEFAULT_BORDER_WIDTH_PX);
+  const [borderColor, setBorderColor] = useState(DEFAULT_BORDER_COLOR);
+  const [gapMm, setGapMm] = useState(DEFAULT_SHEET_GAP_MM);
   const [showCuttingLines, setShowCuttingLines] = useState(true);
 
   // AI Loaders / Errors
@@ -411,6 +423,7 @@ export function usePassportStudioController() {
   // Automatically refresh high-resolution print snapshot if Photo Size or visual settings change while on Step 4
   useEffect(() => {
     if (currentStep !== "print" || !imageBase64) return;
+    if (lockedPrintSnapshotRef.current) return;
     const timer = window.setTimeout(() => {
       const freshUrl = getEditorCanvasDataUrl();
       if (freshUrl) {
@@ -563,6 +576,13 @@ export function usePassportStudioController() {
         setImageBase64(resultStr);
         setOriginalUploadedImage(resultStr);
         resetEditorStates();
+        if (mode === "replace-all") {
+          setSheetSize(SHEET_SIZES[1]);
+          setBorderColor(DEFAULT_BORDER_COLOR);
+          setBorderWidthPx(DEFAULT_BORDER_WIDTH_PX);
+          setGapMm(DEFAULT_SHEET_GAP_MM);
+          setShowCuttingLines(true);
+        }
         setCurrentStep("crop");
       }
     };
@@ -710,7 +730,8 @@ export function usePassportStudioController() {
     setIsBgRemoved(false);
     setBgMethod("none");
     setBgTool("magic-wand");
-    setBackgroundColor("#ffffff");
+    setBackgroundColor(DEFAULT_BG_COLOR);
+    setAutoBgRemove(true);
     setBgColorDropdownOpen(false);
     setTolerance(35);
     setFeatherAmount(1.2);
@@ -760,7 +781,9 @@ export function usePassportStudioController() {
         const serializedSheet: SerializedSheetPhotoDraft[] = [];
         for (const item of sheetPhotos.slice(0, 12)) {
           try {
-            const dataBlob = await urlOrDataToBlob(item.dataUrl);
+            const urlToSave = item.dataUrl || item.rawSourceUrl;
+            if (!urlToSave) continue;
+            const dataBlob = await urlOrDataToBlob(urlToSave);
             const rawBlob = item.rawSourceUrl
               ? await urlOrDataToBlob(item.rawSourceUrl)
               : undefined;
@@ -768,6 +791,7 @@ export function usePassportStudioController() {
               id: item.id,
               label: item.label,
               copies: item.copies,
+              bgColor: item.bgColor,
               dataBlob,
               rawBlob,
             });
@@ -2104,10 +2128,33 @@ export function usePassportStudioController() {
     return () => clearTimeout(timer);
   }, [tolerance]);
 
+  // Release the 1-Click snapshot lock whenever the user leaves Print Preview,
+  // so subsequent crop/colour edits flow back into the print snapshot.
+  useEffect(() => {
+    if (currentStep !== "print") {
+      lockedPrintSnapshotRef.current = null;
+    }
+  }, [currentStep]);
+
   // Automatically sync and capture the cropped, background-removed, filtered editor canvas 
   // whenever we transition to the "print" step, ensuring the user ALWAYS sees their latest work!
   useEffect(() => {
     if (currentStep === "print" && imageBase64) {
+      const locked = lockedPrintSnapshotRef.current;
+      if (locked) {
+        setFinalProcessedImage(locked);
+        if (activeSheetPhotoId) {
+          setSheetPhotos((prev) =>
+            prev.map((item) =>
+              // Never stomp a per-photo backdrop override chosen in Print Preview.
+              item.id === activeSheetPhotoId && !item.bgColor
+                ? { ...item, dataUrl: locked }
+                : item
+            )
+          );
+        }
+        return;
+      }
       renderEditorCanvas();
       const dataUrl = getEditorCanvasDataUrl();
       if (dataUrl) {
@@ -2115,7 +2162,12 @@ export function usePassportStudioController() {
         if (activeSheetPhotoId) {
           setSheetPhotos((prev) =>
             prev.map((item) =>
-              item.id === activeSheetPhotoId ? { ...item, dataUrl } : item
+              // Re-entering the sheet from the header refreshes the live photo;
+              // drop its old per-photo backdrop override so image and swatch stay
+              // in sync (independent photos keep their own override).
+              item.id === activeSheetPhotoId
+                ? { ...item, dataUrl, bgColor: undefined }
+                : item
             )
           );
         }
@@ -2381,6 +2433,145 @@ export function usePassportStudioController() {
     setCanRedo(maskRedoStack.current.length > 0);
   };
 
+  /** Apply offline HD enhance, colour grading and 3×3 unsharp mask to a canvas layer. */
+  const applySubjectToneAndSharpen = (
+    targetCtx: CanvasRenderingContext2D,
+    safeWidth: number,
+    renderHeight: number
+  ) => {
+    if (autoEnhance) {
+      applyOfflineStudioEnhance(targetCtx, safeWidth, renderHeight, enhanceMode, enhanceStrength);
+    }
+
+    const hasColorFilter =
+      filters.brightness !== 100 ||
+      filters.contrast !== 100 ||
+      filters.saturation !== 100 ||
+      filters.greyscale ||
+      filters.warmth !== 0;
+
+    if (hasColorFilter) {
+      const gradedCanvas = document.createElement("canvas");
+      gradedCanvas.width = safeWidth;
+      gradedCanvas.height = renderHeight;
+      const gCtx = gradedCanvas.getContext("2d");
+      if (gCtx) {
+        let filterString = `brightness(${filters.brightness}%) contrast(${filters.contrast}%) saturate(${filters.saturation}%)`;
+        if (filters.greyscale) {
+          filterString += " grayscale(100%)";
+        }
+        if (filters.warmth !== 0) {
+          filterString += ` sepia(${Math.abs(filters.warmth) * 0.6}%)`;
+        }
+        gCtx.filter = filterString;
+        gCtx.drawImage(targetCtx.canvas, 0, 0);
+        gCtx.filter = "none";
+
+        if (filters.warmth !== 0) {
+          gCtx.globalCompositeOperation = "source-atop";
+          gCtx.fillStyle = filters.warmth > 0 ? "rgba(245, 158, 11, 0.08)" : "rgba(59, 130, 246, 0.08)";
+          gCtx.fillRect(0, 0, safeWidth, renderHeight);
+        }
+
+        targetCtx.clearRect(0, 0, safeWidth, renderHeight);
+        targetCtx.drawImage(gradedCanvas, 0, 0);
+      }
+    }
+
+    if (filters.sharpen) {
+      try {
+        const srcData = targetCtx.getImageData(0, 0, safeWidth, renderHeight);
+        const src = srcData.data;
+        const dstData = targetCtx.createImageData(safeWidth, renderHeight);
+        const dst = dstData.data;
+
+        const centerWeight = 2.4;
+        const neighborWeight = -0.35;
+
+        for (let i = 0; i < src.length; i++) {
+          dst[i] = src[i];
+        }
+
+        for (let y = 1; y < renderHeight - 1; y++) {
+          const rowOffset = y * safeWidth;
+          for (let x = 1; x < safeWidth - 1; x++) {
+            const idx = (rowOffset + x) * 4;
+            if (src[idx + 3] < 240) continue;
+            const up = ((y - 1) * safeWidth + x) * 4;
+            const down = ((y + 1) * safeWidth + x) * 4;
+            const left = idx - 4;
+            const right = idx + 4;
+
+            for (let c = 0; c < 3; c++) {
+              const val =
+                src[idx + c] * centerWeight +
+                (src[up + c] + src[down + c] + src[left + c] + src[right + c]) * neighborWeight;
+              dst[idx + c] = val < 0 ? 0 : val > 255 ? 255 : Math.round(val);
+            }
+            dst[idx + 3] = src[idx + 3];
+          }
+        }
+        targetCtx.putImageData(dstData, 0, 0);
+      } catch (err) {
+        console.warn("Sharpen filter skipped:", err);
+      }
+    }
+  };
+
+  /** Draw official Govt Exam Name & Date of Photo (DOP) white strip at bottom. */
+  const drawNameDateStripOverlay = (
+    ctx: CanvasRenderingContext2D,
+    safeWidth: number,
+    renderHeight: number,
+    scaleRatio: number
+  ) => {
+    if (!nameDateStrip.enabled) return;
+    const cleanName = nameDateStrip.name.trim().toUpperCase();
+    const cleanDateRaw = nameDateStrip.date.trim().toUpperCase();
+    const cleanDate = cleanDateRaw
+      ? nameDateStrip.showDatePrefix
+        ? `DOP: ${cleanDateRaw}`
+        : cleanDateRaw
+      : "";
+    const lines = [cleanName, cleanDate].filter(Boolean);
+    if (lines.length === 0) return;
+
+    ctx.save();
+    const stripHeight = Math.round(renderHeight * (lines.length === 2 ? 0.145 : 0.095));
+    const stripY = renderHeight - stripHeight;
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, stripY, safeWidth, stripHeight);
+
+    ctx.strokeStyle = "#d4d4d8";
+    ctx.lineWidth = Math.max(1, Math.round(scaleRatio));
+    ctx.beginPath();
+    ctx.moveTo(0, stripY + 0.5);
+    ctx.lineTo(safeWidth, stripY + 0.5);
+    ctx.stroke();
+
+    ctx.fillStyle = "#000000";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    const maxTextW = safeWidth - Math.round(18 * scaleRatio);
+    if (lines.length === 2) {
+      const nameFontPx = Math.max(13, Math.round(stripHeight * 0.34));
+      const dateFontPx = Math.max(12, Math.round(stripHeight * 0.30));
+
+      ctx.font = `800 ${nameFontPx}px "Plus Jakarta Sans", Arial, sans-serif`;
+      ctx.fillText(lines[0], safeWidth / 2, stripY + stripHeight * 0.33, maxTextW);
+
+      ctx.font = `700 ${dateFontPx}px "JetBrains Mono", Arial, monospace`;
+      ctx.fillText(lines[1], safeWidth / 2, stripY + stripHeight * 0.72, maxTextW);
+    } else {
+      const singleFontPx = Math.max(14, Math.round(stripHeight * 0.46));
+      ctx.font = `800 ${singleFontPx}px "Plus Jakarta Sans", Arial, sans-serif`;
+      ctx.fillText(lines[0], safeWidth / 2, stripY + stripHeight * 0.52, maxTextW);
+    }
+    ctx.restore();
+  };
+
   // Shared composite renderer used by both the 560px live editor and true 300 DPI Step 4 export
   const renderCompositeToCanvas = (
     canvas: HTMLCanvasElement,
@@ -2520,150 +2711,23 @@ export function usePassportStudioController() {
       }
       ctx.putImageData(matteData, 0, 0);
     } else {
-      // 100% Offline Studio Auto-Enhance & Multi-Scale Deblur (runs strictly on subject layer, zero AI quota!)
-      if (autoEnhance) {
-        applyOfflineStudioEnhance(tempCtx, safeWidth, renderHeight, enhanceMode, enhanceStrength);
-      }
+      applySubjectToneAndSharpen(tempCtx, safeWidth, renderHeight);
 
-    // Subject-Only Color Grading & Sharpening (preserves pure Visa Red / Passport Blue / White backdrop accuracy!)
-    const hasColorFilter =
-      filters.brightness !== 100 ||
-      filters.contrast !== 100 ||
-      filters.saturation !== 100 ||
-      filters.greyscale ||
-      filters.warmth !== 0;
-
-    if (hasColorFilter) {
-      const gradedCanvas = document.createElement("canvas");
-      gradedCanvas.width = safeWidth;
-      gradedCanvas.height = renderHeight;
-      const gCtx = gradedCanvas.getContext("2d");
-      if (gCtx) {
-        let filterString = `brightness(${filters.brightness}%) contrast(${filters.contrast}%) saturate(${filters.saturation}%)`;
-        if (filters.greyscale) {
-          filterString += " grayscale(100%)";
-        }
-        if (filters.warmth !== 0) {
-          filterString += ` sepia(${Math.abs(filters.warmth) * 0.6}%)`;
-        }
-        gCtx.filter = filterString;
-        gCtx.drawImage(tempCanvas, 0, 0);
-        gCtx.filter = "none";
-
-        if (filters.warmth !== 0) {
-          gCtx.globalCompositeOperation = "source-atop";
-          gCtx.fillStyle = filters.warmth > 0 ? "rgba(245, 158, 11, 0.08)" : "rgba(59, 130, 246, 0.08)";
-          gCtx.fillRect(0, 0, safeWidth, renderHeight);
-        }
-
-        tempCtx.clearRect(0, 0, safeWidth, renderHeight);
-        tempCtx.drawImage(gradedCanvas, 0, 0);
-      }
-    }
-
-    // Real 3x3 unsharp-mask convolution kernel applied strictly on the subject layer (preserving alpha)
-    if (filters.sharpen) {
-      try {
-        const srcData = tempCtx.getImageData(0, 0, safeWidth, renderHeight);
-        const src = srcData.data;
-        const dstData = tempCtx.createImageData(safeWidth, renderHeight);
-        const dst = dstData.data;
-
-        const centerWeight = 2.4;
-        const neighborWeight = -0.35;
-
-        for (let i = 0; i < src.length; i++) {
-          dst[i] = src[i];
-        }
-
-        for (let y = 1; y < renderHeight - 1; y++) {
-          const rowOffset = y * safeWidth;
-          for (let x = 1; x < safeWidth - 1; x++) {
-            const idx = (rowOffset + x) * 4;
-            if (src[idx + 3] < 240) continue; // Keep semi-transparent edges crisp & artifact-free
-            const up = ((y - 1) * safeWidth + x) * 4;
-            const down = ((y + 1) * safeWidth + x) * 4;
-            const left = idx - 4;
-            const right = idx + 4;
-
-            for (let c = 0; c < 3; c++) {
-              const val =
-                src[idx + c] * centerWeight +
-                (src[up + c] + src[down + c] + src[left + c] + src[right + c]) * neighborWeight;
-              dst[idx + c] = val < 0 ? 0 : val > 255 ? 255 : Math.round(val);
-            }
-            dst[idx + 3] = src[idx + 3];
-          }
-        }
-        tempCtx.putImageData(dstData, 0, 0);
-      } catch (err) {
-        console.warn("Sharpen filter skipped:", err);
-      }
-    }
-
-    // Optional subtle Studio Backdrop Shadow for DSLR studio depth (automatically skipped on transparent export)
-    if (studioShadow && isBgRemoved && bgMethod === "canvas" && backgroundColor !== "transparent") {
-      ctx.save();
-      ctx.shadowColor = "rgba(15, 23, 42, 0.24)";
-      ctx.shadowBlur = Math.round(14 * scaleRatio);
-      ctx.shadowOffsetX = Math.round(3 * scaleRatio);
-      ctx.shadowOffsetY = Math.round(4 * scaleRatio);
-      ctx.drawImage(tempCanvas, 0, 0);
-      ctx.restore();
-    }
-
-    // Composite clean, defringed & graded subject onto the pure backdrop
-    ctx.drawImage(tempCanvas, 0, 0);
-
-    // Draw official Govt Exam Name & Date of Photo (DOP) white strip at bottom
-    if (nameDateStrip.enabled) {
-      const cleanName = nameDateStrip.name.trim().toUpperCase();
-      const cleanDateRaw = nameDateStrip.date.trim().toUpperCase();
-      const cleanDate = cleanDateRaw
-        ? nameDateStrip.showDatePrefix
-          ? `DOP: ${cleanDateRaw}`
-          : cleanDateRaw
-        : "";
-      const lines = [cleanName, cleanDate].filter(Boolean);
-
-      if (lines.length > 0) {
+      // Optional subtle Studio Backdrop Shadow for DSLR studio depth (automatically skipped on transparent export)
+      if (studioShadow && isBgRemoved && bgMethod === "canvas" && backgroundColor !== "transparent") {
         ctx.save();
-        const stripHeight = Math.round(renderHeight * (lines.length === 2 ? 0.145 : 0.095));
-        const stripY = renderHeight - stripHeight;
-
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, stripY, safeWidth, stripHeight);
-
-        // Subtle crisp divider line between photo and white label bar
-        ctx.strokeStyle = "#d4d4d8";
-        ctx.lineWidth = Math.max(1, Math.round(scaleRatio));
-        ctx.beginPath();
-        ctx.moveTo(0, stripY + 0.5);
-        ctx.lineTo(safeWidth, stripY + 0.5);
-        ctx.stroke();
-
-        ctx.fillStyle = "#000000";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-
-        const maxTextW = safeWidth - Math.round(18 * scaleRatio);
-        if (lines.length === 2) {
-          const nameFontPx = Math.max(13, Math.round(stripHeight * 0.34));
-          const dateFontPx = Math.max(12, Math.round(stripHeight * 0.30));
-
-          ctx.font = `800 ${nameFontPx}px "Plus Jakarta Sans", Arial, sans-serif`;
-          ctx.fillText(lines[0], safeWidth / 2, stripY + stripHeight * 0.33, maxTextW);
-
-          ctx.font = `700 ${dateFontPx}px "JetBrains Mono", Arial, monospace`;
-          ctx.fillText(lines[1], safeWidth / 2, stripY + stripHeight * 0.72, maxTextW);
-        } else {
-          const singleFontPx = Math.max(14, Math.round(stripHeight * 0.46));
-          ctx.font = `800 ${singleFontPx}px "Plus Jakarta Sans", Arial, sans-serif`;
-          ctx.fillText(lines[0], safeWidth / 2, stripY + stripHeight * 0.52, maxTextW);
-        }
-          ctx.restore();
-        }
+        ctx.shadowColor = "rgba(15, 23, 42, 0.24)";
+        ctx.shadowBlur = Math.round(14 * scaleRatio);
+        ctx.shadowOffsetX = Math.round(3 * scaleRatio);
+        ctx.shadowOffsetY = Math.round(4 * scaleRatio);
+        ctx.drawImage(tempCanvas, 0, 0);
+        ctx.restore();
       }
+
+      // Composite clean, defringed & graded subject onto the pure backdrop
+      ctx.drawImage(tempCanvas, 0, 0);
+
+      drawNameDateStripOverlay(ctx, safeWidth, renderHeight, scaleRatio);
     }
 
     // Draw the green shield/protection mask semi-transparently ONLY during interactive preview
@@ -2709,6 +2773,151 @@ export function usePassportStudioController() {
     }
     const fallbackCanvas = editorCanvasRef.current;
     return fallbackCanvas ? fallbackCanvas.toDataURL("image/png") : (imageBase64 || "");
+  };
+
+  /**
+   * Single entry point for the "2. Print Preview" step.
+   *
+   * Renders the current crop, flattens the studio backdrop to the selected solid
+   * colour when Auto BG Remove is on, refreshes the live sheet photo and then
+   * switches steps. The header stepper, the mobile dock and the 1-Click CTA all
+   * route through here so every path produces the identical print sheet (the
+   * old header path used to skip the backdrop flatten and show a white sheet).
+   */
+  const openPrintPreview = async () => {
+    if (!imageBase64) {
+      setCurrentStep("print");
+      return;
+    }
+
+    const fromMouseCrop = currentStep === "crop" && cropViewMode === "mouse-crop";
+    let snapshot = "";
+    if (fromMouseCrop) {
+      snapshot = fullCropStageRef.current?.getCroppedDataUrl() || "";
+    }
+    const usedMouseCrop = fromMouseCrop && Boolean(snapshot);
+    if (!snapshot) {
+      renderEditorCanvas();
+      snapshot = getEditorCanvasDataUrl();
+    }
+
+    const effectiveBg = backgroundColor || DEFAULT_BG_COLOR;
+    const hasSolidBackdrop = (autoBgRemove || isBgRemoved) && effectiveBg !== "transparent";
+    let cutoutUrl: string | undefined;
+
+    if (autoBgRemove && snapshot && effectiveBg !== "transparent") {
+      try {
+        const result = await replaceStudioBackgroundWithCutout(snapshot, effectiveBg, 48);
+        if (result) {
+          snapshot = result.dataUrl;
+          cutoutUrl = result.cutoutUrl;
+        }
+      } catch {
+        // Keep the crisp cropped photo even if the offline matte fails.
+      }
+    }
+
+    // Preserve Color / Auto-Enhance / Name & Date strip when coming directly
+    // from the interactive Mouse Crop box without an intermediate Apply Crop.
+    const needsToneAdjustments =
+      usedMouseCrop &&
+      (autoEnhance ||
+        filters.brightness !== 100 ||
+        filters.contrast !== 100 ||
+        filters.saturation !== 100 ||
+        filters.greyscale ||
+        filters.warmth !== 0 ||
+        filters.sharpen);
+
+    if (needsToneAdjustments && snapshot) {
+      const targetUrl = cutoutUrl || snapshot;
+      const img = await loadImageElement(targetUrl);
+      if (img) {
+        const out = document.createElement("canvas");
+        out.width = img.naturalWidth;
+        out.height = img.naturalHeight;
+        const oCtx = out.getContext("2d");
+        if (oCtx) {
+          oCtx.drawImage(img, 0, 0);
+          applySubjectToneAndSharpen(oCtx, out.width, out.height);
+          if (cutoutUrl) {
+            cutoutUrl = out.toDataURL("image/png");
+            const comp = document.createElement("canvas");
+            comp.width = out.width;
+            comp.height = out.height;
+            const cCtx = comp.getContext("2d");
+            if (cCtx) {
+              cCtx.fillStyle = effectiveBg;
+              cCtx.fillRect(0, 0, comp.width, comp.height);
+              cCtx.drawImage(out, 0, 0);
+              snapshot = comp.toDataURL("image/png");
+            }
+          } else {
+            snapshot = out.toDataURL("image/png");
+          }
+        }
+      }
+    }
+
+    if (usedMouseCrop && nameDateStrip.enabled && snapshot) {
+      const img = await loadImageElement(snapshot);
+      if (img) {
+        const out = document.createElement("canvas");
+        out.width = img.naturalWidth;
+        out.height = img.naturalHeight;
+        const oCtx = out.getContext("2d");
+        if (oCtx) {
+          oCtx.drawImage(img, 0, 0);
+          drawNameDateStripOverlay(oCtx, out.width, out.height, out.width / 560);
+          snapshot = out.toDataURL("image/png");
+          cutoutUrl = undefined;
+        }
+      }
+    }
+
+    if (snapshot) {
+      lockedPrintSnapshotRef.current = snapshot;
+      setFinalProcessedImage(snapshot);
+      // Keep the live sheet photo in lockstep with the flattened snapshot and
+      // record the backdrop & cutout only when auto-BG or manual cutout ran.
+      if (activeSheetPhotoId) {
+        setSheetPhotos((prev) =>
+          prev.map((item) =>
+            item.id === activeSheetPhotoId
+              ? {
+                  ...item,
+                  dataUrl: snapshot,
+                  cutoutUrl,
+                  bgColor: hasSolidBackdrop ? effectiveBg : undefined,
+                }
+              : item
+          )
+        );
+      }
+    }
+    setCurrentStep("print");
+  };
+
+  /**
+   * Fast path used by the sidebar's primary "1-Click Print Preview" CTA.
+   * Applies the crop, flattens the studio background to the chosen colour,
+   * ensures print defaults (2mm gap, cut marks) while respecting the user's
+   * border toggle, and jumps straight to the merged print preview.
+   */
+  const handleOneClickPrintPreview = async () => {
+    if (!imageBase64) return;
+
+    setBorderColor(DEFAULT_BORDER_COLOR);
+    setGapMm(gapMm ?? DEFAULT_SHEET_GAP_MM);
+    setShowCuttingLines(true);
+
+    setIsAiLoading(true);
+    setAiActionLabel("Preparing 1-click print preview...");
+    try {
+      await openPrintPreview();
+    } finally {
+      setIsAiLoading(false);
+    }
   };
 
   // Helper to compute exact target aspect ratio for Gemini Image generation
@@ -3121,6 +3330,7 @@ export function usePassportStudioController() {
     addNextPhotoInputRef,
     aiActionLabel,
     aiError,
+    autoBgRemove,
     autoEnhance,
     backgroundColor,
     beforeCanvasRef,
@@ -3173,6 +3383,7 @@ export function usePassportStudioController() {
     handleEditSheetPhoto,
     handleFileChange,
     handleHomeLaunch,
+    handleOneClickPrintPreview,
     handlePassportRedo,
     handlePassportUndo,
     handleRemoveSheetPhoto,
@@ -3180,8 +3391,7 @@ export function usePassportStudioController() {
     idScanModeRequest,
     imageBase64,
     incomingCompressPdf,
-    incomingPdfForStudio,
-    initializeSingleSheetPhoto,
+    incomingPdfForStudio,    initializeSingleSheetPhoto,
     isAiLoading,
     isAutoCenteringFace,
     isAutoSegmenting,
@@ -3203,6 +3413,7 @@ export function usePassportStudioController() {
     originalImgRef,
     originalUploadedImage,
     originalUploadedImgRef,
+    openPrintPreview,
     pdfViewRequest,
     previewMatte,
     renderEditorCanvas,
@@ -3219,6 +3430,7 @@ export function usePassportStudioController() {
     setActiveApp,
     setActiveSheetPhotoId,
     setAiError,
+    setAutoBgRemove,
     setAutoEnhance,
     setBackgroundColor,
     setBgColorDropdownOpen,

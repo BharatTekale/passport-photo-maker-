@@ -47,20 +47,18 @@ interface StudioHeaderProps {
   theme: ThemeMode;
   toolSwitcherRef: RefObject<HTMLDivElement | null>;
   uploadedMetadata: ImageExifMetadata | null;
-  getEditorCanvasDataUrl: () => string;
   handleApplyOptimalPrintSize: (target: {
     preset?: PassportSize | null;
     widthMm: number;
     heightMm: number;
   }) => void;
-  renderEditorCanvas: () => void;
+  onOpenPrintPreview: () => void;
   resetAll: () => void;
   toggleTheme: () => void;
   setActiveApp: Dispatch<SetStateAction<StudioAppId>>;
   setCurrentStep: Dispatch<SetStateAction<PassportStep>>;
   setCustomSize: Dispatch<SetStateAction<{ widthMm: number; heightMm: number }>>;
   setDismissedRecoveryBar: Dispatch<SetStateAction<boolean>>;
-  setFinalProcessedImage: Dispatch<SetStateAction<string>>;
   setSavedDrafts: Dispatch<SetStateAction<DraftSummary[]>>;
   setSelectedSize: Dispatch<SetStateAction<PassportSize>>;
   setShowCommandPalette: Dispatch<SetStateAction<boolean>>;
@@ -81,16 +79,14 @@ export function StudioHeader({
   theme,
   toolSwitcherRef,
   uploadedMetadata,
-  getEditorCanvasDataUrl,
   handleApplyOptimalPrintSize,
-  renderEditorCanvas,
+  onOpenPrintPreview,
   resetAll,
   toggleTheme,
   setActiveApp,
   setCurrentStep,
   setCustomSize,
   setDismissedRecoveryBar,
-  setFinalProcessedImage,
   setSavedDrafts,
   setSelectedSize,
   setShowCommandPalette,
@@ -400,54 +396,42 @@ export function StudioHeader({
                   </div>
                 </div>
 
-                {/* Center: Desktop Integrated Passport 4-Step Tabs (Hidden on mobile where Bottom App Icon Dock is shown) */}
+                {/* Center: Desktop Integrated 2-Step Passport Flow (Crop & Ready → Print Preview) */}
                 {isPassportEditorActive ? (
                   <nav
-                    className="hidden md:flex items-center gap-0.5 overflow-x-auto no-scrollbar min-w-0"
+                    className="hidden md:flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0"
                     aria-label="Editor steps"
                   >
                     {[
-                      { id: "crop", num: "1", shortLabel: "Crop", medLabel: "Crop", fullLabel: "Crop & Straighten", icon: Crop },
-                      { id: "bg-clothes", num: "2", shortLabel: "BG", medLabel: "Background", fullLabel: "Background", icon: Layers },
-                      { id: "adjust", num: "3", shortLabel: "Color", medLabel: "Color", fullLabel: "Color Adjust", icon: Sliders },
-                      { id: "print", num: "4", shortLabel: "Print", medLabel: "Print Sheet", fullLabel: "Print Sheet", icon: Printer },
+                      { id: "crop", num: "1", label: "Crop & Ready", icon: Crop },
+                      { id: "print", num: "2", label: "Print Preview", icon: Printer },
                     ].map((step) => {
                       const StepIcon = step.icon;
-                      const isCurrent = currentStep === step.id;
-                      const isPast =
-                        ["crop", "bg-clothes", "adjust", "print"].indexOf(currentStep) >
-                        ["crop", "bg-clothes", "adjust", "print"].indexOf(step.id);
-
+                      const isPrintStep = step.id === "print";
+                      const isCurrent = isPrintStep
+                        ? currentStep === "print"
+                        : currentStep !== "print";
                       return (
                         <button
                           key={step.id}
                           type="button"
-                          data-tip={`${step.num}. ${step.fullLabel}`}
+                          data-tip={`${step.num}. ${step.label}`}
                           onClick={() => {
-                            if (step.id === "print") {
-                              renderEditorCanvas();
-                              const dataUrl = getEditorCanvasDataUrl();
-                              if (dataUrl) setFinalProcessedImage(dataUrl);
+                            if (isPrintStep) {
+                              void onOpenPrintPreview();
+                            } else {
+                              setCurrentStep("crop");
                             }
-                            setCurrentStep(step.id as any);
                           }}
-                          className={`relative flex items-center gap-1 px-2 xl:px-2.5 py-1.5 rounded-lg text-[11.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                          className={`relative flex items-center gap-1.5 px-2.5 xl:px-3 py-1.5 rounded-lg text-[11.5px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                             isCurrent
                               ? "bg-amber-700 text-white shadow-xs"
-                              : isPast
-                              ? "text-emerald-700 dark:text-emerald-400 hover:bg-slate-100 dark:hover:bg-zinc-800"
                               : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800"
                           }`}
                         >
                           <StepIcon className="w-3.5 h-3.5 shrink-0" />
-                          <span className="lg:hidden">
-                            {step.num}. {step.shortLabel}
-                          </span>
-                          <span className="hidden lg:inline 2xl:hidden">
-                            {step.num}. {step.medLabel}
-                          </span>
-                          <span className="hidden 2xl:inline">
-                            {step.num}. {step.fullLabel}
+                          <span>
+                            {step.num}. {step.label}
                           </span>
                         </button>
                       );
@@ -540,7 +524,7 @@ export function StudioHeader({
                       {sheetPhotos.length > 1 && currentStep !== "print" && (
                         <button
                           type="button"
-                          onClick={() => setCurrentStep("print")}
+                          onClick={() => void onOpenPrintPreview()}
                           data-tip="Return to Multi-Photo Print Sheet"
                           className="h-7 px-2 rounded-lg border border-amber-300/80 dark:border-amber-800/60 bg-amber-50 hover:bg-amber-100/80 dark:bg-amber-950/30 text-[11px] font-semibold text-amber-800 dark:text-amber-300 hidden 2xl:flex items-center gap-1 whitespace-nowrap cursor-pointer"
                         >

@@ -170,47 +170,6 @@ export function CropControlsPanel({
                           </div>
                         </div>
 
-                        {/* Full Image 90° Rotation */}
-                        <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-zinc-800">
-                          <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-zinc-400 font-medium">
-                            <span>Rotate Full Photo / फोटो घुमाएं</span>
-                            <span className="font-mono font-bold text-amber-700 dark:text-amber-400">
-                              {fullCropRotation90}°
-                            </span>
-                          </div>
-                          <div className="grid grid-cols-3 gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setFullCropRotation90(
-                                  ((((fullCropRotation90 - 90) % 360) + 360) % 360) as 0 | 90 | 180 | 270
-                                )
-                              }
-                              className="py-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 hover:bg-slate-100 dark:hover:bg-zinc-800 text-[10.5px] font-mono font-semibold text-slate-700 dark:text-zinc-300 cursor-pointer"
-                            >
-                              -90°
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setFullCropRotation90(0)}
-                              className="py-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 hover:bg-slate-100 dark:hover:bg-zinc-800 text-[10.5px] font-mono font-semibold text-slate-700 dark:text-zinc-300 cursor-pointer"
-                            >
-                              0° Upright
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setFullCropRotation90(
-                                  ((fullCropRotation90 + 90) % 360) as 0 | 90 | 180 | 270
-                                )
-                              }
-                              className="py-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 hover:bg-slate-100 dark:hover:bg-zinc-800 text-[10.5px] font-mono font-semibold text-slate-700 dark:text-zinc-300 cursor-pointer"
-                            >
-                              +90°
-                            </button>
-                          </div>
-                        </div>
-
                         {/* Guidelines Toggle */}
                         <label className="flex items-center gap-2 px-2.5 py-2 bg-slate-50 dark:bg-zinc-950 rounded-xl border border-slate-200 dark:border-zinc-800 cursor-pointer hover:border-slate-300 dark:hover:border-zinc-700 transition-colors">
                           <input
@@ -270,18 +229,6 @@ export function CropControlsPanel({
                             <Crop className="w-3.5 h-3.5 text-amber-600" />
                             Straighten &amp; Resize
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCropScale(100);
-                              setCropRotate(0);
-                              setCropX(0);
-                              setCropY(0);
-                            }}
-                            className="text-[11px] font-semibold text-amber-600 hover:text-amber-500 cursor-pointer"
-                          >
-                            Reset
-                          </button>
                         </div>
 
                         <button
@@ -391,62 +338,8 @@ export function CropControlsPanel({
                       </div>
                     </div>
 
-                    {/* Straighten Angle */}
-                    <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-zinc-800">
-                      <div className="flex justify-between text-[11px] text-slate-600 dark:text-zinc-400 font-medium">
-                        <span>Straighten Angle / झुकाव</span>
-                        <span className="font-mono tabular-nums text-amber-700 dark:text-amber-400 font-bold">
-                          {cropRotate}°
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setCropRotate((prev) => Math.max(-180, prev - 1))}
-                          className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
-                        >
-                          <Minus className="w-3 h-3" />
-                        </button>
-                        <input
-                          type="range"
-                          min="-180"
-                          max="180"
-                          value={cropRotate}
-                          onChange={(e) => setCropRotate(parseInt(e.target.value, 10))}
-                          className="flex-1 h-1.5 bg-slate-200 dark:bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-amber-600"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setCropRotate((prev) => Math.min(180, prev + 1))}
-                          className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
-                        >
-                          <Plus className="w-3 h-3" />
-                        </button>
-                      </div>
-                      <div className="grid grid-cols-3 gap-1.5 pt-0.5">
-                        <button
-                          type="button"
-                          onClick={() => setCropRotate((prev) => Math.max(-180, prev - 90))}
-                          className="py-1 rounded-md border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 hover:bg-slate-100 dark:hover:bg-zinc-800 text-[10px] font-mono font-semibold text-slate-600 dark:text-zinc-300 cursor-pointer"
-                        >
-                          -90°
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setCropRotate(0)}
-                          className="py-1 rounded-md border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 hover:bg-slate-100 dark:hover:bg-zinc-800 text-[10px] font-mono font-semibold text-slate-600 dark:text-zinc-300 cursor-pointer"
-                        >
-                          0° Straight
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setCropRotate((prev) => Math.min(180, prev + 90))}
-                          className="py-1 rounded-md border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 hover:bg-slate-100 dark:hover:bg-zinc-800 text-[10px] font-mono font-semibold text-slate-600 dark:text-zinc-300 cursor-pointer"
-                        >
-                          +90°
-                        </button>
-                      </div>
-                    </div>
+                    {/* Straighten, rotate and reset live exclusively in the compact
+                        toolbar below the live canvas to avoid duplicate controls. */}
 
                     {/* Position X & Y */}
                     <div className="space-y-2.5 pt-2 border-t border-slate-100 dark:border-zinc-800">

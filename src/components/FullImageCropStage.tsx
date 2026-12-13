@@ -21,6 +21,7 @@ import {
   Move,
 } from "lucide-react";
 import { useRegisterStudioHistory } from "../utils/studioUndoBus";
+import { detectPortraitFramingBox } from "../utils/neuralSegmentation";
 
 export interface NormalizedCropRect {
   x: number; // 0..1
@@ -32,6 +33,8 @@ export interface NormalizedCropRect {
 export interface FullImageCropStageHandle {
   applyCrop: () => void;
   resetSelection: () => void;
+  /** Build the cropped 300-DPI-ready data URL without mutating studio state. */
+  getCroppedDataUrl: () => string | null;
 }
 
 interface FullImageCropStageProps {
@@ -178,6 +181,8 @@ export const FullImageCropStage = forwardRef<FullImageCropStageHandle, FullImage
     cropRectRef.current = cropRect;
     const rotation90Ref = useRef<0 | 90 | 180 | 270>(rotation90);
     rotation90Ref.current = rotation90;
+    const onRectChangeRef = useRef(onRectChange);
+    onRectChangeRef.current = onRectChange;
 
     type CropHistoryEntry = {
       rect: NormalizedCropRect;
@@ -332,31 +337,84 @@ export const FullImageCropStage = forwardRef<FullImageCropStageHandle, FullImage
       };
     }, [sourceImage, rotation90]);
 
-    // Initialize centered crop box when image dimensions load (or restore remembered rect)
+    // Initialize centered crop box when image dimensions load (or restore remembered rect).
     const initializedForKeyRef = useRef<string>("");
+    const smartFramedForKeyRef = useRef<string>("");
+    const skipSmartFrameRef = useRef<boolean>(false);
+    const userInteractedRef = useRef<boolean>(false);
     useEffect(() => {
       if (!naturalDims.w || !naturalDims.h) return;
       const key = `${sourceImage.length}:${sourceImage.slice(-24)}:${rotation90}`;
       if (initializedForKeyRef.current === key) return;
       initializedForKeyRef.current = key;
+      userInteractedRef.current = false;
 
       if (pendingRestoredRectRef.current) {
+        skipSmartFrameRef.current = true;
         const restored = pendingRestoredRectRef.current;
         pendingRestoredRectRef.current = null;
         setCropRect(restored);
-        onRectChange?.(restored);
-      } else if (initialRect && rotation90 === 0) {
+        onRectChangeRef.current?.(restored);
+        return;
+      }
+
+      if (initialRect && rotation90 === 0) {
+        skipSmartFrameRef.current = true;
         const next = lockAspect
           ? snapRectToAspect(initialRect, naturalDims.w, naturalDims.h, targetAspect)
           : initialRect;
         setCropRect(next);
-        onRectChange?.(next);
-      } else {
-        const next = buildCenteredCropRect(naturalDims.w, naturalDims.h, targetAspect, lockAspect);
-        setCropRect(next);
-        onRectChange?.(next);
+        onRectChangeRef.current?.(next);
+        return;
       }
-    }, [naturalDims.w, naturalDims.h, sourceImage, rotation90, initialRect, lockAspect, targetAspect, onRectChange]);
+
+      skipSmartFrameRef.current = false;
+      const next = buildCenteredCropRect(naturalDims.w, naturalDims.h, targetAspect, lockAspect);
+      setCropRect(next);
+      onRectChangeRef.current?.(next);
+    }, [naturalDims.w, naturalDims.h, sourceImage, rotation90, initialRect, lockAspect, targetAspect]);
+
+    // Refine initial framing on full-body / wide portraits once dimensions are ready,
+    // without cancelling when Effect 1 notifies onRectChange.
+    useEffect(() => {
+      if (!naturalDims.w || !naturalDims.h || rotation90 !== 0 || skipSmartFrameRef.current) return;
+      const key = `${sourceImage.length}:${sourceImage.slice(-24)}`;
+      if (smartFramedForKeyRef.current === key) return;
+
+      let cancelled = false;
+      const probe = new Image();
+      probe.onload = async () => {
+        if (cancelled || userInteractedRef.current) return;
+        try {
+          const box = await detectPortraitFramingBox(probe);
+          if (cancelled || userInteractedRef.current || !box) return;
+          smartFramedForKeyRef.current = key;
+          if (box.headHeightRatio >= 0.55) return;
+
+          const imgAspect = naturalDims.w / naturalDims.h;
+          const normAspect = lockAspect ? targetAspect / imgAspect : (35 / 45) / imgAspect;
+          let h = clamp(box.headHeightRatio / 0.42, 0.25, 0.9);
+          let w = h * normAspect;
+          if (w > 0.94) {
+            w = 0.94;
+            h = w / normAspect;
+          }
+          w = clamp(w, 0.16, 0.94);
+          h = clamp(h, 0.16, 0.94);
+          const x = clamp(box.faceCenterX - w / 2, 0, Math.max(0, 1 - w));
+          const y = clamp(box.headTop - h * 0.12, 0, Math.max(0, 1 - h));
+          const framed = { x, y, w, h };
+          setCropRect(framed);
+          onRectChangeRef.current?.(framed);
+        } catch {
+          // Keep centered crop box when neural face detection is unavailable offline.
+        }
+      };
+      probe.src = sourceImage;
+      return () => {
+        cancelled = true;
+      };
+    }, [naturalDims.w, naturalDims.h, sourceImage, rotation90, lockAspect, targetAspect]);
 
     // When lockAspect turns ON or passport size changes, cleanly snap existing box to exact aspect ratio
     const prevAspectKeyRef = useRef<string>("");
@@ -379,62 +437,78 @@ export const FullImageCropStage = forwardRef<FullImageCropStageHandle, FullImage
 
     const resetSelection = useCallback(() => {
       if (!naturalDims.w || !naturalDims.h) return;
+      userInteractedRef.current = true;
       pushHistorySnapshot({ rect: cropRectRef.current, rotation90: rotation90Ref.current });
       const next = buildCenteredCropRect(naturalDims.w, naturalDims.h, targetAspect, lockAspect);
       setCropRect(next);
       onRectChange?.(next);
     }, [naturalDims.w, naturalDims.h, targetAspect, lockAspect, onRectChange, pushHistorySnapshot]);
 
-    const applyCrop = useCallback(() => {
+    const buildCropped = useCallback((): {
+      dataUrl: string;
+      rect: NormalizedCropRect;
+      dims: { width: number; height: number };
+    } | null => {
       const img = imgRef.current;
-      if (!img || !img.complete || !img.naturalWidth || !img.naturalHeight) return;
+      if (!img || !img.complete || !img.naturalWidth || !img.naturalHeight) return null;
 
+      const natW = img.naturalWidth;
+      const natH = img.naturalHeight;
+      const r = cropRectRef.current;
+
+      const sx = clamp(Math.round(r.x * natW), 0, Math.max(0, natW - 1));
+      const sy = clamp(Math.round(r.y * natH), 0, Math.max(0, natH - 1));
+      const sw = clamp(Math.round(r.w * natW), 16, natW - sx);
+      const sh = clamp(Math.round(r.h * natH), 16, natH - sy);
+
+      // Keep full native crispness (cap only huge 12MP+ full-frame crops to 2400px max side)
+      const maxSide = 2400;
+      const scale = Math.min(1, maxSide / Math.max(sw, sh));
+      const outW = Math.max(16, Math.round(sw * scale));
+      const outH = Math.max(16, Math.round(sh * scale));
+
+      const outCanvas = document.createElement("canvas");
+      outCanvas.width = outW;
+      outCanvas.height = outH;
+      const ctx = outCanvas.getContext("2d");
+      if (!ctx) return null;
+
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, outW, outH);
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
+
+      const croppedDataUrl = outCanvas.toDataURL("image/png");
+      outCanvas.width = 0;
+      outCanvas.height = 0;
+
+      return {
+        dataUrl: croppedDataUrl,
+        rect: r,
+        dims: { width: outW, height: outH },
+      };
+    }, []);
+
+    const applyCrop = useCallback(() => {
+      const built = buildCropped();
+      if (!built) return;
       setIsApplying(true);
       try {
-        const natW = img.naturalWidth;
-        const natH = img.naturalHeight;
-        const r = cropRectRef.current;
-
-        const sx = clamp(Math.round(r.x * natW), 0, Math.max(0, natW - 1));
-        const sy = clamp(Math.round(r.y * natH), 0, Math.max(0, natH - 1));
-        const sw = clamp(Math.round(r.w * natW), 16, natW - sx);
-        const sh = clamp(Math.round(r.h * natH), 16, natH - sy);
-
-        // Keep full native crispness (cap only huge 12MP+ full-frame crops to 2400px max side)
-        const maxSide = 2400;
-        const scale = Math.min(1, maxSide / Math.max(sw, sh));
-        const outW = Math.max(16, Math.round(sw * scale));
-        const outH = Math.max(16, Math.round(sh * scale));
-
-        const outCanvas = document.createElement("canvas");
-        outCanvas.width = outW;
-        outCanvas.height = outH;
-        const ctx = outCanvas.getContext("2d");
-        if (!ctx) return;
-
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = "high";
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, outW, outH);
-        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
-
-        const croppedDataUrl = outCanvas.toDataURL("image/png");
-        outCanvas.width = 0;
-        outCanvas.height = 0;
-
-        onApplyCrop(croppedDataUrl, r, { width: outW, height: outH });
+        onApplyCrop(built.dataUrl, built.rect, built.dims);
       } finally {
         setIsApplying(false);
       }
-    }, [onApplyCrop]);
+    }, [buildCropped, onApplyCrop]);
 
     useImperativeHandle(
       ref,
       () => ({
         applyCrop,
         resetSelection,
+        getCroppedDataUrl: () => buildCropped()?.dataUrl ?? null,
       }),
-      [applyCrop, resetSelection]
+      [applyCrop, resetSelection, buildCropped]
     );
 
     // Press Enter to apply crop quickly, Ctrl+Z / Ctrl+Y for Mouse Crop Undo/Redo
@@ -476,6 +550,7 @@ export const FullImageCropStage = forwardRef<FullImageCropStageHandle, FullImage
     const startDrag = (handle: DragHandle, e: React.PointerEvent) => {
       e.preventDefault();
       e.stopPropagation();
+      userInteractedRef.current = true;
       const { nx, ny } = getNormCoords(e.clientX, e.clientY);
       dragRef.current = {
         handle,

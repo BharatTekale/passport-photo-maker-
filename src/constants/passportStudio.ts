@@ -22,6 +22,7 @@ export interface SerializedSheetPhotoDraft {
   id: string;
   label: string;
   copies: number;
+  bgColor?: string;
   dataBlob: Blob;
   rawBlob?: Blob;
 }
@@ -46,6 +47,22 @@ export const QUICK_BG_COLORS = [
   { val: "#3b82f6", label: "Blue", swatch: "#3b82f6" },
   { val: "#f1f5f9", label: "Grey", swatch: "#e2e8f0" },
   { val: "transparent", label: "Transp.", swatch: "transparent" },
+] as const;
+
+/**
+ * Fast 1-click studio defaults. Red is the default Indian passport backdrop,
+ * followed by the common White / Blue / Grey overrides.
+ */
+export const DEFAULT_BG_COLOR = "#D32F2F";
+export const DEFAULT_SHEET_GAP_MM = 2;
+export const DEFAULT_BORDER_WIDTH_PX = 2;
+export const DEFAULT_BORDER_COLOR = "#000000";
+
+export const PRINT_BG_COLORS = [
+  { val: DEFAULT_BG_COLOR, label: "Red", short: "Red" },
+  { val: "#ffffff", label: "White", short: "White" },
+  { val: "#1d4ed8", label: "Blue", short: "Blue" },
+  { val: "#9ca3af", label: "Grey", short: "Grey" },
 ] as const;
 
 export const DROPDOWN_BG_COLORS = [

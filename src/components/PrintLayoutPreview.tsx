@@ -13,8 +13,7 @@ import {
   SheetPhotoItem,
 } from "../types";
 import { SinglePhotoExport } from "./SinglePhotoExport";
-import { PhotoMetadataPanel } from "./PhotoMetadataPanel";
-import { ImageExifMetadata, evaluatePrintQuality } from "../utils/exifMetadata";
+import type { ImageExifMetadata } from "../utils/exifMetadata";
 import { usePrinterCalibration } from "../utils/printerCalibration";
 import { PrinterCalibrationControl } from "./PrinterCalibrationControl";
 import { useStudioShortcuts } from "../utils/useStudioShortcuts";
@@ -22,9 +21,6 @@ import { saveReprintJob } from "../utils/draftStorage";
 import { useRegisterStudioHistory } from "../utils/studioUndoBus";
 import {
   Printer,
-  Download,
-  Grid,
-  Check,
   Scissors,
   Eye,
   Minus,
@@ -32,24 +28,26 @@ import {
   FileText,
   FileImage,
   ArrowLeft,
-  ShieldAlert,
   ImagePlus,
-  SlidersHorizontal,
   X,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
-  ChevronDown,
-  Users,
   ZoomIn,
   ZoomOut,
-  Maximize2,
-  AlignVerticalJustifyStart,
-  AlignVerticalJustifyCenter,
-  Share2,
-  Store,
+  Loader2,
+  ArrowRight,
+  RotateCcw,
 } from "lucide-react";
-import { shareOrDownloadDataUrl } from "../utils/shareOutput";
+import {
+  compositeCutoutOnBackground,
+  loadImageElement,
+  readFileAsDataUrl,
+  recolorFlatBackground,
+  renderPhotoWithSolidBackground,
+  renderPhotoWithStudioBackground,
+} from "../utils/autoBackground";
+import { detectPortraitFramingBox } from "../utils/neuralSegmentation";
+import { DEFAULT_BG_COLOR, PRINT_BG_COLORS } from "../constants/passportStudio";
 
 interface PrintLayoutPreviewProps {
   processedImage: string;
@@ -61,6 +59,9 @@ interface PrintLayoutPreviewProps {
   borderColor: string;
   gapMm: number;
   showCuttingLines: boolean;
+  /** Current global backdrop colour, used by quick switchers and new photos. */
+  backgroundColor: string;
+  onChangeBackgroundColor: (color: string) => void;
   filters: PhotoFilters;
   cropScale: number;
   cropRotate: number;
@@ -148,6 +149,21 @@ function nextUniquePhotoLabel(existing: SheetPhotoItem[], offset = 0): string {
   return `Photo ${existing.length + offset + 1}`;
 }
 
+/**
+ * Evenly distribute the sheet capacity across all photos. With the default
+ * 8-photo A6 sheet this yields the requested 4+4 / 3+3+2 / 2+2+2+2 splits.
+ */
+function applyEvenSplit(photos: SheetPhotoItem[], capacity: number): SheetPhotoItem[] {
+  if (photos.length === 0) return photos;
+  const slots = Math.max(1, Math.floor(capacity) || photos.length);
+  const base = Math.max(1, Math.floor(slots / photos.length));
+  const remainder = Math.max(0, slots - base * photos.length);
+  return photos.map((photo, idx) => ({
+    ...photo,
+    copies: base + (idx < remainder ? 1 : 0),
+  }));
+}
+
 function drawImageCover(
   ctx: CanvasRenderingContext2D,
   img: HTMLImageElement,
@@ -177,48 +193,285 @@ function drawImageCover(
   ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
 }
 
-async function prepareQuickAddedPhoto(
-  file: File,
-  photoWmm: number,
-  photoHmm: number
-): Promise<{ dataUrl: string; rawSourceUrl: string } | null> {
-  const rawSourceUrl = await new Promise<string | null>((resolve) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : null);
-    reader.onerror = () => resolve(null);
-    reader.readAsDataURL(file);
-  });
-  if (!rawSourceUrl) return null;
+/**
+ * Lightweight quick-crop used by "+ Add Photo (Multi)". Shows the selected
+ * photo inside the exact 35×45 mm passport frame and offers one action:
+ * "Add to Sheet →" (auto BG removal + border + even sheet split happen on add).
+ */
+function QuickCropModal({
+  sourceUrl,
+  photoWmm,
+  photoHmm,
+  bgColor,
+  borderWidthPx,
+  onCancel,
+  onAdd,
+}: {
+  sourceUrl: string;
+  photoWmm: number;
+  photoHmm: number;
+  bgColor: string;
+  borderWidthPx: number;
+  onCancel: () => void;
+  onAdd: (payload: {
+    dataUrl: string;
+    rawSourceUrl: string;
+    cutoutUrl?: string;
+    bgColor: string;
+  }) => void;
+}) {
+  const [zoom, setZoom] = useState(100);
+  const [offsetX, setOffsetX] = useState(0);
+  const [offsetY, setOffsetY] = useState(0);
+  const [isPreparing, setIsPreparing] = useState(false);
+  const frameRef = useRef<HTMLDivElement | null>(null);
+  const userAdjustedRef = useRef(false);
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    baseOffsetX: number;
+    baseOffsetY: number;
+  } | null>(null);
 
-  const img = new Image();
-  const loaded = await new Promise<boolean>((resolve) => {
-    img.onload = () => resolve(true);
-    img.onerror = () => resolve(false);
-    img.src = rawSourceUrl;
-  });
-  if (!loaded || !img.naturalWidth || !img.naturalHeight) return null;
+  const clampOffset = (v: number) => Math.max(-120, Math.min(120, Math.round(v)));
 
-  const safeWmm = Math.max(10, Math.min(300, Number(photoWmm) || 35));
-  const safeHmm = Math.max(10, Math.min(300, Number(photoHmm) || 45));
-  const targetW = Math.max(420, Math.min(1200, Math.ceil((safeWmm / 25.4) * 300)));
-  const targetH = Math.max(160, Math.min(1600, Math.round((targetW * safeHmm) / safeWmm)));
+  // Auto-frame wide / full-body portraits around the person's head & upper shoulders.
+  useEffect(() => {
+    let cancelled = false;
+    userAdjustedRef.current = false;
+    const probe = new Image();
+    probe.onload = async () => {
+      if (cancelled || userAdjustedRef.current || !probe.naturalWidth || !probe.naturalHeight) return;
+      try {
+        const box = await detectPortraitFramingBox(probe);
+        if (cancelled || userAdjustedRef.current || !box || box.headHeightRatio >= 0.52) return;
+        const coverScale = Math.max(photoWmm / probe.naturalWidth, photoHmm / probe.naturalHeight);
+        const baseDrawH = probe.naturalHeight * coverScale;
+        const targetDrawH = (0.38 * photoHmm) / Math.max(0.08, box.headHeightRatio);
+        const idealZoom = Math.min(225, Math.max(100, Math.round((targetDrawH / baseDrawH) * 100)));
+        const drawW = probe.naturalWidth * coverScale * (idealZoom / 100);
+        const drawH = baseDrawH * (idealZoom / 100);
+        const panX = (0.5 - box.faceCenterX) * drawW;
+        const panY = 0.12 * photoHmm - (photoHmm - drawH) * 0.42 - box.headTop * drawH;
+        setZoom(idealZoom);
+        setOffsetX(clampOffset(panX / (0.005 * Math.max(1, photoWmm))));
+        setOffsetY(clampOffset(panY / (0.005 * Math.max(1, photoHmm))));
+      } catch {
+        // Keep default framing if neural face detection is unavailable offline.
+      }
+    };
+    probe.src = sourceUrl;
+    return () => {
+      cancelled = true;
+    };
+  }, [sourceUrl, photoWmm, photoHmm]);
 
-  const canvas = document.createElement("canvas");
-  canvas.width = targetW;
-  canvas.height = targetH;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return { dataUrl: rawSourceUrl, rawSourceUrl };
-
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, targetW, targetH);
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = "high";
-  drawImageCover(ctx, img, 0, 0, targetW, targetH, 0.32);
-
-  return {
-    dataUrl: canvas.toDataURL("image/png"),
-    rawSourceUrl,
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    userAdjustedRef.current = true;
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      baseOffsetX: offsetX,
+      baseOffsetY: offsetY,
+    };
+    try {
+      frameRef.current?.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if unsupported
+    }
   };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    const frame = frameRef.current;
+    if (!drag || drag.pointerId !== e.pointerId || !frame) return;
+    const dxPct = ((e.clientX - drag.startX) / Math.max(1, frame.clientWidth)) * 200;
+    const dyPct = ((e.clientY - drag.startY) / Math.max(1, frame.clientHeight)) * 200;
+    setOffsetX(clampOffset(drag.baseOffsetX + dxPct));
+    setOffsetY(clampOffset(drag.baseOffsetY + dyPct));
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (dragRef.current?.pointerId === e.pointerId) {
+      dragRef.current = null;
+    }
+  };
+
+  const handleAdd = async () => {
+    if (isPreparing) return;
+    setIsPreparing(true);
+    try {
+      const processed = await renderPhotoWithStudioBackground({
+        sourceUrl,
+        widthMm: photoWmm,
+        heightMm: photoHmm,
+        color: bgColor,
+        zoom: zoom / 100,
+        offsetX,
+        offsetY,
+        verticalAnchor: 0.42,
+      });
+      onAdd({
+        dataUrl: processed?.dataUrl || sourceUrl,
+        rawSourceUrl: sourceUrl,
+        cutoutUrl: processed?.cutoutUrl,
+        bgColor,
+      });
+    } finally {
+      setIsPreparing(false);
+    }
+  };
+
+  const isFramedDefault = zoom === 100 && offsetX === 0 && offsetY === 0;
+
+  return (
+    <div
+      className="fixed inset-0 z-[120] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Quick crop photo for the print sheet"
+    >
+      <div className="w-full max-w-md bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl shadow-2xl overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-100 dark:border-zinc-800 flex items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">Quick Crop</h3>
+            <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+              {photoWmm} × {photoHmm} mm frame · auto BG
+              {borderWidthPx > 0 ? ` & ${borderWidthPx}px black border` : ""}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onCancel}
+            aria-label="Close quick crop"
+            className="w-7 h-7 rounded-lg border border-slate-200 dark:border-zinc-700 text-slate-500 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-4 space-y-3">
+          <div className="flex items-center justify-center">
+            <div
+              ref={frameRef}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              className="relative rounded-lg overflow-hidden ring-1 ring-slate-300 dark:ring-zinc-700 cursor-grab active:cursor-grabbing touch-none"
+              style={{
+                width: 210,
+                height: Math.round((210 * photoHmm) / Math.max(1, photoWmm)),
+                backgroundColor: bgColor,
+              }}
+              title="Drag photo to adjust framing"
+            >
+              <img
+                src={sourceUrl}
+                alt="Quick crop preview"
+                draggable={false}
+                className="absolute inset-0 w-full h-full object-cover select-none pointer-events-none"
+                style={{
+                  objectPosition: "50% 42%",
+                  transform: `translate(${offsetX * 0.5}%, ${offsetY * 0.5}%) scale(${zoom / 100})`,
+                }}
+              />
+              <div className="absolute inset-0 pointer-events-none border-2 border-dashed border-white/60" />
+              <span className="absolute bottom-1 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-black/60 text-white text-[9px] font-mono tabular-nums whitespace-nowrap">
+                {photoWmm} × {photoHmm} mm · Drag to frame
+              </span>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10.5px] font-semibold text-slate-600 dark:text-zinc-400">
+                Zoom ({zoom}%)
+              </span>
+              {!isFramedDefault && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setZoom(100);
+                    setOffsetX(0);
+                    setOffsetY(0);
+                  }}
+                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Reset</span>
+                </button>
+              )}
+            </div>
+            <input
+              type="range"
+              aria-label="Quick crop zoom"
+              min={100}
+              max={280}
+              value={zoom}
+              onChange={(e) => {
+                userAdjustedRef.current = true;
+                setZoom(parseInt(e.target.value, 10));
+              }}
+              className="w-full h-1.5 bg-slate-200 dark:bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-amber-600"
+            />
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-zinc-400">
+                Left / Right
+                <input
+                  type="range"
+                  min={-120}
+                  max={120}
+                  value={offsetX}
+                  onChange={(e) => {
+                    userAdjustedRef.current = true;
+                    setOffsetX(parseInt(e.target.value, 10));
+                  }}
+                  className="mt-1 w-full h-1.5 bg-slate-200 dark:bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-amber-600"
+                />
+              </label>
+              <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-zinc-400">
+                Up / Down
+                <input
+                  type="range"
+                  min={-120}
+                  max={120}
+                  value={offsetY}
+                  onChange={(e) => {
+                    userAdjustedRef.current = true;
+                    setOffsetY(parseInt(e.target.value, 10));
+                  }}
+                  className="mt-1 w-full h-1.5 bg-slate-200 dark:bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-amber-600"
+                />
+              </label>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleAdd}
+            disabled={isPreparing}
+            className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-70 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+          >
+            {isPreparing ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Removing background...</span>
+              </>
+            ) : (
+              <>
+                <span>Add to Sheet</span>
+                <ArrowRight className="w-4 h-4" />
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function computeSheetLayout(
@@ -237,10 +490,12 @@ function computeSheetLayout(
   let cellHeightMm = photoH;
 
   if (sheetId === "a6" || sheetId === "4x6") {
-    marginMm = 1.5;
+    // A6 needs a 1.0 mm margin so 4 × 35 mm columns + three 2 mm gaps (146 mm)
+    // fit inside 148 mm exactly. 4×6 photo paper keeps a 1.5 mm margin.
+    marginMm = sheetId === "a6" ? 1.0 : 1.5;
     actualGapMm = Math.min(2.5, requestedGapMm);
     if (photoW === 35 && photoH === 45) {
-      actualGapMm = Math.min(1.5, requestedGapMm);
+      actualGapMm = Math.min(2, requestedGapMm);
     }
 
     // True photo-lab 2x2 inch (50.8mm) packing on 4x6" (152.4x101.6mm -> 6 photos 3x2) & A6 (148x105mm -> 4 photos 2x2)
@@ -336,15 +591,13 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
   borderColor,
   gapMm,
   showCuttingLines,
-  cropScale,
+  backgroundColor,
+  onChangeBackgroundColor,
+  cropScale: _cropScale,
   sheetPhotos,
   activeSheetPhotoId,
   onUpdateSheetPhotos,
-  onSaveCurrentAndAddNext,
-  onEditSheetPhoto,
   onRemoveSheetPhoto,
-  photoMetadata,
-  onApplyOptimalSize,
   onBackToFilters,
   onBackToCrop,
   dopStripEnabled = false,
@@ -354,19 +607,14 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
   onChangeConfig,
 }) => {
   const { activeProfile: printerCalib } = usePrinterCalibration();
-  const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const fullPreviewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const sheetViewportRef = useRef<HTMLDivElement | null>(null);
+  const [sheetBox, setSheetBox] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const quickAddInputRef = useRef<HTMLInputElement | null>(null);
   const drawSeqRef = useRef<number>(0);
   const prevSheetIdRef = useRef<string>(sheetSize.id);
-  const lastBorderWidthRef = useRef<number>(Math.max(1, borderWidthPx || 1));
 
-  const isBorderEnabled = borderWidthPx > 0 && borderColor !== "none";
-  if (isBorderEnabled && borderWidthPx > 0) {
-    lastBorderWidthRef.current = borderWidthPx;
-  }
-
-  const [exportMode, setExportMode] = useState<"sheet" | "preview" | "single">("sheet");
+  const [exportMode, setExportMode] = useState<"preview" | "single">("preview");
   const [internalMobileSheetToolsOpen, setInternalMobileSheetToolsOpen] = useState<boolean>(false);
   const mobileSheetToolsOpen =
     controlledMobileToolsOpen !== undefined ? controlledMobileToolsOpen : internalMobileSheetToolsOpen;
@@ -384,45 +632,34 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
   const [activePageIndex, setActivePageIndex] = useState<number>(0);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isAddingPhotos, setIsAddingPhotos] = useState(false);
-  const [showSafeZone, setShowSafeZone] = useState<boolean>(false);
+  const [quickCropQueue, setQuickCropQueue] = useState<string[]>([]);
+  const [quickCropActive, setQuickCropActive] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
-  const [showCustomerLabels, setShowCustomerLabels] = useState<boolean>(false);
-  const [shopHeader, setShopHeader] = useState<{
-    enabled: boolean;
-    shopName: string;
-    phone: string;
-  }>(() => {
-    try {
-      const raw = window.localStorage.getItem("studio_shop_header_v1");
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        return {
-          enabled: Boolean(parsed.enabled),
-          shopName: typeof parsed.shopName === "string" ? parsed.shopName.slice(0, 60) : "",
-          phone: typeof parsed.phone === "string" ? parsed.phone.slice(0, 30) : "",
-        };
-      }
-    } catch {
-      // Ignore storage errors
-    }
-    return { enabled: false, shopName: "", phone: "" };
-  });
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem("studio_shop_header_v1", JSON.stringify(shopHeader));
-    } catch {
-      // Ignore quota errors
-    }
-  }, [shopHeader]);
+    if (exportMode !== "preview") return;
+    const el = sheetViewportRef.current;
+    if (!el) return;
+    const update = () => {
+      const cs = window.getComputedStyle(el);
+      const w =
+        el.clientWidth - parseFloat(cs.paddingLeft || "0") - parseFloat(cs.paddingRight || "0");
+      const h =
+        el.clientHeight - parseFloat(cs.paddingTop || "0") - parseFloat(cs.paddingBottom || "0");
+      setSheetBox({ w: Math.max(0, Math.floor(w)), h: Math.max(0, Math.floor(h)) });
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    window.addEventListener("orientationchange", update);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("orientationchange", update);
+    };
+  }, [exportMode, sheetPhotos.length]);
 
   const photoW = selectedSize.id === "custom" ? customSize.widthMm : selectedSize.widthMm;
   const photoH = selectedSize.id === "custom" ? customSize.heightMm : selectedSize.heightMm;
-
-  const printQuality = useMemo(() => {
-    if (!photoMetadata || photoMetadata.width <= 0 || photoMetadata.height <= 0) return null;
-    return evaluatePrintQuality(photoMetadata, photoW, photoH, cropScale);
-  }, [photoMetadata, photoW, photoH, cropScale]);
 
   const paperDetails = useMemo(() => {
     let baseW = 148;
@@ -470,7 +707,10 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     return sheetPhotos.map((item, idx) => ({
       ...item,
       label: item.label || makePhotoLabel(idx),
-      dataUrl: item.id === activeSheetPhotoId ? processedImage || item.dataUrl : item.dataUrl,
+      dataUrl:
+        item.id === activeSheetPhotoId && !item.bgColor
+          ? processedImage || item.dataUrl
+          : item.dataUrl,
     }));
   }, [sheetPhotos, activeSheetPhotoId, processedImage, sheetSize.id]);
 
@@ -491,18 +731,6 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     () => slotEntries.map((s) => s.url),
     [slotEntries]
   );
-
-  const updatePhotoLabel = (photoId: string, nextLabel: string) => {
-    const clean = nextLabel.slice(0, 28);
-    onUpdateSheetPhotos((prev) => {
-      if (prev.length === 0) {
-        return resolvedPhotos.map((p) =>
-          p.id === photoId ? { ...p, label: clean } : p
-        );
-      }
-      return prev.map((p) => (p.id === photoId ? { ...p, label: clean } : p));
-    });
-  };
 
   const capacityProbe = computeSheetLayout(
     paperDetails.widthMm,
@@ -535,14 +763,6 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     pageSlotUrls.length,
     verticalAlign
   );
-
-  const maxGapForSheet =
-    sheetSize.id === "a6" || sheetSize.id === "4x6"
-      ? photoW === 35 && photoH === 45
-        ? 1.5
-        : 2.5
-      : 10;
-  const gapStep = sheetSize.id === "a6" || sheetSize.id === "4x6" ? 0.5 : 1;
 
   // Keep page index valid when copy counts or sheet size shrink total sheets
   useEffect(() => {
@@ -750,50 +970,18 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
 
   const setPhotoCopies = (photoId: string, nextCopies: number) => {
     const clamped = Math.max(0, Math.min(99, Math.floor(Number.isFinite(nextCopies) ? nextCopies : 0)));
-    onUpdateSheetPhotos((prev) =>
-      prev.map((item) => (item.id === photoId ? { ...item, copies: clamped } : item))
-    );
-  };
-
-  const moveSheetPhoto = (index: number, direction: -1 | 1) => {
     onUpdateSheetPhotos((prev) => {
-      const target = index + direction;
-      if (target < 0 || target >= prev.length) return prev;
-      const next = [...prev];
-      const [moved] = next.splice(index, 1);
-      next.splice(target, 0, moved);
-      return next;
+      const base = prev.length > 0 ? prev : resolvedPhotos;
+      return base.map((item) => (item.id === photoId ? { ...item, copies: clamped } : item));
     });
   };
 
   const handleEqualSplit = () => {
     if (resolvedPhotos.length === 0) return;
-    const count = resolvedPhotos.length;
-    const base = Math.max(1, Math.floor(maxAllowedPhotos / count));
-    const remainder = Math.max(0, maxAllowedPhotos - base * count);
-    onUpdateSheetPhotos((prev) =>
-      prev.map((item, idx) => ({
-        ...item,
-        copies: base + (idx < remainder ? 1 : 0),
-      }))
-    );
-  };
-
-  const handleFillCurrentSheet = () => {
-    if (resolvedPhotos.length === 0) return;
-    const rem = totalRequestedPhotos % maxAllowedPhotos;
-    const needed = totalRequestedPhotos === 0 ? maxAllowedPhotos : rem === 0 ? 0 : maxAllowedPhotos - rem;
-    if (needed <= 0) return;
-
-    const count = resolvedPhotos.length;
-    const addEach = Math.floor(needed / count);
-    const extra = needed % count;
-    onUpdateSheetPhotos((prev) =>
-      prev.map((item, idx) => ({
-        ...item,
-        copies: item.copies + addEach + (idx < extra ? 1 : 0),
-      }))
-    );
+    onUpdateSheetPhotos((prev) => {
+      const base = prev.length > 0 ? prev : resolvedPhotos;
+      return applyEvenSplit(base, maxAllowedPhotos);
+    });
   };
 
   const handleQuickAddFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -801,21 +989,52 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     e.target.value = "";
     if (files.length === 0) return;
 
-    setIsAddingPhotos(true);
     setStatusNotice(null);
+
+    // Never silently spill extra photos onto a second sheet: this mode keeps a
+    // single proofing sheet, so cap the pick at the remaining free slots.
+    const remaining = Math.max(0, maxAllowedPhotos - resolvedPhotos.length);
+    if (remaining <= 0) {
+      setStatusNotice(
+        `This ${SHEET_COMPACT_LABELS[sheetSize.id] || sheetSize.name} sheet already fits ${maxAllowedPhotos} photos. Remove one or switch to A4 to add more.`
+      );
+      return;
+    }
+
+    const sources: string[] = [];
+    for (const file of files) {
+      if (!file.type.startsWith("image/")) continue;
+      const dataUrl = await readFileAsDataUrl(file);
+      if (dataUrl) sources.push(dataUrl);
+    }
+
+    if (sources.length === 0) {
+      setStatusNotice("Could not load the selected image(s). Please choose JPG or PNG files.");
+      return;
+    }
+
+    const accepted = sources.slice(0, remaining);
+    if (accepted.length < sources.length) {
+      setStatusNotice(
+        `Only ${remaining} more photo${remaining === 1 ? "" : "s"} fit on this sheet — added the first ${remaining}.`
+      );
+    }
+
+    // Open the 35×45 mm Quick Crop modal for the first photo. Confirming it
+    // auto-advances through the rest of the selected files.
+    setQuickCropQueue(accepted);
+    setQuickCropActive(accepted[0]);
+  };
+
+  /** Commit the Quick Crop modal result, auto-BG-remove + even-split the sheet. */
+  const handleQuickCropAdd = (payload: {
+    dataUrl: string;
+    rawSourceUrl: string;
+    cutoutUrl?: string;
+    bgColor: string;
+  }) => {
+    setIsAddingPhotos(true);
     try {
-      const prepared: Array<{ dataUrl: string; rawSourceUrl: string }> = [];
-      for (const file of files) {
-        if (!file.type.startsWith("image/")) continue;
-        const result = await prepareQuickAddedPhoto(file, photoW, photoH);
-        if (result) prepared.push(result);
-      }
-
-      if (prepared.length === 0) {
-        setStatusNotice("Could not load the selected image(s). Please choose JPG or PNG files.");
-        return;
-      }
-
       onUpdateSheetPhotos((prev) => {
         const existing =
           prev.length > 0
@@ -826,51 +1045,110 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                   label: "Photo A",
                   dataUrl: processedImage,
                   copies: Math.min(8, maxAllowedPhotos),
+                  bgColor: backgroundColor,
                 },
               ];
 
-        const totalAfter = existing.length + prepared.length;
-        const wasSingleFullSheet =
-          existing.length === 1 && existing[0].copies >= maxAllowedPhotos;
+        const newItem: SheetPhotoItem = {
+          id: `photo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          label: nextUniquePhotoLabel(existing),
+          dataUrl: payload.dataUrl,
+          rawSourceUrl: payload.rawSourceUrl,
+          cutoutUrl: payload.cutoutUrl,
+          bgColor: payload.bgColor,
+          copies: 1,
+        };
 
-        let updatedExisting = existing;
-        let newCopiesEach = Math.max(2, Math.min(4, Math.floor(maxAllowedPhotos / totalAfter) || 2));
-
-        if (wasSingleFullSheet && maxAllowedPhotos >= totalAfter) {
-          const base = Math.max(1, Math.floor(maxAllowedPhotos / totalAfter));
-          const remainder = maxAllowedPhotos - base * totalAfter;
-          updatedExisting = [
-            {
-              ...existing[0],
-              copies: base + remainder,
-            },
-          ];
-          newCopiesEach = base;
-        }
-
-        const now = Date.now();
-        const additions: SheetPhotoItem[] = prepared.map((item, idx) => ({
-          id: `photo-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-          label: nextUniquePhotoLabel(updatedExisting, idx),
-          dataUrl: item.dataUrl,
-          rawSourceUrl: item.rawSourceUrl,
-          copies: newCopiesEach,
-        }));
-
-        return [...updatedExisting, ...additions];
+        return applyEvenSplit([...existing, newItem], maxAllowedPhotos);
       });
     } catch (err) {
-      console.error("Failed adding multiple sheet photos:", err);
-      setStatusNotice("Could not add one or more photos. Please try again.");
+      console.error("Failed adding sheet photo:", err);
+      setStatusNotice("Could not add the photo. Please try again.");
     } finally {
       setIsAddingPhotos(false);
+      setQuickCropQueue((queue) => {
+        const rest = queue.slice(1);
+        setQuickCropActive(rest[0] ?? null);
+        return rest;
+      });
     }
   };
 
+  const handleQuickCropCancel = () => {
+    setQuickCropQueue([]);
+    setQuickCropActive(null);
+  };
+
+  /**
+   * Re-generate a single photo with a new solid backdrop colour.
+   * Always recolour the photo's existing 35×45 crop first so the user's
+   * zoom/pan framing survives the colour swap; only fall back to re-rendering
+   * the raw file when the current pixels have no detectable flat backdrop.
+   */
+  const handlePhotoBgChange = async (photoId: string, color: string) => {
+    const target = resolvedPhotos.find((photo) => photo.id === photoId);
+    if (!target) return;
+    await recolorPhotos([target], color);
+  };
+
+  /**
+   * Apply one backdrop colour to every photo on the sheet. Used by the quick BG
+   * switcher so the whole print sheet stays visually consistent; individual
+   * pills can still override a single photo afterwards.
+   */
+  const handleSheetBgChange = async (color: string) => {
+    onChangeBackgroundColor(color);
+    await recolorPhotos(resolvedPhotos, color);
+  };
+
+  /** Recolour photos in place (reusable cutout first, existing crop second, raw source as fallback). */
+  const recolorPhotos = async (photos: SheetPhotoItem[], color: string) => {
+    const updates = await Promise.all(
+      photos.map(async (photo) => {
+        let nextUrl: string | null = null;
+        let nextCutout = photo.cutoutUrl;
+        if (photo.cutoutUrl) {
+          nextUrl = await compositeCutoutOnBackground(photo.cutoutUrl, color);
+        }
+        if (!nextUrl) {
+          const img = await loadImageElement(photo.dataUrl);
+          if (img) {
+            const canvas = recolorFlatBackground(img, color);
+            if (canvas) nextUrl = canvas.toDataURL("image/png");
+          }
+        }
+        if (!nextUrl && photo.rawSourceUrl) {
+          const rendered = await renderPhotoWithStudioBackground({
+            sourceUrl: photo.rawSourceUrl,
+            widthMm: photoW,
+            heightMm: photoH,
+            color,
+          });
+          nextUrl = rendered?.dataUrl ?? null;
+          if (rendered?.cutoutUrl) nextCutout = rendered.cutoutUrl;
+        }
+        return { id: photo.id, nextUrl, nextCutout };
+      })
+    );
+
+    onUpdateSheetPhotos((prev) => {
+      const base = prev.length > 0 ? prev : resolvedPhotos;
+      return base.map((item) => {
+        const update = updates.find((u) => u.id === item.id);
+        return update?.nextUrl
+          ? {
+              ...item,
+              dataUrl: update.nextUrl,
+              cutoutUrl: update.nextCutout ?? item.cutoutUrl,
+              bgColor: color,
+            }
+          : item;
+      });
+    });
+  };
+
   useEffect(() => {
-    if (exportMode === "sheet") {
-      drawSheetOnCanvas({ mode: "setup", pageIndex: safePageIndex });
-    } else if (exportMode === "preview") {
+    if (exportMode === "preview") {
       drawSheetOnCanvas({ mode: "proof", pageIndex: safePageIndex });
     }
   }, [
@@ -885,22 +1163,17 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     borderColor,
     gapMm,
     showCuttingLines,
-    showSafeZone,
     sheetSize.id,
     verticalAlign,
     colorMode,
     printerCalib.offsetXmm,
     printerCalib.offsetYmm,
     printerCalib.scalePct,
-    shopHeader.enabled,
-    shopHeader.shopName,
-    shopHeader.phone,
-    showCustomerLabels,
     slotEntries,
   ]);
 
   useStudioShortcuts({
-    onPrint: () => setExportMode((m) => (m === "preview" ? "sheet" : "preview")),
+    onPrint: exportMode === "preview" ? () => void handlePrint() : undefined,
     onUndo: exportMode !== "single" ? handleSheetUndo : undefined,
     onRedo: exportMode !== "single" ? handleSheetRedo : undefined,
     onPrevPage:
@@ -914,17 +1187,14 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
   });
 
   const drawSheetOnCanvas = async (options: {
-    mode: "setup" | "proof" | "export";
+    mode: "proof" | "export";
     pageIndex?: number;
   }): Promise<HTMLCanvasElement | null> => {
     const { mode, pageIndex = safePageIndex } = options;
     const isHighResExport = mode === "export";
-    const isProofPreview = mode === "proof";
     const canvas = isHighResExport
       ? document.createElement("canvas")
-      : isProofPreview
-      ? fullPreviewCanvasRef.current
-      : previewCanvasRef.current;
+      : fullPreviewCanvasRef.current;
     if (!canvas) return null;
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
@@ -932,8 +1202,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     const currentSeq = isHighResExport ? 0 : ++drawSeqRef.current;
 
     const pageStart = pageIndex * maxAllowedPhotos;
-    const pageEntries = slotEntries.slice(pageStart, pageStart + maxAllowedPhotos);
-    const pageSlots = pageEntries.map((s) => s.url);
+    const pageSlots = slotUrls.slice(pageStart, pageStart + maxAllowedPhotos);
     const pageLayout = computeSheetLayout(
       paperDetails.widthMm,
       paperDetails.heightMm,
@@ -967,7 +1236,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
       return null;
     }
 
-    const dpi = isHighResExport ? 300 : isProofPreview ? 240 : 180;
+    const dpi = isHighResExport ? 300 : 240;
     const pxPerMm = dpi / 25.4;
 
     const canvasWidth = Math.round(paperDetails.widthMm * pxPerMm);
@@ -1046,36 +1315,6 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
           ctx.filter = "none";
         }
 
-        // Safe Zone only appears in Setup mode — Print Preview & Exports are 100% clean WYSIWYG output
-        if (showSafeZone && mode === "setup") {
-          const safeZoneMarginPx = 2.5 * pxPerMm;
-          ctx.save();
-          ctx.fillStyle = "rgba(239, 68, 68, 0.09)";
-          ctx.strokeStyle = "rgba(249, 115, 22, 0.72)";
-          ctx.lineWidth = 1.4;
-          ctx.setLineDash([5, 4]);
-          ctx.strokeRect(
-            x + safeZoneMarginPx,
-            y + safeZoneMarginPx,
-            photoWidthPx - 2 * safeZoneMarginPx,
-            photoHeightPx - 2 * safeZoneMarginPx
-          );
-          ctx.fillRect(x, y, photoWidthPx, safeZoneMarginPx);
-          ctx.fillRect(x, y + photoHeightPx - safeZoneMarginPx, photoWidthPx, safeZoneMarginPx);
-          ctx.fillRect(
-            x,
-            y + safeZoneMarginPx,
-            safeZoneMarginPx,
-            photoHeightPx - 2 * safeZoneMarginPx
-          );
-          ctx.fillRect(
-            x + photoWidthPx - safeZoneMarginPx,
-            y + safeZoneMarginPx,
-            safeZoneMarginPx,
-            photoHeightPx - 2 * safeZoneMarginPx
-          );
-          ctx.restore();
-        }
         ctx.restore();
 
         if (borderPx > 0 && borderColor !== "none") {
@@ -1086,46 +1325,8 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
           ctx.restore();
         }
 
-        // Optional micro customer name label beneath photo for multi-customer batch sheets
-        const slotLabel = pageEntries[drawnCount]?.label?.trim();
-        if (showCustomerLabels && slotLabel) {
-          const labelFontPx = Math.max(7, Math.round(1.9 * pxPerMm));
-          ctx.save();
-          ctx.font = `600 ${labelFontPx}px "Plus Jakarta Sans", Arial, sans-serif`;
-          ctx.fillStyle = "#334155";
-          ctx.textAlign = "center";
-          ctx.textBaseline = "top";
-          const maxLabelW = Math.max(20, photoWidthPx - 4);
-          let displayLabel = slotLabel;
-          while (displayLabel.length > 2 && ctx.measureText(displayLabel).width > maxLabelW) {
-            displayLabel = displayLabel.slice(0, -1);
-          }
-          if (displayLabel !== slotLabel) displayLabel += "…";
-          const labelY = Math.min(canvasHeight - labelFontPx - 2, y + photoHeightPx + Math.max(1, 0.35 * pxPerMm));
-          ctx.fillText(displayLabel, x + photoWidthPx / 2, labelY);
-          ctx.restore();
-        }
-
         drawnCount++;
       }
-    }
-
-    // Optional Studio / Shop Header strip printed crisply in top margin
-    if (shopHeader.enabled && (shopHeader.shopName.trim() || shopHeader.phone.trim())) {
-      const headerParts = [shopHeader.shopName.trim(), shopHeader.phone.trim()].filter(Boolean);
-      const sheetTag = totalSheets > 1 ? ` · Sheet ${pageIndex + 1}/${totalSheets}` : "";
-      const headerText = `${headerParts.join("  ·  ")}${sheetTag}`;
-      const headerFontPx = Math.max(8, Math.round(2.6 * pxPerMm));
-      ctx.save();
-      ctx.font = `700 ${headerFontPx}px "Plus Jakarta Sans", Arial, sans-serif`;
-      ctx.fillStyle = "#0f172a";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "top";
-      const headerY = Math.max(2, Math.min(startY - headerFontPx - 1.2 * pxPerMm, 1.8 * pxPerMm));
-      if (headerY >= 1) {
-        ctx.fillText(headerText, canvasWidth / 2, headerY, Math.max(60, canvasWidth - 8 * pxPerMm));
-      }
-      ctx.restore();
     }
 
     if (showCuttingLines) {
@@ -1203,32 +1404,6 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     return canvas;
   };
 
-  const handleDownloadPng = async () => {
-    if (totalRequestedPhotos === 0) {
-      setStatusNotice("Please set at least 1 copy before exporting.");
-      return;
-    }
-    setIsGenerating(true);
-    setStatusNotice(null);
-    try {
-      const exportCanvas = await drawSheetOnCanvas({ mode: "export", pageIndex: safePageIndex });
-      if (exportCanvas) {
-        const url = exportCanvas.toDataURL("image/png");
-        const link = document.createElement("a");
-        const pageSuffix = totalSheets > 1 ? `_Sheet${safePageIndex + 1}of${totalSheets}` : "";
-        const toneSuffix = colorMode !== "color" ? "_BW" : "";
-        link.download = `PassportSheet_${sheetSize.id.toUpperCase()}_${pageSlotUrls.length}photos${pageSuffix}${toneSuffix}_300DPI.png`;
-        link.href = url;
-        link.click();
-      }
-    } catch (err) {
-      console.error(err);
-      setStatusNotice("PNG export failed. Please try again.");
-    } finally {
-      setIsGenerating(false);
-    }
-  };
-
   const handleDownloadPdf = async () => {
     if (totalRequestedPhotos === 0) {
       setStatusNotice("Please set at least 1 copy before exporting.");
@@ -1275,35 +1450,6 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     } catch (err) {
       console.error("Print-ready PDF export failed:", err);
       setStatusNotice("PDF export failed. Please try PNG download.");
-    } finally {
-      setIsGenerating(false);
-    }
-  };
-
-  const handleSharePng = async () => {
-    if (totalRequestedPhotos === 0) {
-      setStatusNotice("Please set at least 1 copy before sharing.");
-      return;
-    }
-    setIsGenerating(true);
-    setStatusNotice(null);
-    try {
-      const exportCanvas = await drawSheetOnCanvas({ mode: "export", pageIndex: safePageIndex });
-      if (!exportCanvas) return;
-      const pngUrl = exportCanvas.toDataURL("image/png");
-      const filename = `PassportSheet_${sheetSize.id.toUpperCase()}_${totalRequestedPhotos}photos_300DPI.png`;
-      const outcome = await shareOrDownloadDataUrl(
-        pngUrl,
-        filename,
-        `Passport Print Sheet (${paperDetails.shortName})`,
-        `${totalRequestedPhotos} photos ready to print at 300 DPI`
-      );
-      if (outcome === "downloaded") {
-        setStatusNotice("Saved 300 DPI PNG (direct share is supported on mobile browsers).");
-      }
-    } catch (err) {
-      console.error("Share PNG failed:", err);
-      setStatusNotice("Could not share PNG. Please use 300 DPI PNG download.");
     } finally {
       setIsGenerating(false);
     }
@@ -1422,10 +1568,13 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     }
   };
 
-  const singlePhotoItem = resolvedPhotos.length === 1 ? resolvedPhotos[0] : null;
-  const quickCounts = Array.from(
-    new Set([4, 6, 8, 12, maxAllowedPhotos].filter((n) => n <= maxAllowedPhotos))
-  ).slice(0, 4);
+  const primarySheetPhoto =
+    resolvedPhotos.find((photo) => photo.id === activeSheetPhotoId) ||
+    resolvedPhotos[0] ||
+    null;
+  const isPresetBgColor = PRINT_BG_COLORS.some(
+    (c) => c.val.toLowerCase() === backgroundColor.toLowerCase()
+  );
 
   const cyclePreviewZoom = (dir: -1 | 1) => {
     const steps: PreviewZoomMode[] = ["fit", 75, 100, 125];
@@ -1438,18 +1587,6 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     <div className="inline-flex p-0.5 bg-slate-100 dark:bg-zinc-950 rounded-lg border border-slate-200 dark:border-zinc-800">
       <button
         type="button"
-        onClick={() => setExportMode("sheet")}
-        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-          exportMode === "sheet"
-            ? "bg-amber-700 text-white shadow-xs"
-            : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
-        }`}
-      >
-        <Grid className="w-3 h-3" />
-        <span>Sheet Setup</span>
-      </button>
-      <button
-        type="button"
         onClick={() => setExportMode("preview")}
         className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
           exportMode === "preview"
@@ -1458,7 +1595,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
         }`}
       >
         <Eye className="w-3 h-3" />
-        <span>Print Preview</span>
+        <span>Sheet Preview</span>
       </button>
       <button
         type="button"
@@ -1491,28 +1628,42 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     );
   }
 
-  const remainingOnLastSheet =
-    totalRequestedPhotos === 0
-      ? maxAllowedPhotos
-      : totalRequestedPhotos % maxAllowedPhotos === 0
-      ? 0
-      : maxAllowedPhotos - (totalRequestedPhotos % maxAllowedPhotos);
-
   // =========================================================================
   // DEDICATED FULL-STAGE PRINT PREVIEW MODE (100% WYSIWYG 300-DPI PROOFING)
   // =========================================================================
-  if (exportMode === "preview") {
-    const zoomWidthPx =
-      previewZoom === "fit"
-        ? undefined
-        : Math.round(paperDetails.widthMm * 3.2 * (previewZoom / 100));
+  const fitScale =
+    previewZoom === "fit" && sheetBox.w > 0 && sheetBox.h > 0
+      ? Math.min(sheetBox.w / paperDetails.widthMm, sheetBox.h / paperDetails.heightMm)
+      : 0;
+  const fitCanvasStyle =
+    previewZoom === "fit" && fitScale > 0
+      ? {
+          width: `${Math.max(120, Math.floor(paperDetails.widthMm * fitScale))}px`,
+          height: `${Math.max(80, Math.floor(paperDetails.heightMm * fitScale))}px`,
+        }
+      : previewZoom !== "fit"
+      ? {
+          width: `${Math.round(paperDetails.widthMm * 3.2 * (previewZoom / 100))}px`,
+          height: "auto",
+        }
+      : undefined;
 
-    return (
+  return (
       <div
         id="print-layout-component"
         className="w-full flex-1 h-full min-h-0 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl overflow-hidden flex flex-col"
       >
-        {/* Top Proofing Toolbar: Mode Switcher + Quick Paper/Orient/Align/Tone + Zoom */}
+        {/* Hidden multi-file picker for 1-click multi-photo mode */}
+        <input
+          ref={quickAddInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          className="hidden"
+          onChange={handleQuickAddFiles}
+        />
+
+        {/* Top Proofing Toolbar: Mode Switcher + Quick Paper/BG/Copies/Border/CutMarks + Multi-Add + Zoom */}
         <div className="px-3.5 py-2 border-b border-slate-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-white dark:bg-zinc-900">
           <div className="flex items-center gap-2 flex-wrap">
             {modeSwitcher}
@@ -1538,78 +1689,187 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
               })}
             </div>
 
-            {/* Orientation Toggle */}
-            <div className="inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 text-[11px] font-semibold">
-              {(["portrait", "landscape"] as const).map((o) => (
+            {sheetSize.id === "custom" && (
+              <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 text-[11px] font-mono tabular-nums">
+                <input
+                  type="number"
+                  min={50}
+                  max={420}
+                  aria-label="Custom paper width mm"
+                  value={customSheetSize.widthMm}
+                  onChange={(e) => {
+                    const parsed = parseInt(e.target.value, 10);
+                    onChangeConfig({
+                      customSheetSize: {
+                        ...customSheetSize,
+                        widthMm: Number.isFinite(parsed) ? Math.max(50, Math.min(420, parsed)) : 105,
+                      },
+                    });
+                  }}
+                  className="w-11 px-1 py-0.5 rounded border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-center font-bold text-slate-800 dark:text-zinc-100 outline-none focus:border-amber-500"
+                />
+                <span className="text-slate-400">×</span>
+                <input
+                  type="number"
+                  min={50}
+                  max={594}
+                  aria-label="Custom paper height mm"
+                  value={customSheetSize.heightMm}
+                  onChange={(e) => {
+                    const parsed = parseInt(e.target.value, 10);
+                    onChangeConfig({
+                      customSheetSize: {
+                        ...customSheetSize,
+                        heightMm: Number.isFinite(parsed) ? Math.max(50, Math.min(594, parsed)) : 148,
+                      },
+                    });
+                  }}
+                  className="w-11 px-1 py-0.5 rounded border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-center font-bold text-slate-800 dark:text-zinc-100 outline-none focus:border-amber-500"
+                />
+                <span className="text-[10px] font-sans text-slate-500 dark:text-zinc-400">mm</span>
+              </div>
+            )}
+
+            {/* Background Quick Switcher (Red is the studio default + Custom colour picker) */}
+            <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800">
+              <span className="pl-1 text-[10px] font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wide">
+                BG
+              </span>
+              {PRINT_BG_COLORS.map((color) => {
+                const active = backgroundColor.toLowerCase() === color.val.toLowerCase();
+                return (
+                  <button
+                    key={color.val}
+                    type="button"
+                    onClick={() => void handleSheetBgChange(color.val)}
+                    title="Change backdrop for every photo on this sheet"
+                    aria-label={`${color.label} background`}
+                    aria-pressed={active}
+                    className={`w-6 h-6 rounded-full border-2 transition-all cursor-pointer ${
+                      active
+                        ? "border-amber-500 ring-2 ring-amber-500/25"
+                        : "border-slate-300 dark:border-zinc-700 hover:scale-105"
+                    }`}
+                    style={{ backgroundColor: color.val }}
+                  />
+                );
+              })}
+              <label
+                title="Pick custom background colour for sheet"
+                className={`relative w-6 h-6 rounded-full border-2 flex items-center justify-center overflow-hidden cursor-pointer transition-all ${
+                  !isPresetBgColor
+                    ? "border-amber-500 ring-2 ring-amber-500/25"
+                    : "border-slate-300 dark:border-zinc-700 hover:scale-105"
+                }`}
+                style={{
+                  background:
+                    "conic-gradient(from 0deg, #ef4444, #f59e0b, #22c55e, #06b6d4, #3b82f6, #a855f7, #ef4444)",
+                }}
+              >
+                <span className="w-3.5 h-3.5 rounded-full bg-white dark:bg-zinc-900 flex items-center justify-center text-slate-700 dark:text-zinc-200 text-[10px] font-bold leading-none">
+                  +
+                </span>
+                <input
+                  type="color"
+                  value={isPresetBgColor ? "#8b5cf6" : backgroundColor}
+                  onChange={(e) => void handleSheetBgChange(e.target.value)}
+                  aria-label="Pick a custom background colour"
+                  className="absolute inset-0 opacity-0 cursor-pointer"
+                />
+              </label>
+            </div>
+
+            {/* Single-photo Copies Stepper OR Multi-photo Even Split action */}
+            {resolvedPhotos.length <= 1 ? (
+              <div
+                className="inline-flex items-center gap-1 px-1 py-0.5 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 text-[11px] font-mono tabular-nums"
+                title="Copies on this sheet"
+              >
+                <span className="text-[10px] font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wide pl-0.5">
+                  Copies
+                </span>
                 <button
-                  key={o}
                   type="button"
-                  onClick={() => setOrientation(o)}
-                  className={`px-2 py-1 rounded-md capitalize cursor-pointer transition-colors ${
-                    orientation === o
-                      ? "bg-white dark:bg-zinc-800 text-slate-900 dark:text-zinc-100 shadow-xs"
-                      : "text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200"
-                  }`}
+                  disabled={!primarySheetPhoto || primarySheetPhoto.copies <= 1}
+                  onClick={() =>
+                    primarySheetPhoto &&
+                    setPhotoCopies(primarySheetPhoto.id, primarySheetPhoto.copies - 1)
+                  }
+                  className="w-5 h-5 rounded flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-200/70 dark:hover:bg-zinc-800 disabled:opacity-30 cursor-pointer"
+                  aria-label="Decrease copies"
                 >
-                  {o === "portrait" ? "Portrait" : "Landscape"}
+                  <Minus className="w-3 h-3" />
                 </button>
-              ))}
-            </div>
-
-            {/* Placement Toggle (Top saves paper on A4!) */}
-            <div className="inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 text-[11px] font-semibold">
+                <span className="w-5 text-center font-bold text-slate-800 dark:text-zinc-100">
+                  {primarySheetPhoto?.copies ?? 8}
+                </span>
+                <button
+                  type="button"
+                  disabled={!primarySheetPhoto}
+                  onClick={() =>
+                    primarySheetPhoto &&
+                    setPhotoCopies(primarySheetPhoto.id, primarySheetPhoto.copies + 1)
+                  }
+                  className="w-5 h-5 rounded flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-200/70 dark:hover:bg-zinc-800 disabled:opacity-30 cursor-pointer"
+                  aria-label="Increase copies"
+                >
+                  <Plus className="w-3 h-3" />
+                </button>
+              </div>
+            ) : (
               <button
                 type="button"
-                onClick={() => setVerticalAlign("top")}
-                className={`px-2 py-1 rounded-md flex items-center gap-1 cursor-pointer transition-colors ${
-                  verticalAlign === "top"
-                    ? "bg-amber-700 text-white shadow-xs"
-                    : "text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200"
-                }`}
-                title="Align photos at top of sheet to save lower half of photo paper"
+                onClick={handleEqualSplit}
+                title={`Distribute ${maxAllowedPhotos} slots evenly across all ${resolvedPhotos.length} photos`}
+                className="px-2 py-1 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-100 dark:bg-zinc-950 hover:bg-slate-200/70 dark:hover:bg-zinc-800 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer transition-colors whitespace-nowrap"
               >
-                <AlignVerticalJustifyStart className="w-3 h-3" />
-                <span>Top</span>
+                Even Split ({maxAllowedPhotos})
               </button>
-              <button
-                type="button"
-                onClick={() => setVerticalAlign("center")}
-                className={`px-2 py-1 rounded-md flex items-center gap-1 cursor-pointer transition-colors ${
-                  verticalAlign === "center"
-                    ? "bg-amber-700 text-white shadow-xs"
-                    : "text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200"
-                }`}
-                title="Center photos on the sheet"
-              >
-                <AlignVerticalJustifyCenter className="w-3 h-3" />
-                <span>Center</span>
-              </button>
-            </div>
+            )}
 
-            {/* Color / B&W Toggle */}
-            <div className="inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 text-[11px] font-semibold">
+            {/* Photo Border Width Selector (None / 1px / 2px Black) */}
+            <div
+              className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 text-[10.5px] font-semibold"
+              role="group"
+              aria-label="Photo outline border"
+            >
+              <span className="px-1 text-[10px] font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wide">
+                Border
+              </span>
               {(
                 [
-                  { id: "color", label: "Color" },
-                  { id: "bw", label: "B&W" },
-                  { id: "bw-sharp", label: "B&W+" },
+                  { width: 0, label: "Off" },
+                  { width: 1, label: "1px" },
+                  { width: 2, label: "2px" },
                 ] as const
-              ).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setColorMode(m.id)}
-                  className={`px-2 py-1 rounded-md cursor-pointer transition-colors whitespace-nowrap ${
-                    colorMode === m.id
-                      ? m.id === "color"
-                        ? "bg-amber-700 text-white shadow-xs"
-                        : "bg-slate-800 dark:bg-zinc-200 text-white dark:text-zinc-900 shadow-xs"
-                      : "text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200"
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
+              ).map((opt) => {
+                const active =
+                  opt.width === 0
+                    ? borderWidthPx <= 0 || borderColor === "none"
+                    : borderWidthPx === opt.width && borderColor !== "none";
+                return (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() =>
+                      onChangeConfig({
+                        borderColor: opt.width === 0 ? "none" : "#000000",
+                        borderWidthPx: opt.width,
+                      })
+                    }
+                    className={`px-1.5 py-0.5 rounded-md cursor-pointer transition-colors whitespace-nowrap ${
+                      active
+                        ? opt.width === 0
+                          ? "bg-white dark:bg-zinc-800 text-slate-900 dark:text-zinc-100 shadow-xs"
+                          : "bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900 shadow-xs"
+                        : "text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
             </div>
 
             {/* Cut Marks Quick Toggle */}
@@ -1624,6 +1884,16 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
             >
               <Scissors className="w-3 h-3" />
               <span>Cut Marks {showCuttingLines ? "ON" : "OFF"}</span>
+            </button>
+
+            {/* 1-Click Multi Photo */}
+            <button
+              type="button"
+              onClick={() => quickAddInputRef.current?.click()}
+              className="px-2.5 py-1 rounded-lg border border-amber-500/60 bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              <ImagePlus className="w-3 h-3" />
+              <span>+ Add Photo (Multi)</span>
             </button>
           </div>
 
@@ -1697,10 +1967,114 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
           </div>
         </div>
 
+        {/* Photo Pill Bar (visible when 2+ photos are on the sheet) */}
+        {resolvedPhotos.length >= 2 && (
+          <div className="px-3 py-1.5 border-b border-slate-100 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-950/50 shrink-0 flex items-center gap-2">
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar flex-1 min-w-0">
+              {resolvedPhotos.map((photo) => (
+              <div
+                key={photo.id}
+                className="flex items-center gap-1.5 shrink-0 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-1.5 py-1"
+              >
+                <img
+                  src={photo.dataUrl}
+                  alt={photo.label}
+                  className="w-8 h-10 object-cover rounded-md ring-1 ring-slate-200 dark:ring-zinc-700"
+                />
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-[10px] font-bold text-slate-700 dark:text-zinc-200 whitespace-nowrap">
+                    {photo.label}
+                  </span>
+                  <div className="inline-flex items-center rounded-md border border-slate-200 dark:border-zinc-700">
+                    <button
+                      type="button"
+                      onClick={() => setPhotoCopies(photo.id, photo.copies - 1)}
+                      className="w-4 h-4 flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
+                      aria-label={`Decrease ${photo.label} copies`}
+                    >
+                      <Minus className="w-2.5 h-2.5" />
+                    </button>
+                    <span className="w-4 text-center text-[10px] font-bold font-mono tabular-nums text-slate-800 dark:text-zinc-100">
+                      {photo.copies}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPhotoCopies(photo.id, photo.copies + 1)}
+                      className="w-4 h-4 flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
+                      aria-label={`Increase ${photo.label} copies`}
+                    >
+                      <Plus className="w-2.5 h-2.5" />
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-0.5">
+                    {PRINT_BG_COLORS.map((color) => {
+                      const active =
+                        (photo.bgColor || backgroundColor).toLowerCase() ===
+                        color.val.toLowerCase();
+                      return (
+                        <button
+                          key={color.val}
+                          type="button"
+                          onClick={() => handlePhotoBgChange(photo.id, color.val)}
+                          aria-label={`${photo.label} ${color.label} background`}
+                          className={`w-2.5 h-2.5 rounded-full border transition-transform cursor-pointer ${
+                            active
+                              ? "border-amber-500 ring-1 ring-amber-500/40 scale-110"
+                              : "border-slate-300 dark:border-zinc-600 hover:scale-110"
+                          }`}
+                          style={{ backgroundColor: color.val }}
+                        />
+                      );
+                    })}
+                    <label
+                      title={`Custom background for ${photo.label}`}
+                      className="relative w-2.5 h-2.5 rounded-full border border-slate-300 dark:border-zinc-600 hover:scale-110 cursor-pointer overflow-hidden"
+                      style={{
+                        background:
+                          "conic-gradient(from 0deg, #ef4444, #f59e0b, #22c55e, #06b6d4, #3b82f6, #a855f7, #ef4444)",
+                      }}
+                    >
+                      <input
+                        type="color"
+                        value={photo.bgColor || backgroundColor}
+                        onChange={(e) => void handlePhotoBgChange(photo.id, e.target.value)}
+                        aria-label={`${photo.label} custom background`}
+                        className="absolute inset-0 opacity-0 cursor-pointer"
+                      />
+                    </label>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onRemoveSheetPhoto(photo.id)}
+                  className="w-5 h-5 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 flex items-center justify-center cursor-pointer"
+                  aria-label={`Remove ${photo.label}`}
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => quickAddInputRef.current?.click()}
+              disabled={isAddingPhotos}
+              className="shrink-0 h-10 px-2.5 rounded-xl border border-dashed border-amber-400 dark:border-amber-700 bg-amber-50/60 dark:bg-amber-950/20 text-amber-800 dark:text-amber-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer hover:bg-amber-100/70 dark:hover:bg-amber-950/40 disabled:opacity-50"
+            >
+              {isAddingPhotos ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <ImagePlus className="w-3.5 h-3.5" />
+              )}
+              <span>+ Add</span>
+            </button>
+          </div>
+        )}
+
         {/* Print Proofing Paper Viewport */}
-        <div className="flex-1 min-h-0 md:min-h-[380px] overflow-auto bg-slate-200/80 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] p-4 sm:p-6 flex flex-col items-center">
-          {/* Paper Spec Header right above the physical sheet */}
-          <div className="w-full max-w-4xl flex flex-wrap items-center justify-between gap-2 mb-2.5 text-[11px] font-mono tabular-nums text-slate-600 dark:text-zinc-400">
+        <div className="flex-1 min-h-0 flex flex-col bg-slate-200/80 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px]">
+          {/* Dedicated Paper Spec Header (never overlapped by the sheet canvas) */}
+          <div className="shrink-0 px-4 pt-2.5 pb-1 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-slate-600 dark:text-zinc-400">
             <div className="flex items-center gap-2 font-sans font-semibold text-slate-700 dark:text-zinc-200">
               <span>{paperDetails.name}</span>
               <span className="font-mono text-slate-500 dark:text-zinc-400 font-normal">
@@ -1724,14 +2098,19 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
           </div>
 
           {/* Crisp Physical White Sheet Canvas */}
-          <div className="flex-1 w-full flex items-center justify-center min-h-0">
-            <div className="bg-white rounded-sm shadow-[0_24px_64px_-16px_rgba(15,23,42,0.38)] dark:shadow-[0_28px_72px_-16px_rgba(0,0,0,0.95)] ring-1 ring-slate-900/15 dark:ring-white/15 overflow-hidden">
+          <div
+            ref={sheetViewportRef}
+            className={`flex-1 min-h-0 w-full overflow-auto p-3 sm:p-4 flex justify-center ${
+              previewZoom === "fit" ? "items-center" : "items-start"
+            }`}
+          >
+            <div className="bg-white rounded-sm shadow-[0_24px_64px_-16px_rgba(15,23,42,0.38)] dark:shadow-[0_28px_72px_-16px_rgba(0,0,0,0.95)] ring-1 ring-slate-900/15 dark:ring-white/15 overflow-hidden shrink-0">
               <canvas
                 ref={fullPreviewCanvasRef}
-                style={zoomWidthPx ? { width: `${zoomWidthPx}px`, height: "auto" } : undefined}
+                style={fitCanvasStyle}
                 className={
                   previewZoom === "fit"
-                    ? "block bg-white max-h-full md:max-h-[calc(100dvh-205px)] max-w-full w-auto h-auto object-contain"
+                    ? "block bg-white max-h-full max-w-full w-auto h-auto object-contain"
                     : "block bg-white max-w-none"
                 }
               />
@@ -1751,11 +2130,11 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
             <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-zinc-400 min-w-0">
               <button
                 type="button"
-                onClick={() => setExportMode("sheet")}
+                onClick={() => onBackToCrop?.()}
                 className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Edit Sheet</span>
+                <span>Back to Crop</span>
               </button>
               <span className="truncate hidden md:inline">
                 Tip: Printer dialog me Scale <strong className="text-slate-700 dark:text-zinc-200">100% (Actual Size)</strong> aur Margins <strong className="text-slate-700 dark:text-zinc-200">None</strong> rakhen for exact {photoW}×{photoH} mm print.
@@ -1766,18 +2145,8 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
               <button
                 type="button"
                 disabled={isGenerating || totalRequestedPhotos === 0}
-                onClick={handleDownloadPng}
-                className="py-2 px-3.5 border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 font-semibold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
-              >
-                <Download className="w-3.5 h-3.5 shrink-0" />
-                <span>{totalSheets > 1 ? `Sheet ${safePageIndex + 1} PNG` : "300 DPI PNG"}</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={isGenerating || totalRequestedPhotos === 0}
                 onClick={handleDownloadPdf}
-                className="py-2 px-3.5 bg-amber-700 hover:bg-amber-700 text-white font-semibold rounded-xl text-xs shadow-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
+                className="py-2 px-3.5 bg-amber-600 hover:bg-amber-500 text-white font-semibold rounded-xl text-xs shadow-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
               >
                 <FileText className="w-3.5 h-3.5 shrink-0" />
                 <span>
@@ -1801,949 +2170,18 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
             </div>
           </div>
         </div>
-      </div>
-    );
-  }
 
-  // =========================================================================
-  // SHEET SETUP MODE (COMPACT 2-COLUMN WORKBENCH)
-  // =========================================================================
-  return (
-    <div
-      id="print-layout-component"
-      className="flex flex-col md:flex-row gap-1.5 md:gap-2.5 lg:gap-3 w-full flex-1 h-full min-h-0 overflow-hidden"
-    >
-      {/* Hidden multi-file input for instant multi-photo adding */}
-      <input
-        ref={quickAddInputRef}
-        type="file"
-        accept="image/*"
-        multiple
-        onChange={handleQuickAddFiles}
-        className="hidden"
-      />
-
-      {/* LEFT COMPACT CONTROLS SIDEBAR (Collapsible bottom drawer on mobile so live Print Sheet stays pinned on top) */}
-      <div
-        className={`${
-          mobileSheetToolsOpen ? "flex" : "hidden md:flex"
-        } order-2 md:order-1 max-h-[42dvh] md:max-h-none md:w-[270px] lg:w-[320px] xl:w-[364px] shrink-0 md:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex-col overflow-hidden`}
-      >
-        <div className="flex md:hidden items-center justify-between px-3 py-1.5 border-b border-slate-100 dark:border-zinc-800 bg-slate-50/90 dark:bg-zinc-950/60 shrink-0">
-          <span className="text-[11px] font-bold text-slate-800 dark:text-zinc-100">
-            Print Sheet Settings (Paper · Qty · Border)
-          </span>
-          <button
-            type="button"
-            onClick={() => setMobileSheetToolsOpen(false)}
-            className="px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-zinc-800 text-[10px] font-bold text-slate-700 dark:text-zinc-200 flex items-center gap-0.5 cursor-pointer"
-          >
-            <ChevronDown className="w-3 h-3" />
-            <span>Hide</span>
-          </button>
-        </div>
-        <div className="p-3 sm:p-3.5 space-y-3 flex-1 overflow-y-auto">
-          {/* 1. Compact Paper Sheet Size + Orientation */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="font-semibold text-slate-700 dark:text-zinc-300">
-                Paper Sheet / पेपर
-              </span>
-              <span className="font-mono tabular-nums text-[10px] text-slate-500 dark:text-zinc-400">
-                {paperDetails.widthMm}×{paperDetails.heightMm} mm
-              </span>
-            </div>
-
-            <div className="grid grid-cols-4 gap-1">
-              {SHEET_SIZES.map((sheet) => {
-                const active = sheetSize.id === sheet.id;
-                return (
-                  <button
-                    key={sheet.id}
-                    type="button"
-                    onClick={() => onChangeConfig({ sheetSize: sheet })}
-                    className={`py-1.5 px-1.5 rounded-lg border text-center text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                      active
-                        ? "border-amber-600 bg-amber-50/90 dark:bg-amber-950/35 text-amber-900 dark:text-amber-300"
-                        : "border-slate-200 dark:border-zinc-800 bg-slate-50/50 dark:bg-zinc-950/60 hover:border-slate-300 dark:hover:border-zinc-700 text-slate-700 dark:text-zinc-300"
-                    }`}
-                  >
-                    {SHEET_COMPACT_LABELS[sheet.id] || sheet.name}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Orientation + Vertical Alignment Row */}
-            <div className="grid grid-cols-2 gap-1.5 pt-0.5">
-              <div className="grid grid-cols-2 p-0.5 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 text-[10px] font-semibold">
-                <button
-                  type="button"
-                  onClick={() => setOrientation("portrait")}
-                  className={`py-1 rounded-md cursor-pointer transition-colors ${
-                    orientation === "portrait"
-                      ? "bg-white dark:bg-zinc-800 text-slate-900 dark:text-zinc-100 shadow-xs"
-                      : "text-slate-500 dark:text-zinc-400"
-                  }`}
-                >
-                  Portrait
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOrientation("landscape")}
-                  className={`py-1 rounded-md cursor-pointer transition-colors ${
-                    orientation === "landscape"
-                      ? "bg-white dark:bg-zinc-800 text-slate-900 dark:text-zinc-100 shadow-xs"
-                      : "text-slate-500 dark:text-zinc-400"
-                  }`}
-                >
-                  Landscape
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 p-0.5 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 text-[10px] font-semibold">
-                <button
-                  type="button"
-                  onClick={() => setVerticalAlign("top")}
-                  className={`py-1 rounded-md cursor-pointer transition-colors ${
-                    verticalAlign === "top"
-                      ? "bg-amber-700 text-white shadow-xs"
-                      : "text-slate-500 dark:text-zinc-400"
-                  }`}
-                  title="Pack rows at the top of the sheet to save paper"
-                >
-                  Top Save
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setVerticalAlign("center")}
-                  className={`py-1 rounded-md cursor-pointer transition-colors ${
-                    verticalAlign === "center"
-                      ? "bg-amber-700 text-white shadow-xs"
-                      : "text-slate-500 dark:text-zinc-400"
-                  }`}
-                  title="Center photo grid on the sheet"
-                >
-                  Center
-                </button>
-              </div>
-            </div>
-
-            {sheetSize.id === "custom" && (
-              <div className="grid grid-cols-2 gap-1.5 pt-1">
-                <div>
-                  <label className="text-[10px] text-slate-500 dark:text-zinc-400 block mb-0.5">
-                    Width (mm)
-                  </label>
-                  <input
-                    type="number"
-                    min={50}
-                    max={420}
-                    value={customSheetSize.widthMm}
-                    onChange={(e) =>
-                      onChangeConfig({
-                        customSheetSize: { ...customSheetSize, widthMm: Number(e.target.value) },
-                      })
-                    }
-                    className="w-full px-2 py-1 text-xs font-mono tabular-nums rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 text-slate-900 dark:text-zinc-100"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] text-slate-500 dark:text-zinc-400 block mb-0.5">
-                    Height (mm)
-                  </label>
-                  <input
-                    type="number"
-                    min={50}
-                    max={594}
-                    value={customSheetSize.heightMm}
-                    onChange={(e) =>
-                      onChangeConfig({
-                        customSheetSize: { ...customSheetSize, heightMm: Number(e.target.value) },
-                      })
-                    }
-                    className="w-full px-2 py-1 text-xs font-mono tabular-nums rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 text-slate-900 dark:text-zinc-100"
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* 2. Multi-Photo Sheet Mix & Manual Copies */}
-          <div className="space-y-2 pt-2.5 border-t border-slate-100 dark:border-zinc-800">
-            <div className="flex items-center justify-between gap-2 text-[11px]">
-              <span className="font-semibold text-slate-700 dark:text-zinc-300 flex items-center gap-1.5">
-                <Users className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                <span>Sheet Photos / मल्टी फोटो</span>
-              </span>
-              <span className="font-mono tabular-nums font-bold text-amber-700 dark:text-amber-400 whitespace-nowrap">
-                {totalRequestedPhotos} / {maxAllowedPhotos}
-                {totalSheets > 1 ? ` (${totalSheets}p)` : ""}
-              </span>
-            </div>
-
-            {/* Per-Photo Manual Copy List */}
-            <div className="space-y-1.5 max-h-[192px] overflow-y-auto pr-0.5">
-              {resolvedPhotos.map((item, idx) => {
-                const isLive = item.id === activeSheetPhotoId;
-                return (
-                  <div
-                    key={item.id}
-                    className={`flex items-center gap-1.5 p-1.5 rounded-xl border transition-colors ${
-                      isLive
-                        ? "border-amber-500/70 bg-amber-50/50 dark:bg-amber-950/20"
-                        : "border-slate-200 dark:border-zinc-800 bg-slate-50/60 dark:bg-zinc-950/60"
-                    }`}
-                  >
-                    {/* Reorder Up/Down when multiple photos */}
-                    {resolvedPhotos.length > 1 && (
-                      <div className="flex flex-col gap-0.5 shrink-0">
-                        <button
-                          type="button"
-                          disabled={idx === 0}
-                          onClick={() => moveSheetPhoto(idx, -1)}
-                          className="w-4 h-4 flex items-center justify-center rounded text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 disabled:opacity-20 cursor-pointer"
-                          title="Move up on sheet"
-                          aria-label={`Move ${item.label} up`}
-                        >
-                          <ChevronUp className="w-3 h-3" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={idx === resolvedPhotos.length - 1}
-                          onClick={() => moveSheetPhoto(idx, 1)}
-                          className="w-4 h-4 flex items-center justify-center rounded text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 disabled:opacity-20 cursor-pointer"
-                          title="Move down on sheet"
-                          aria-label={`Move ${item.label} down`}
-                        >
-                          <ChevronDown className="w-3 h-3" />
-                        </button>
-                      </div>
-                    )}
-
-                    {/* Crisp Passport Thumbnail */}
-                    <div className="w-8 h-10 rounded-md overflow-hidden border border-slate-200 dark:border-zinc-700 bg-white shrink-0">
-                      {item.dataUrl && (
-                        <img
-                          src={item.dataUrl}
-                          alt={item.label}
-                          className="w-full h-full object-cover"
-                        />
-                      )}
-                    </div>
-
-                    {/* Editable Customer Label + Edit trigger */}
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-1">
-                        <input
-                          type="text"
-                          value={item.label}
-                          placeholder={makePhotoLabel(idx)}
-                          onChange={(e) => updatePhotoLabel(item.id, e.target.value)}
-                          aria-label={`Customer name for ${makePhotoLabel(idx)}`}
-                          data-tip="Rename customer label"
-                          className="w-full min-w-0 bg-transparent text-[11px] font-bold text-slate-800 dark:text-zinc-100 rounded px-1 -mx-1 py-0.5 hover:bg-slate-200/60 dark:hover:bg-zinc-800/80 focus:bg-white dark:focus:bg-zinc-900 focus:outline-none focus:ring-1 focus:ring-amber-500 truncate"
-                        />
-                        {isLive && (
-                          <span className="text-[9px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-400 shrink-0">
-                            Active
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2 mt-0.5">
-                        <button
-                          type="button"
-                          onClick={() => onEditSheetPhoto(item.id)}
-                          className="text-[10px] font-semibold text-slate-500 hover:text-amber-600 dark:text-zinc-400 dark:hover:text-amber-400 inline-flex items-center gap-1 cursor-pointer transition-colors"
-                          title="Crop, remove background, or color-adjust this photo in Studio"
-                        >
-                          <SlidersHorizontal className="w-2.5 h-2.5" />
-                          <span>{isLive ? "Edit Crop/BG" : "Edit Photo"}</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Manual Copy Count Stepper + Direct Number Input */}
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setPhotoCopies(item.id, item.copies - 1)}
-                        className="w-6 h-6 flex items-center justify-center bg-white hover:bg-slate-100 dark:bg-zinc-900 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-700 cursor-pointer"
-                        title="Decrease copies"
-                        aria-label={`Decrease copies for ${item.label}`}
-                      >
-                        <Minus className="w-3 h-3" />
-                      </button>
-                      <input
-                        type="number"
-                        min={0}
-                        max={99}
-                        value={item.copies}
-                        onChange={(e) => {
-                          const parsed = parseInt(e.target.value, 10);
-                          setPhotoCopies(item.id, Number.isNaN(parsed) ? 0 : parsed);
-                        }}
-                        className="w-9 h-6 text-center text-xs font-mono tabular-nums font-bold rounded-md border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-amber-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                        aria-label={`Copies for ${item.label}`}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setPhotoCopies(item.id, item.copies + 1)}
-                        className="w-6 h-6 flex items-center justify-center bg-white hover:bg-slate-100 dark:bg-zinc-900 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-700 cursor-pointer"
-                        title="Increase copies"
-                        aria-label={`Increase copies for ${item.label}`}
-                      >
-                        <Plus className="w-3 h-3" />
-                      </button>
-
-                      {resolvedPhotos.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => onRemoveSheetPhoto(item.id)}
-                          className="w-6 h-6 flex items-center justify-center text-slate-400 hover:text-red-600 dark:text-zinc-400 dark:hover:text-red-400 rounded-md hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer transition-colors"
-                          title={`Remove ${item.label}`}
-                          aria-label={`Remove ${item.label}`}
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Single-photo convenience slider & presets */}
-            {singlePhotoItem && (
-              <div className="space-y-1.5 pt-0.5">
-                <input
-                  type="range"
-                  min="1"
-                  max={maxAllowedPhotos}
-                  value={Math.min(Math.max(1, singlePhotoItem.copies), maxAllowedPhotos)}
-                  onChange={(e) => setPhotoCopies(singlePhotoItem.id, parseInt(e.target.value, 10))}
-                  className="w-full h-1.5 bg-slate-200 dark:bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-amber-600"
-                />
-                {quickCounts.length > 1 && (
-                  <div className="flex items-center gap-1">
-                    {quickCounts.map((countVal) => {
-                      const isSelected = singlePhotoItem.copies === countVal;
-                      return (
-                        <button
-                          key={countVal}
-                          type="button"
-                          onClick={() => setPhotoCopies(singlePhotoItem.id, countVal)}
-                          className={`flex-1 py-1 rounded-md text-[10px] font-mono tabular-nums font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
-                            isSelected
-                              ? "border-amber-600 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300"
-                              : "border-slate-200 dark:border-zinc-800 text-slate-600 dark:text-zinc-400 hover:bg-slate-50 dark:hover:bg-zinc-800"
-                          }`}
-                        >
-                          {countVal === maxAllowedPhotos ? `Max (${countVal})` : `${countVal} pcs`}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Add More Photos Action Row */}
-            <div className="grid grid-cols-2 gap-1.5 pt-0.5">
-              <button
-                type="button"
-                disabled={isAddingPhotos}
-                onClick={() => quickAddInputRef.current?.click()}
-                className="py-1.5 px-2.5 rounded-xl border border-amber-500/60 bg-amber-50/70 hover:bg-amber-100/80 dark:bg-amber-950/30 dark:hover:bg-amber-950/50 text-amber-800 dark:text-amber-300 text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
-                title="Select 1 or more photos to add directly onto this sheet"
-              >
-                <ImagePlus className="w-3.5 h-3.5 shrink-0" />
-                <span>{isAddingPhotos ? "Adding..." : "+ Add Photos"}</span>
-              </button>
-              <button
-                type="button"
-                onClick={onSaveCurrentAndAddNext}
-                className="py-1.5 px-2.5 rounded-xl border border-slate-200 dark:border-zinc-700 bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
-                title="Upload next person's photo with full Crop & Background Removal first"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-                <span>+ Edit Next</span>
-              </button>
-            </div>
-
-            {/* Multi-photo quick distribution helpers */}
-            {resolvedPhotos.length > 1 && (
-              <div className="flex items-center justify-between gap-1.5 pt-0.5">
-                <button
-                  type="button"
-                  onClick={handleEqualSplit}
-                  className="flex-1 py-1 px-2 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 hover:bg-slate-50 dark:hover:bg-zinc-800 text-[10px] font-semibold text-slate-600 dark:text-zinc-300 cursor-pointer transition-colors whitespace-nowrap"
-                  title="Split 1 full sheet equally across all photos"
-                >
-                  Equal Split ({maxAllowedPhotos})
-                </button>
-                <button
-                  type="button"
-                  disabled={remainingOnLastSheet === 0}
-                  onClick={handleFillCurrentSheet}
-                  className="flex-1 py-1 px-2 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 hover:bg-slate-50 dark:hover:bg-zinc-800 text-[10px] font-semibold text-slate-600 dark:text-zinc-300 cursor-pointer transition-colors disabled:opacity-40 whitespace-nowrap"
-                  title="Fill remaining empty slots on the current sheet"
-                >
-                  {remainingOnLastSheet > 0 ? `Fill +${remainingOnLastSheet} Empty` : "Sheet Full"}
-                </button>
-              </div>
-            )}
-
-            {(sheetSize.id === "a6" || sheetSize.id === "4x6") &&
-              totalRequestedPhotos === 8 &&
-              totalSheets === 1 && (
-                <p className="text-[10px] text-emerald-700 dark:text-emerald-400 font-medium flex items-center gap-1">
-                  <Check className="w-3 h-3 shrink-0" />
-                  Optimal 4×2 grid (8 photos) fitted on 1 sheet.
-                </p>
-              )}
-
-            {totalSheets > 1 && (() => {
-              const a4Preset = SHEET_SIZES.find((s) => s.id === "a4");
-              const a4Layout = computeSheetLayout(210, 297, photoW, photoH, "a4", gapMm, totalRequestedPhotos, verticalAlign);
-              const a4Cap = a4Layout.maxCols * a4Layout.maxRows;
-              return (
-                <div className="p-2 rounded-lg bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-800/60 space-y-1.5 text-[10.5px] text-amber-900 dark:text-amber-200">
-                  <div className="leading-snug">
-                    <span className="font-bold">
-                      {maxAllowedPhotos} photos fit per {SHEET_COMPACT_LABELS[sheetSize.id] || sheetSize.name} sheet
-                    </span>{" "}
-                    for {photoW}×{photoH}mm ({totalSheets} sheets total · viewing Sheet {activePageIndex + 1}/{totalSheets}).
-                  </div>
-                  {sheetSize.id !== "a4" && a4Preset && a4Cap > maxAllowedPhotos && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOrientation("portrait");
-                        onChangeConfig({ sheetSize: a4Preset });
-                      }}
-                      className="w-full py-1 px-2 rounded-md bg-amber-700 hover:bg-amber-700 text-white font-semibold text-[10.5px] cursor-pointer transition-colors"
-                    >
-                      Switch to A4 Paper (Fits up to {a4Cap} on 1 Sheet)
-                    </button>
-                  )}
-                </div>
-              );
-            })()}
-          </div>
-
-          {/* 3. Print Tone (Color / Black & White) */}
-          <div className="space-y-1.5 pt-2.5 border-t border-slate-100 dark:border-zinc-800">
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300 block">
-              Print Color / रंग
-            </span>
-            <div className="grid grid-cols-3 p-0.5 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 text-[10.5px] font-semibold">
-              {(
-                [
-                  { id: "color", label: "Color" },
-                  { id: "bw", label: "Black & White" },
-                  { id: "bw-sharp", label: "B&W Sharp" },
-                ] as const
-              ).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setColorMode(m.id)}
-                  className={`py-1 rounded-md cursor-pointer transition-colors whitespace-nowrap ${
-                    colorMode === m.id
-                      ? m.id === "color"
-                        ? "bg-amber-700 text-white shadow-xs"
-                        : "bg-slate-800 dark:bg-zinc-200 text-white dark:text-zinc-900 shadow-xs"
-                      : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* 4. Outline Border (Default Black / Optional None) */}
-          <div className="space-y-2 pt-2.5 border-t border-slate-100 dark:border-zinc-800">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="font-semibold text-slate-700 dark:text-zinc-300">
-                Outline Border / बॉर्डर
-              </span>
-              <span className="font-mono tabular-nums font-bold text-amber-700 dark:text-amber-400">
-                {isBorderEnabled ? `Black · ${borderWidthPx}px` : "None"}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800">
-              <button
-                type="button"
-                onClick={() =>
-                  onChangeConfig({
-                    borderColor: "#000000",
-                    borderWidthPx: Math.max(1, lastBorderWidthRef.current || 1),
-                  })
-                }
-                className={`py-1 px-2 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  isBorderEnabled
-                    ? "bg-amber-700 text-white shadow-xs"
-                    : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
-                }`}
-              >
-                <span className="w-2.5 h-2.5 rounded-full bg-black border border-white/70 shrink-0" />
-                <span>Black</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (borderWidthPx > 0) lastBorderWidthRef.current = borderWidthPx;
-                  onChangeConfig({ borderColor: "none", borderWidthPx: 0 });
-                }}
-                className={`py-1 px-2 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  !isBorderEnabled
-                    ? "bg-slate-800 dark:bg-zinc-200 text-white dark:text-zinc-900 shadow-xs"
-                    : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
-                }`}
-              >
-                <span>None</span>
-              </button>
-            </div>
-
-            {isBorderEnabled && (
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = Math.max(1, borderWidthPx - 1);
-                    lastBorderWidthRef.current = next;
-                    onChangeConfig({ borderColor: "#000000", borderWidthPx: next });
-                  }}
-                  disabled={borderWidthPx <= 1}
-                  className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0 disabled:opacity-40"
-                  aria-label="Decrease border thickness"
-                >
-                  <Minus className="w-3 h-3" />
-                </button>
-                <input
-                  type="range"
-                  min="1"
-                  max="6"
-                  value={Math.max(1, Math.min(6, borderWidthPx))}
-                  onChange={(e) => {
-                    const next = parseInt(e.target.value, 10);
-                    lastBorderWidthRef.current = next;
-                    onChangeConfig({ borderColor: "#000000", borderWidthPx: next });
-                  }}
-                  className="flex-1 h-1.5 bg-slate-200 dark:bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-amber-600"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = Math.min(6, borderWidthPx + 1);
-                    lastBorderWidthRef.current = next;
-                    onChangeConfig({ borderColor: "#000000", borderWidthPx: next });
-                  }}
-                  disabled={borderWidthPx >= 6}
-                  className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0 disabled:opacity-40"
-                  aria-label="Increase border thickness"
-                >
-                  <Plus className="w-3 h-3" />
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* 5. Spacing Gap */}
-          <div className="space-y-1.5 pt-2.5 border-t border-slate-100 dark:border-zinc-800">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="font-semibold text-slate-700 dark:text-zinc-300">
-                Spacing Gap / दूरी
-              </span>
-              <span className="font-mono tabular-nums font-bold text-amber-700 dark:text-amber-400">
-                {layout.actualGapMm} mm
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() =>
-                  onChangeConfig({
-                    gapMm: Math.max(0, Number((Math.min(gapMm, maxGapForSheet) - gapStep).toFixed(1))),
-                  })
-                }
-                className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
-              >
-                <Minus className="w-3 h-3" />
-              </button>
-              <input
-                type="range"
-                min="0"
-                max={maxGapForSheet}
-                step={gapStep}
-                value={Math.min(gapMm, maxGapForSheet)}
-                onChange={(e) => onChangeConfig({ gapMm: parseFloat(e.target.value) })}
-                className="flex-1 h-1.5 bg-slate-200 dark:bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-amber-600"
-              />
-              <button
-                type="button"
-                onClick={() =>
-                  onChangeConfig({
-                    gapMm: Math.min(maxGapForSheet, Number((Math.min(gapMm, maxGapForSheet) + gapStep).toFixed(1))),
-                  })
-                }
-                className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
-              >
-                <Plus className="w-3 h-3" />
-              </button>
-            </div>
-          </div>
-
-          {/* 6. Compact 2-Column Print Guides */}
-          <div className="grid grid-cols-2 gap-1.5 pt-2.5 border-t border-slate-100 dark:border-zinc-800">
-            <label className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={showCuttingLines}
-                onChange={(e) => onChangeConfig({ showCuttingLines: e.target.checked })}
-                className="w-3.5 h-3.5 rounded accent-amber-600 cursor-pointer shrink-0"
-              />
-              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 flex items-center gap-1 whitespace-nowrap truncate">
-                <Scissors className="w-3 h-3 text-slate-400 shrink-0" />
-                Cut Marks
-              </span>
-            </label>
-
-            <label className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={showSafeZone}
-                onChange={(e) => setShowSafeZone(e.target.checked)}
-                className="w-3.5 h-3.5 rounded accent-amber-600 cursor-pointer shrink-0"
-              />
-              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 flex items-center gap-1 whitespace-nowrap truncate">
-                <Eye className="w-3 h-3 text-slate-400 shrink-0" />
-                Safe Zone
-              </span>
-            </label>
-          </div>
-
-          {/* 6b. Studio Shop Header & Multi-Customer Name Labels */}
-          <div className="pt-2.5 border-t border-slate-100 dark:border-zinc-800 space-y-2">
-            <div className="grid grid-cols-2 gap-1.5">
-              <label className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={shopHeader.enabled}
-                  onChange={(e) =>
-                    setShopHeader((prev) => ({ ...prev, enabled: e.target.checked }))
-                  }
-                  className="w-3.5 h-3.5 rounded accent-amber-600 cursor-pointer shrink-0"
-                />
-                <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 flex items-center gap-1 whitespace-nowrap truncate">
-                  <Store className="w-3 h-3 text-amber-600 shrink-0" />
-                  Shop Header
-                </span>
-              </label>
-
-              <label className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={showCustomerLabels}
-                  onChange={(e) => setShowCustomerLabels(e.target.checked)}
-                  className="w-3.5 h-3.5 rounded accent-amber-600 cursor-pointer shrink-0"
-                />
-                <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 flex items-center gap-1 whitespace-nowrap truncate">
-                  <Users className="w-3 h-3 text-slate-400 shrink-0" />
-                  Name Tags
-                </span>
-              </label>
-            </div>
-
-            {shopHeader.enabled && (
-              <div className="p-2 rounded-xl border border-amber-200/70 dark:border-amber-900/50 bg-amber-50/40 dark:bg-amber-950/20 space-y-1.5">
-                <input
-                  type="text"
-                  maxLength={60}
-                  value={shopHeader.shopName}
-                  onChange={(e) =>
-                    setShopHeader((prev) => ({ ...prev, shopName: e.target.value }))
-                  }
-                  placeholder="Studio / CSC Name (e.g. Sharma Photo Studio)"
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-[11px] text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 focus:outline-none focus:border-amber-500"
-                />
-                <input
-                  type="text"
-                  maxLength={30}
-                  value={shopHeader.phone}
-                  onChange={(e) =>
-                    setShopHeader((prev) => ({ ...prev, phone: e.target.value }))
-                  }
-                  placeholder="Phone / WhatsApp (e.g. +91 98765 43210)"
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-[11px] text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 focus:outline-none focus:border-amber-500"
-                />
-              </div>
-            )}
-          </div>
-
-          {/* 7. Pre-Print Quality Indicator & EXIF Readiness Summary */}
-          {photoMetadata && (
-            <div className="pt-2.5 border-t border-slate-100 dark:border-zinc-800">
-              <PhotoMetadataPanel
-                metadata={photoMetadata}
-                intendedWidthMm={photoW}
-                intendedHeightMm={photoH}
-                intendedSizeLabel={`${selectedSize.name} (${photoW}×${photoH} mm)`}
-                cropScalePct={cropScale}
-                variant="inline-print"
-                onApplyOptimalSize={onApplyOptimalSize}
-              />
-            </div>
-          )}
-        </div>
-
-        {/* Pinned Bottom Back Action */}
-        {onBackToFilters && (
-          <div className="px-3.5 py-2.5 border-t border-slate-100 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-900 shrink-0">
-            <button
-              type="button"
-              onClick={onBackToFilters}
-              className="w-full py-2 px-3 border border-slate-200 dark:border-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-800 rounded-xl text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5 text-slate-700 dark:text-zinc-300"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Back to Color Adjust</span>
-            </button>
-          </div>
+        {quickCropActive && (
+          <QuickCropModal
+            sourceUrl={quickCropActive}
+            photoWmm={photoW}
+            photoHmm={photoH}
+            bgColor={backgroundColor || DEFAULT_BG_COLOR}
+            borderWidthPx={borderWidthPx}
+            onCancel={handleQuickCropCancel}
+            onAdd={handleQuickCropAdd}
+          />
         )}
       </div>
-
-      {/* RIGHT DOMINANT PRINT CANVAS STAGE (Pinned on top on mobile for zero-scroll preview) */}
-      <div className="order-1 md:order-2 flex-1 min-w-0 min-h-0 h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl overflow-hidden flex flex-col">
-        {/* Stage Header Bar with Mode Switcher + Sheet Specs + Multi-Page Switcher */}
-        <div className="px-2.5 sm:px-4 py-1.5 sm:py-2 border-b border-slate-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 shrink-0 min-h-[40px] sm:min-h-[44px]">
-          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-            {modeSwitcher}
-            <button
-              type="button"
-              onClick={() => setMobileSheetToolsOpen((v) => !v)}
-              className={`md:hidden px-2 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
-                mobileSheetToolsOpen
-                  ? "bg-amber-600 border-amber-600 text-white"
-                  : "bg-slate-50 dark:bg-zinc-950 border-slate-200 dark:border-zinc-800 text-slate-700 dark:text-zinc-200"
-              }`}
-            >
-              <SlidersHorizontal className="w-3 h-3" />
-              <span>{mobileSheetToolsOpen ? "Hide" : "Sheet Setup"}</span>
-              {mobileSheetToolsOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
-            </button>
-            {totalSheets > 1 && (
-              <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 text-[11px] font-mono tabular-nums">
-                <button
-                  type="button"
-                  disabled={safePageIndex <= 0}
-                  onClick={() => setActivePageIndex((p) => Math.max(0, p - 1))}
-                  className="p-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-300 disabled:opacity-30 cursor-pointer"
-                  aria-label="Previous sheet"
-                  data-tip="Previous Sheet"
-                >
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                </button>
-                <span className="px-1 font-semibold text-slate-700 dark:text-zinc-200">
-                  Sheet {safePageIndex + 1} / {totalSheets}
-                </span>
-                <button
-                  type="button"
-                  disabled={safePageIndex >= totalSheets - 1}
-                  onClick={() => setActivePageIndex((p) => Math.min(totalSheets - 1, p + 1))}
-                  className="p-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-300 disabled:opacity-30 cursor-pointer"
-                  aria-label="Next sheet"
-                  data-tip="Next Sheet"
-                >
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-zinc-400 font-mono tabular-nums whitespace-nowrap">
-            <span>
-              {paperDetails.name} ({paperDetails.widthMm}×{paperDetails.heightMm} mm)
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              Grid {layout.cols}×{layout.rows}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span className="text-amber-700 dark:text-amber-400 font-bold">
-              {totalRequestedPhotos} Photos
-              {resolvedPhotos.length > 1 ? ` (${resolvedPhotos.length} sets)` : ""}
-            </span>
-          </div>
-        </div>
-
-        {/* Large Studio Drafting-Mat Viewport */}
-        <div className="flex-1 min-h-0 md:min-h-[340px] flex items-center justify-center p-4 sm:p-6 bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] overflow-hidden">
-          <div className="bg-white rounded-sm shadow-[0_20px_50px_-14px_rgba(15,23,42,0.3)] dark:shadow-[0_24px_60px_-14px_rgba(0,0,0,0.9)] ring-1 ring-slate-900/12 dark:ring-white/12 overflow-hidden max-w-full max-h-full flex items-center justify-center">
-            <canvas
-              ref={previewCanvasRef}
-              className="block bg-white max-h-full md:max-h-[calc(100dvh-190px)] max-w-full w-auto h-auto object-contain"
-            />
-          </div>
-        </div>
-
-        {/* Pinned Bottom Export Action Bar */}
-        <div className="px-4 py-2.5 bg-slate-50/80 dark:bg-zinc-900 border-t border-slate-100 dark:border-zinc-800 shrink-0 space-y-2">
-          {printQuality?.level === "low" && (
-            <div
-              role="alert"
-              className="px-3 py-2 rounded-xl bg-red-50/90 dark:bg-red-950/35 border border-red-200 dark:border-red-900/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-red-800 dark:text-red-300"
-            >
-              <div className="flex items-start gap-2 min-w-0">
-                <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400" />
-                <div className="leading-snug">
-                  <span className="font-bold">Low-Resolution Print Warning:</span>{" "}
-                  Effective print density is{" "}
-                  <span className="font-mono tabular-nums font-bold">
-                    {printQuality.effectiveDpi} DPI
-                  </span>{" "}
-                  for{" "}
-                  <span className="font-mono tabular-nums">
-                    {photoW}×{photoH} mm
-                  </span>
-                  . Optimal sharp print size is up to{" "}
-                  <span className="font-mono tabular-nums font-bold">
-                    {printQuality.optimal300WidthMm}×{printQuality.optimal300HeightMm} mm
-                  </span>{" "}
-                  (300 DPI).
-                </div>
-              </div>
-              {(() => {
-                const preset = printQuality.suggestedPassportPreset;
-                const usePreset =
-                  preset && preset.widthMm * preset.heightMm < photoW * photoH ? preset : null;
-                const canResizeUsefully =
-                  Boolean(usePreset) ||
-                  (printQuality.optimal300WidthMm >= 20 &&
-                    printQuality.optimal300HeightMm >= 20 &&
-                    (printQuality.optimal300WidthMm < photoW ||
-                      printQuality.optimal300HeightMm < photoH));
-
-                if (!canResizeUsefully && onBackToCrop) {
-                  return (
-                    <button
-                      type="button"
-                      onClick={onBackToCrop}
-                      className="px-2.5 py-1 rounded-lg bg-white dark:bg-zinc-900 border border-red-300 dark:border-red-800/70 hover:bg-red-100/60 dark:hover:bg-red-950/60 text-red-700 dark:text-red-300 font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-                    >
-                      AI HD Enhance (Step 1)
-                    </button>
-                  );
-                }
-
-                if (onApplyOptimalSize && canResizeUsefully) {
-                  return (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (usePreset) {
-                          onApplyOptimalSize({
-                            preset: usePreset,
-                            widthMm: usePreset.widthMm,
-                            heightMm: usePreset.heightMm,
-                          });
-                        } else {
-                          onApplyOptimalSize({
-                            preset: null,
-                            widthMm: Math.max(20, printQuality.optimal300WidthMm),
-                            heightMm: Math.max(20, printQuality.optimal300HeightMm),
-                          });
-                        }
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-white dark:bg-zinc-900 border border-red-300 dark:border-red-800/70 hover:bg-red-100/60 dark:hover:bg-red-950/60 text-red-700 dark:text-red-300 font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-                    >
-                      {usePreset ? `Use ${usePreset.name}` : "Use Optimal Size"}
-                    </button>
-                  );
-                }
-                return null;
-              })()}
-            </div>
-          )}
-
-          {statusNotice && (
-            <div className="px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 text-[11px] text-amber-800 dark:text-amber-300 font-medium">
-              {statusNotice}
-            </div>
-          )}
-
-          <div className="flex flex-col lg:flex-row lg:flex-wrap items-stretch lg:items-center gap-1.5 sm:gap-2">
-            <button
-              type="button"
-              disabled={isGenerating || totalRequestedPhotos === 0}
-              onClick={handleDownloadPdf}
-              className="lg:flex-1 min-w-[200px] py-2 sm:py-2.5 px-3.5 sm:px-4 bg-amber-700 hover:bg-amber-600 active:scale-[0.99] text-white font-semibold rounded-xl text-xs shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50 whitespace-nowrap"
-            >
-              <FileText className="w-4 h-4 shrink-0" />
-              <span className="truncate">
-                {isGenerating
-                  ? "Generating 300 DPI Sheet..."
-                  : totalSheets > 1
-                  ? `Download ${totalSheets}-Page Print PDF`
-                  : "Download Print-Ready PDF (Exact mm)"}
-              </span>
-            </button>
-
-            <div className="grid grid-cols-4 lg:flex lg:flex-wrap items-center gap-1.5 sm:gap-2">
-              <button
-                type="button"
-                disabled={totalRequestedPhotos === 0}
-                onClick={() => setExportMode("preview")}
-                data-tip="Full-Page Print Preview"
-                data-tip-pos="top"
-                className="py-2 sm:py-2.5 px-2 sm:px-3 border border-emerald-500/60 bg-emerald-50/70 hover:bg-emerald-100/80 dark:bg-emerald-950/30 dark:hover:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 font-semibold rounded-xl text-[11px] sm:text-xs flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
-              >
-                <Maximize2 className="w-3.5 h-3.5 shrink-0" />
-                <span>Preview</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={isGenerating || totalRequestedPhotos === 0}
-                onClick={handleDownloadPng}
-                data-tip="Download 300 DPI PNG Sheet"
-                data-tip-pos="top"
-                className="py-2 sm:py-2.5 px-2 sm:px-3 border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 font-semibold rounded-xl text-[11px] sm:text-xs flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
-              >
-                <Download className="w-3.5 h-3.5 shrink-0" />
-                <span>{totalSheets > 1 ? `P${safePageIndex + 1} PNG` : "PNG"}</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={isGenerating || totalRequestedPhotos === 0}
-                onClick={handleSharePng}
-                data-tip="Share 300 DPI Sheet to WhatsApp / Apps"
-                data-tip-pos="top"
-                className="py-2 sm:py-2.5 px-2 sm:px-3 border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 font-semibold rounded-xl text-[11px] sm:text-xs flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
-              >
-                <Share2 className="w-3.5 h-3.5 shrink-0" />
-                <span>Share</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={isGenerating || totalRequestedPhotos === 0}
-                onClick={handlePrint}
-                data-tip="Print Sheet Directly"
-                data-tip-pos="top"
-                data-tip-align="right"
-                className="py-2 sm:py-2.5 px-2 sm:px-3 border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 font-semibold rounded-xl text-[11px] sm:text-xs flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
-              >
-                <Printer className="w-3.5 h-3.5 shrink-0" />
-                <span>Print</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
+    );
 };
