@@ -71,6 +71,8 @@ message, stack, source file and page path — never photos or user input. Set
   canvas stage, the full left tool panel (crop, background, colour/DOP panels plus the sidebar shell
   and pinned step navigation), the adaptive header, the `PassportStudioWorkspace` body and the
   `usePassportStudioController` hook that owns all studio state, effects and handlers.
+- On phones the passport tool sheet is capped at `30dvh` and scrolls internally, so the crop canvas
+  keeps a usable height while the tools are open. Desktop keeps the full-height sidebar.
 - The full Hindi UI translation is still pending; it needs a string-extraction and dictionary pass.
 
 ## Removed (Dec 2026)
