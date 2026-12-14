@@ -225,7 +225,6 @@ const WorkspaceCard: React.FC<WorkspaceCardProps> = ({ card, onLaunch }) => {
     <button
       type="button"
       onClick={() => onLaunch(card.target)}
-      aria-label={`Open ${card.title}`}
       className={`group flex w-full cursor-pointer flex-col overflow-hidden rounded-2xl border bg-white text-left transition-all duration-200 hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 dark:bg-zinc-900 ${
         card.featured
           ? "border-orange-400/90 ring-1 ring-orange-500/25 shadow-[0_22px_55px_-28px_rgba(234,88,12,0.75)] dark:border-orange-500/70 dark:ring-orange-500/20 dark:shadow-[0_22px_55px_-28px_rgba(249,115,22,0.5)]"
@@ -256,7 +255,7 @@ const WorkspaceCard: React.FC<WorkspaceCardProps> = ({ card, onLaunch }) => {
         />
 
         {card.featured && (
-          <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-orange-600 px-2.5 py-1 text-[9.5px] font-extrabold uppercase tracking-[0.08em] text-white shadow-lg shadow-orange-950/30">
+          <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-orange-700 px-2.5 py-1 text-[9.5px] font-extrabold uppercase tracking-[0.08em] text-white shadow-lg shadow-orange-950/30">
             <Sparkles className="h-3 w-3" />
             MOST USED • 1-CLICK
           </span>
@@ -359,7 +358,7 @@ const RecentJobCard: React.FC<{
           </>
         )}
         {isPdf && (
-          <span className="absolute bottom-1 right-1 rounded bg-orange-600 px-1 py-px text-[7px] font-extrabold tracking-wide text-white">
+          <span className="absolute bottom-1 right-1 rounded bg-orange-700 px-1 py-px text-[7px] font-extrabold tracking-wide text-white">
             PDF
           </span>
         )}
@@ -392,7 +391,7 @@ const RecentJobCard: React.FC<{
             type="button"
             onClick={() => onReprint(job)}
             title={`Reprint ${job.filename}`}
-            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-orange-600 px-2 py-1 text-[10px] font-bold text-white transition-colors hover:bg-orange-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-orange-700 px-2 py-1 text-[10px] font-bold text-white transition-colors hover:bg-orange-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
           >
             <Printer className="h-3 w-3" />
             Reprint
@@ -594,7 +593,7 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
             </p>
 
             <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-              <label className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-orange-600 px-4 py-2 text-xs font-bold text-white shadow-sm shadow-orange-900/15 transition-colors hover:bg-orange-500 focus-within:ring-2 focus-within:ring-orange-500 focus-within:ring-offset-2 dark:focus-within:ring-offset-zinc-900">
+              <label className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-orange-700 px-4 py-2 text-xs font-bold text-white shadow-sm shadow-orange-900/15 transition-colors hover:bg-orange-600 focus-within:ring-2 focus-within:ring-orange-500 focus-within:ring-offset-2 dark:focus-within:ring-offset-zinc-900">
                 <Plus className="h-3.5 w-3.5 shrink-0" />
                 <span>Open Photo</span>
                 <input
@@ -706,7 +705,7 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
                       {task.label}
                     </span>
                     {task.fast && (
-                      <span className="shrink-0 rounded-full bg-orange-600 px-1.5 py-0.5 text-[8px] font-extrabold uppercase tracking-wide text-white">
+                      <span className="shrink-0 rounded-full bg-orange-700 px-1.5 py-0.5 text-[8px] font-extrabold uppercase tracking-wide text-white">
                         Fast
                       </span>
                     )}
