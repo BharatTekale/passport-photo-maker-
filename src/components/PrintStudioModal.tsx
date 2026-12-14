@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Printer,
   Settings,
@@ -17,9 +17,12 @@ import {
   Loader2,
   ChevronLeft,
   ChevronRight,
-  Sparkles,
-  ExternalLink,
   Download,
+  Scissors,
+  FileText,
+  Layers,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import {
   PAPER_TYPE_QUICK_PILLS,
@@ -28,7 +31,10 @@ import {
   UNIVERSAL_FALLBACK_PAPER_SOURCES,
   type PaperTypePresetKey,
   type PrintColorMode,
+  type PrintDuplexMode,
+  type PrintPaperSizeId,
   type PrintQualityPresetKey,
+  type PrintScaleMode,
   type ShopPrintPreset,
   type WindowsPrinterInfo,
   generateWindowsPrintBridgeBat,
@@ -38,9 +44,14 @@ import {
   matchDriverPaperSizeLabel,
   matchDriverPaperSource,
   matchDriverQualityLabel,
+  normalizePrintPaperSizeId,
   openPrinterDriverProperties,
+  parsePageRangeIndices,
   pickInitialPrinter,
+  resolvePrintDimensionsMm,
 } from "../utils/localPrintBridge";
+
+export type PrintPageRangeMode = "all" | "current" | "custom";
 
 export interface PrintStudioSubmitPayload {
   printerName: string;
@@ -52,7 +63,40 @@ export interface PrintStudioSubmitPayload {
   printQuality: PrintQualityPresetKey;
   colorMode: PrintColorMode;
   copies: number;
+  sheetsCount: number;
+  collate: boolean;
+  pageRangeMode: PrintPageRangeMode;
+  pageRangeCustom: string;
+  selectedPageIndices: number[];
+  duplex: PrintDuplexMode;
+  borderless: boolean;
+  cutMarks: boolean;
+  scaleMode: PrintScaleMode;
+  paperSizeId: PrintPaperSizeId;
+  paperWidthMm: number;
+  paperHeightMm: number;
+  orientation: "portrait" | "landscape";
   rememberDefault: boolean;
+}
+
+export interface PrintBrowserFallbackOptions {
+  selectedPageIndices: number[];
+  sheetsCount: number;
+  copies: number;
+  duplex: PrintDuplexMode;
+  borderless: boolean;
+  cutMarks: boolean;
+  scaleMode: PrintScaleMode;
+  paperSizeId: PrintPaperSizeId;
+  orientation: "portrait" | "landscape";
+}
+
+export interface PrintStudioLayoutChangePayload {
+  paperSizeId?: PrintPaperSizeId;
+  orientation?: "portrait" | "landscape";
+  cutMarks?: boolean;
+  borderless?: boolean;
+  colorMode?: PrintColorMode;
 }
 
 interface PrintStudioModalProps {
@@ -68,15 +112,136 @@ interface PrintStudioModalProps {
   paperHeightMm: number;
   orientation: "portrait" | "landscape";
   initialColorMode: PrintColorMode;
+  initialPaperSizeId?: PrintPaperSizeId;
+  initialCutMarks?: boolean;
+  initialBorderless?: boolean;
+  isRegeneratingPages?: boolean;
   totalPhotosCount: number;
   photoSizeLabel: string;
   isSubmitting: boolean;
   errorMessage: string | null;
   onRefreshPrinters: () => Promise<void>;
   onConfirmPrint: (payload: PrintStudioSubmitPayload) => Promise<void>;
-  onBrowserPrintFallback: (colorMode: PrintColorMode) => void;
+  onBrowserPrintFallback: (
+    colorMode: PrintColorMode,
+    options?: PrintBrowserFallbackOptions
+  ) => void;
+  onSheetLayoutChange?: (updates: PrintStudioLayoutChangePayload) => void;
   onClose: () => void;
 }
+
+type ShopPresetKey = "a6-glossy" | "4x6-photo" | "a4-sheet";
+
+const PAPER_PILLS: Array<{ id: Exclude<PrintPaperSizeId, "custom">; label: string }> = [
+  { id: "a6", label: "A6" },
+  { id: "4x6", label: "4×6" },
+  { id: "a4", label: "A4" },
+];
+
+const HorizontalMmRuler: React.FC<{
+  widthMm: number;
+  widthPx: number;
+}> = ({ widthMm, widthPx }) => {
+  const safeMm = Math.max(20, Math.round(widthMm));
+  const pxPerMm = widthPx / safeMm;
+  const ticks: Array<{ mm: number; left: number; major: boolean; mid: boolean }> = [];
+  for (let mm = 0; mm <= safeMm; mm += 2) {
+    ticks.push({
+      mm,
+      left: mm * pxPerMm,
+      major: mm % 10 === 0,
+      mid: mm % 10 !== 0 && mm % 5 === 0,
+    });
+  }
+
+  return (
+    <div
+      className="relative h-5 shrink-0 select-none bg-slate-200/80 dark:bg-[#141414] border-b border-slate-300 dark:border-zinc-800 font-mono text-[9px] text-slate-500 dark:text-zinc-500"
+      style={{ width: `${widthPx}px` }}
+      aria-hidden="true"
+    >
+      {ticks.map((t) => (
+        <div
+          key={t.mm}
+          className="absolute bottom-0"
+          style={{ left: `${t.left}px` }}
+        >
+          <div
+            className={
+              t.major
+                ? "w-px h-2 bg-slate-500 dark:bg-zinc-500"
+                : t.mid
+                ? "w-px h-1.5 bg-slate-400 dark:bg-zinc-600"
+                : "w-px h-1 bg-slate-300 dark:bg-zinc-700"
+            }
+          />
+          {t.major && t.mm <= safeMm - 15 && (
+            <span className="absolute -top-3.5 -translate-x-1/2 leading-none tabular-nums">
+              {t.mm}
+            </span>
+          )}
+        </div>
+      ))}
+      <span className="absolute top-0.5 right-0 text-[9px] font-semibold text-slate-600 dark:text-zinc-400 leading-none tabular-nums">
+        {safeMm} mm
+      </span>
+    </div>
+  );
+};
+
+const VerticalMmRuler: React.FC<{
+  heightMm: number;
+  heightPx: number;
+}> = ({ heightMm, heightPx }) => {
+  const safeMm = Math.max(20, Math.round(heightMm));
+  const pxPerMm = heightPx / safeMm;
+  const ticks: Array<{ mm: number; top: number; major: boolean; mid: boolean }> = [];
+  for (let mm = 0; mm <= safeMm; mm += 2) {
+    ticks.push({
+      mm,
+      top: mm * pxPerMm,
+      major: mm % 10 === 0,
+      mid: mm % 10 !== 0 && mm % 5 === 0,
+    });
+  }
+
+  return (
+    <div
+      className="relative w-6 shrink-0 select-none bg-slate-200/80 dark:bg-[#141414] border-r border-slate-300 dark:border-zinc-800 font-mono text-[9px] text-slate-500 dark:text-zinc-500"
+      style={{ height: `${heightPx}px` }}
+      aria-hidden="true"
+    >
+      {ticks.map((t) => (
+        <div
+          key={t.mm}
+          className="absolute right-0"
+          style={{ top: `${t.top}px` }}
+        >
+          <div
+            className={
+              t.major
+                ? "h-px w-2 bg-slate-500 dark:bg-zinc-500"
+                : t.mid
+                ? "h-px w-1.5 bg-slate-400 dark:bg-zinc-600"
+                : "h-px w-1 bg-slate-300 dark:bg-zinc-700"
+            }
+          />
+          {t.major && t.mm > 0 && t.mm <= safeMm - 16 && (
+            <span className="absolute right-2.5 -translate-y-1/2 leading-none tabular-nums">
+              {t.mm}
+            </span>
+          )}
+        </div>
+      ))}
+      <span
+        className="absolute bottom-0.5 left-0.5 text-[8.5px] font-semibold text-slate-600 dark:text-zinc-400 leading-none tabular-nums"
+        style={{ writingMode: "vertical-rl", transform: "rotate(180deg)" }}
+      >
+        {safeMm} mm
+      </span>
+    </div>
+  );
+};
 
 export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
   isOpen,
@@ -91,6 +256,10 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
   paperHeightMm,
   orientation,
   initialColorMode,
+  initialPaperSizeId,
+  initialCutMarks = true,
+  initialBorderless = true,
+  isRegeneratingPages = false,
   totalPhotosCount,
   photoSizeLabel,
   isSubmitting,
@@ -98,6 +267,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
   onRefreshPrinters,
   onConfirmPrint,
   onBrowserPrintFallback,
+  onSheetLayoutChange,
   onClose,
 }) => {
   const initialPrinter = useMemo(
@@ -105,8 +275,17 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
     [printers, defaultPrinter, savedPreset]
   );
 
+  const detectedInitialPaperId = useMemo(
+    () => initialPaperSizeId ?? normalizePrintPaperSizeId(paperShortName),
+    [initialPaperSizeId, paperShortName]
+  );
+
   const [selectedPrinterName, setSelectedPrinterName] = useState<string>(
     () => initialPrinter?.name || ""
+  );
+  const [paperSizeId, setPaperSizeId] = useState<PrintPaperSizeId>(() => detectedInitialPaperId);
+  const [localOrientation, setLocalOrientation] = useState<"portrait" | "landscape">(
+    () => orientation
   );
   const [paperTypePreset, setPaperTypePreset] = useState<PaperTypePresetKey>(() => {
     const mediaList = initialPrinter?.mediaTypes || [];
@@ -138,20 +317,62 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
   );
   const [colorMode, setColorMode] = useState<PrintColorMode>(() => initialColorMode);
   const [copies, setCopies] = useState<number>(1);
+  const [sheetsOverride, setSheetsOverride] = useState<number | null>(null);
+  const [collate, setCollate] = useState<boolean>(true);
+  const [pageRangeMode, setPageRangeMode] = useState<PrintPageRangeMode>("all");
+  const [pageRangeCustom, setPageRangeCustom] = useState<string>("1");
+  const [duplex, setDuplex] = useState<PrintDuplexMode>("simplex");
+  const [borderless, setBorderless] = useState<boolean>(() => initialBorderless);
+  const [cutMarks, setCutMarks] = useState<boolean>(() => initialCutMarks);
+  const [showSafeMargin, setShowSafeMargin] = useState<boolean>(false);
+  const [scaleMode, setScaleMode] = useState<PrintScaleMode>("exact100");
   const [rememberDefault, setRememberDefault] = useState<boolean>(true);
+
   const [previewIdx, setPreviewIdx] = useState<number>(0);
+  const [previewZoomMode, setPreviewZoomMode] = useState<"fit" | "custom">("fit");
+  const [previewZoomPct, setPreviewZoomPct] = useState<number>(100);
+  const previewStageRef = useRef<HTMLDivElement | null>(null);
+  const [stageBox, setStageBox] = useState<{ w: number; h: number }>({ w: 540, h: 420 });
+
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [isOpeningDriver, setIsOpeningDriver] = useState<boolean>(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
 
-  // Sync printer selection when modal opens or printer inventory refreshes
+  const wasOpenRef = useRef<boolean>(false);
+
+  // Initialize modal controls once each time the dialog opens
   useEffect(() => {
-    if (!isOpen) return;
+    const justOpened = isOpen && !wasOpenRef.current;
+    wasOpenRef.current = isOpen;
+    if (!justOpened) return;
+
     setLocalError(null);
     setMediaNotice(null);
     setPreviewIdx(0);
+    setSheetsOverride(null);
+    setPageRangeMode("all");
+    setPageRangeCustom(sheetPages.length > 1 ? `1-${sheetPages.length}` : "1");
     setColorMode(initialColorMode);
+    setPaperSizeId(detectedInitialPaperId);
+    setLocalOrientation(orientation);
+    setCutMarks(initialCutMarks);
+    setBorderless(initialBorderless);
+    setPreviewZoomMode("fit");
+    setPreviewZoomPct(100);
+  }, [
+    isOpen,
+    initialColorMode,
+    detectedInitialPaperId,
+    orientation,
+    initialCutMarks,
+    initialBorderless,
+    sheetPages.length,
+  ]);
+
+  // Sync printer selection when modal opens or printer inventory refreshes
+  useEffect(() => {
+    if (!isOpen) return;
     if (!selectedPrinterName || !printers.some((p) => p.name === selectedPrinterName)) {
       const next = pickInitialPrinter(printers, defaultPrinter, savedPreset);
       if (next) {
@@ -176,7 +397,23 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
         setPaperSource(matchDriverPaperSource(next.paperSources, savedPreset?.paperSource));
       }
     }
-  }, [isOpen, printers, defaultPrinter, savedPreset, initialColorMode, selectedPrinterName]);
+  }, [isOpen, printers, defaultPrinter, savedPreset, selectedPrinterName]);
+
+  // Measure left preview stage for exact millimeter ruler & zoom scaling
+  useEffect(() => {
+    if (!isOpen) return;
+    const el = previewStageRef.current;
+    if (!el) return;
+    const measure = () => {
+      const w = Math.max(220, el.clientWidth - 20);
+      const h = Math.max(180, el.clientHeight - 20);
+      setStageBox({ w, h });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [isOpen]);
 
   // Escape key closes modal when not actively printing
   useEffect(() => {
@@ -200,17 +437,35 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
   const paperSources =
     driverPaperSources.length > 0 ? driverPaperSources : UNIVERSAL_FALLBACK_PAPER_SOURCES;
   const supportsGlossy = hasDriverMediaSupport("glossy", driverMediaTypes);
+
+  const dims = useMemo(
+    () =>
+      resolvePrintDimensionsMm(
+        paperSizeId,
+        localOrientation,
+        paperWidthMm,
+        paperHeightMm
+      ),
+    [paperSizeId, localOrientation, paperWidthMm, paperHeightMm]
+  );
+
+  const effectiveShortName = paperSizeId === "custom" ? paperShortName : dims.shortName;
+  const effectiveWidthMm = dims.widthMm;
+  const effectiveHeightMm = dims.heightMm;
+
   const matchedDriverSize = matchDriverPaperSizeLabel(
-    paperShortName,
-    paperWidthMm,
-    paperHeightMm,
+    effectiveShortName,
+    effectiveWidthMm,
+    effectiveHeightMm,
     selectedPrinter?.paperSizes
   );
   const matchedDriverQuality = matchDriverQualityLabel(printQuality, selectedPrinter?.qualities);
   const isMonochromeOnlyPrinter = Boolean(
     selectedPrinter?.colorModes &&
       selectedPrinter.colorModes.length > 0 &&
-      !selectedPrinter.colorModes.some((c) => /color/i.test(c.name) || /^color$/i.test(c.displayName))
+      !selectedPrinter.colorModes.some(
+        (c) => /color/i.test(c.name) || /^color$/i.test(c.displayName)
+      )
   );
 
   const selectedMediaDisplay = useMemo(() => {
@@ -222,10 +477,166 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
 
   const selectedSourceDisplay = useMemo(() => {
     const found = paperSources.find((s) => s.name === paperSource);
-    return found?.displayName || "Auto Select";
+    return found?.displayName || "Main Tray";
   }, [paperSources, paperSource]);
 
+  const shortMediaBadge =
+    paperTypePreset === "glossy"
+      ? "Glossy"
+      : paperTypePreset === "matte"
+      ? "Matte"
+      : paperTypePreset === "plain"
+      ? "Plain"
+      : selectedMediaDisplay.split(" ")[0] || "Custom";
+
+  const activeShopPreset: ShopPresetKey | null = useMemo(() => {
+    if (
+      paperSizeId === "a6" &&
+      localOrientation === "landscape" &&
+      paperTypePreset === "glossy" &&
+      printQuality === "best" &&
+      scaleMode === "exact100"
+    ) {
+      return "a6-glossy";
+    }
+    if (
+      paperSizeId === "4x6" &&
+      localOrientation === "landscape" &&
+      paperTypePreset === "glossy" &&
+      printQuality === "best" &&
+      scaleMode === "exact100"
+    ) {
+      return "4x6-photo";
+    }
+    if (
+      paperSizeId === "a4" &&
+      localOrientation === "portrait" &&
+      (paperTypePreset === "plain" || paperTypePreset === "matte") &&
+      scaleMode === "exact100"
+    ) {
+      return "a4-sheet";
+    }
+    return null;
+  }, [paperSizeId, localOrientation, paperTypePreset, printQuality, scaleMode]);
+
+  const totalAvailableSheets = Math.max(1, sheetPages.length);
+  const safePreviewIdx = Math.min(previewIdx, totalAvailableSheets - 1);
+
+  const selectedPageIndices = useMemo(() => {
+    const indices =
+      pageRangeMode === "all"
+        ? Array.from({ length: totalAvailableSheets }, (_, i) => i)
+        : pageRangeMode === "current"
+        ? [safePreviewIdx]
+        : parsePageRangeIndices(pageRangeCustom, totalAvailableSheets);
+
+    if (sheetsOverride !== null) {
+      if (totalAvailableSheets > 1) {
+        const clamped = Math.max(1, Math.min(totalAvailableSheets, sheetsOverride));
+        return Array.from({ length: clamped }, (_, i) => i);
+      }
+      // Single generated sheet repeated N times when user bumps Sheets > 1
+      return Array.from({ length: Math.max(1, sheetsOverride) }, () => 0);
+    }
+    return indices;
+  }, [pageRangeMode, pageRangeCustom, totalAvailableSheets, safePreviewIdx, sheetsOverride]);
+
+  const sheetsCount = Math.max(1, selectedPageIndices.length);
+  const totalPrints = copies * sheetsCount;
+
+  // Compute exact pixel dimensions for sheet + rulers in left pane
+  const rulerW = 24;
+  const rulerH = 20;
+  const availW = Math.max(140, stageBox.w - rulerW - 12);
+  const availH = Math.max(120, stageBox.h - rulerH - 12);
+  const fitPxPerMm = Math.min(availW / effectiveWidthMm, availH / effectiveHeightMm);
+  const basePxPerMm = Math.max(fitPxPerMm, 96 / 25.4);
+  const activePxPerMm =
+    previewZoomMode === "fit"
+      ? fitPxPerMm
+      : Math.max(1.2, basePxPerMm * (previewZoomPct / 100));
+  const paperPxW = Math.max(80, Math.round(effectiveWidthMm * activePxPerMm));
+  const paperPxH = Math.max(80, Math.round(effectiveHeightMm * activePxPerMm));
+
   if (!isOpen) return null;
+
+  const applyPaperType = (presetId: Exclude<PaperTypePresetKey, "custom">, silent = false) => {
+    setMediaNotice(null);
+    if (isUsingDriverMedia && !hasDriverMediaSupport(presetId, driverMediaTypes)) {
+      const resolved = matchDriverMediaType(presetId, driverMediaTypes);
+      const found = driverMediaTypes.find((m) => m.name === resolved);
+      const actualDisplay = found?.displayName || resolved;
+      setDriverMediaType(resolved);
+      setPaperTypePreset(inferPaperPresetFromMedia(actualDisplay));
+      if (!silent) {
+        setMediaNotice(
+          `"${selectedPrinter?.name}" driver does not include ${
+            presetId === "glossy"
+              ? "Glossy Photo Paper"
+              : presetId === "matte"
+              ? "Matte Paper"
+              : "Plain Paper"
+          } — using "${actualDisplay}". Attach an HP/Canon/Epson Inkjet printer for Glossy options.`
+        );
+      }
+      return;
+    }
+    setPaperTypePreset(presetId);
+    setDriverMediaType(matchDriverMediaType(presetId, driverMediaTypes));
+  };
+
+  const handleApplyShopPreset = (preset: ShopPresetKey) => {
+    setMediaNotice(null);
+    setScaleMode("exact100");
+    if (preset === "a6-glossy") {
+      setPaperSizeId("a6");
+      setLocalOrientation("landscape");
+      applyPaperType("glossy", true);
+      setPrintQuality("best");
+      onSheetLayoutChange?.({ paperSizeId: "a6", orientation: "landscape" });
+    } else if (preset === "4x6-photo") {
+      setPaperSizeId("4x6");
+      setLocalOrientation("landscape");
+      applyPaperType("glossy", true);
+      setPrintQuality("best");
+      onSheetLayoutChange?.({ paperSizeId: "4x6", orientation: "landscape" });
+    } else {
+      setPaperSizeId("a4");
+      setLocalOrientation("portrait");
+      applyPaperType("plain", true);
+      setPrintQuality("normal");
+      onSheetLayoutChange?.({ paperSizeId: "a4", orientation: "portrait" });
+    }
+  };
+
+  const handlePaperSizeClick = (nextSize: Exclude<PrintPaperSizeId, "custom">) => {
+    const nextOrient =
+      nextSize === "a4" ? "portrait" : nextSize === "a6" || nextSize === "4x6" ? "landscape" : localOrientation;
+    setPaperSizeId(nextSize);
+    setLocalOrientation(nextOrient);
+    onSheetLayoutChange?.({ paperSizeId: nextSize, orientation: nextOrient });
+  };
+
+  const handleOrientationClick = (nextOrient: "portrait" | "landscape") => {
+    setLocalOrientation(nextOrient);
+    onSheetLayoutChange?.({ orientation: nextOrient });
+  };
+
+  const handleCutMarksToggle = () => {
+    const next = !cutMarks;
+    setCutMarks(next);
+    onSheetLayoutChange?.({ cutMarks: next });
+  };
+
+  const handleBorderModeChange = (isBorderless: boolean) => {
+    setBorderless(isBorderless);
+    onSheetLayoutChange?.({ borderless: isBorderless });
+  };
+
+  const handleColorModeChange = (nextColor: PrintColorMode) => {
+    setColorMode(nextColor);
+    onSheetLayoutChange?.({ colorMode: nextColor });
+  };
 
   const handlePrinterChange = (nextName: string) => {
     setSelectedPrinterName(nextName);
@@ -243,25 +654,6 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
       setPaperTypePreset(targetPreset);
     }
     setPaperSource(matchDriverPaperSource(nextPrinter?.paperSources));
-  };
-
-  const handleQuickPaperPill = (presetId: Exclude<PaperTypePresetKey, "custom">) => {
-    setMediaNotice(null);
-    if (isUsingDriverMedia && !hasDriverMediaSupport(presetId, driverMediaTypes)) {
-      const resolved = matchDriverMediaType(presetId, driverMediaTypes);
-      const found = driverMediaTypes.find((m) => m.name === resolved);
-      const actualDisplay = found?.displayName || resolved;
-      setDriverMediaType(resolved);
-      setPaperTypePreset(inferPaperPresetFromMedia(actualDisplay));
-      setMediaNotice(
-        `"${selectedPrinter?.name}" driver does not include ${
-          presetId === "glossy" ? "Glossy Photo Paper" : presetId === "matte" ? "Matte Paper" : "Plain Paper"
-        } — using "${actualDisplay}". Attach an HP/Canon/Epson Inkjet printer for Glossy options.`
-      );
-      return;
-    }
-    setPaperTypePreset(presetId);
-    setDriverMediaType(matchDriverMediaType(presetId, driverMediaTypes));
   };
 
   const handleDriverMediaSelect = (value: string) => {
@@ -302,16 +694,25 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
     (selectedPrinter?.isPaperOut
       ? `Printer "${selectedPrinter.name}" is out of paper. Load paper and refresh.`
       : selectedPrinter?.isOffline
-      ? `Printer "${selectedPrinter.name}" appears offline. Check power/USB/Wi-Fi or use Browser Print Dialog.`
+      ? `Printer "${selectedPrinter.name}" appears offline. Check power/USB/Wi-Fi or use System Dialog.`
       : selectedPrinter?.hasError
       ? `Printer "${selectedPrinter.name}" status: ${selectedPrinter.status}.`
       : null);
 
-  const safePreviewIdx = Math.min(previewIdx, Math.max(0, sheetPages.length - 1));
   const activePage = sheetPages[safePreviewIdx] || sheetPages[0];
-  const orientLabel = orientation === "landscape" ? "Landscape" : "Portrait";
+  const orientLabel = localOrientation === "landscape" ? "Landscape" : "Portrait";
   const qualityLabel =
     PRINT_QUALITY_PILLS.find((q) => q.id === printQuality)?.shortLabel || "Best";
+  const scaleBadge =
+    scaleMode === "exact100"
+      ? "100% Exact Scale"
+      : scaleMode === "fit"
+      ? "Fit to Page"
+      : "Shrink to Fit";
+
+  const shortPrinterLabel = selectedPrinter?.name
+    ? selectedPrinter.name.replace(/\s*\([^)]*\)/g, "").slice(0, 32)
+    : "Shop Default";
 
   const handleDownloadBridgeBat = () => {
     const batContent = generateWindowsPrintBridgeBat();
@@ -324,11 +725,23 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
     window.setTimeout(() => URL.revokeObjectURL(url), 4000);
   };
 
+  const buildFallbackOptions = (): PrintBrowserFallbackOptions => ({
+    selectedPageIndices,
+    sheetsCount,
+    copies,
+    duplex,
+    borderless,
+    cutMarks,
+    scaleMode,
+    paperSizeId,
+    orientation: localOrientation,
+  });
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmitting) return;
     if (!bridgeConnected || !selectedPrinter) {
-      onBrowserPrintFallback(colorMode);
+      onBrowserPrintFallback(colorMode, buildFallbackOptions());
       return;
     }
     setLocalError(null);
@@ -342,13 +755,29 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
       printQuality,
       colorMode,
       copies,
+      sheetsCount,
+      collate,
+      pageRangeMode,
+      pageRangeCustom,
+      selectedPageIndices,
+      duplex,
+      borderless,
+      cutMarks,
+      scaleMode,
+      paperSizeId,
+      paperWidthMm: effectiveWidthMm,
+      paperHeightMm: effectiveHeightMm,
+      orientation: localOrientation,
       rememberDefault,
     });
   };
 
+  const safeMarginInsetX = (3 / effectiveWidthMm) * 100;
+  const safeMarginInsetY = (3 / effectiveHeightMm) * 100;
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-3 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-2 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="print-studio-modal-title"
@@ -356,83 +785,195 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
         if (e.target === e.currentTarget && !isSubmitting) onClose();
       }}
     >
-      <div className="w-full max-w-4xl max-h-[92dvh] flex flex-col rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 shadow-2xl overflow-hidden text-slate-900 dark:text-zinc-100">
-        {/* Header */}
-        <div className="px-4 sm:px-5 py-3 border-b border-slate-100 dark:border-zinc-800 flex items-center justify-between gap-3 bg-slate-50/80 dark:bg-zinc-950/70 shrink-0">
+      <div
+        style={{ width: "min(94vw, 1220px)" }}
+        className="mx-auto max-h-[92dvh] flex flex-col rounded-2xl bg-white dark:bg-[#171717] border border-slate-200 dark:border-zinc-800 shadow-2xl overflow-hidden text-slate-900 dark:text-zinc-100"
+      >
+        {/* Top Header Bar */}
+        <div className="px-4 py-2.5 border-b border-slate-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2.5 bg-slate-50 dark:bg-[#1C1C1C] shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-[#F97316]/15 border border-[#F97316]/40 text-[#F97316] flex items-center justify-center shrink-0">
               <Printer className="w-4 h-4" />
             </div>
             <div className="min-w-0">
               <h2
                 id="print-studio-modal-title"
-                className="text-sm sm:text-base font-bold tracking-tight truncate"
+                className="text-sm font-bold tracking-tight text-slate-900 dark:text-white leading-tight truncate"
               >
-                Print Studio — Direct Windows Printer
+                Print Studio
               </h2>
-              <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
-                Exact 100% scale · Native driver Paper Type (Glossy/Photo/Matte) &amp; Quality
+              <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-tight truncate">
+                • Direct Windows Printing
               </p>
             </div>
           </div>
+
+          {/* Center 1-Click Shop Presets */}
+          <div
+            className="flex items-center gap-1.5 flex-wrap"
+            role="group"
+            aria-label="1-Click Shop Presets"
+          >
+            {(
+              [
+                { id: "a6-glossy", label: "A6 Glossy" },
+                { id: "4x6-photo", label: "4×6 Photo" },
+                { id: "a4-sheet", label: "A4 Sheet" },
+              ] as const
+            ).map((preset) => {
+              const active = activeShopPreset === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => handleApplyShopPreset(preset.id)}
+                  className={`h-8 px-3 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                    active
+                      ? "bg-[#F97316] border-[#F97316] text-white shadow-sm"
+                      : "bg-white dark:bg-[#242424] border-slate-300 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800"
+                  }`}
+                >
+                  {active && <Check className="w-3.5 h-3.5 shrink-0" />}
+                  <span>{preset.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
           <button
             type="button"
             disabled={isSubmitting}
             onClick={onClose}
             aria-label="Close Print Studio"
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:bg-slate-200/70 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-40"
+            className="w-8 h-8 rounded-full border border-slate-200 dark:border-zinc-700/80 bg-white dark:bg-[#242424] flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-40"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Body: Left Mini Live Preview + Right Driver Controls */}
+        {/* Body: Left 52% Live Reactive Print Preview | Right 48% Print Controls */}
         <form
           onSubmit={handleSubmit}
-          className="flex-1 min-h-0 overflow-y-auto grid grid-cols-1 md:grid-cols-12"
+          className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[52%_48%]"
         >
-          {/* Left Column: Mini Live Sheet Preview */}
-          <div className="md:col-span-5 p-4 sm:p-5 bg-slate-100/90 dark:bg-zinc-950 border-b md:border-b-0 md:border-r border-slate-200 dark:border-zinc-800 flex flex-col items-center justify-between gap-3">
-            <div className="w-full flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-zinc-400">
-              <span>Live Print Proof</span>
-              <span className="font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
-                {totalPhotosCount} Photos · 300+ DPI
-              </span>
+          {/* LEFT PANE (52%) */}
+          <div className="bg-slate-100 dark:bg-[#121212] border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-zinc-800 flex flex-col min-h-[340px] lg:min-h-0">
+            {/* Top Preview Bar */}
+            <div className="px-3.5 py-2 border-b border-slate-200/80 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 bg-white/70 dark:bg-[#171717] shrink-0">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-slate-700 dark:text-zinc-200">
+                  Live Print Preview
+                </span>
+                {isRegeneratingPages && (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#F97316]" />
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {[
+                  `${effectiveShortName} ${orientLabel}`,
+                  scaleBadge,
+                  "300 DPI",
+                  shortMediaBadge,
+                ].map((badge, i) => (
+                  <span
+                    key={`${i}-${badge}`}
+                    className="px-2 py-0.5 rounded bg-slate-100 dark:bg-[#232323] border border-slate-200 dark:border-zinc-700/80 text-[10.5px] font-medium font-mono tabular-nums text-slate-700 dark:text-zinc-300"
+                  >
+                    {badge}
+                  </span>
+                ))}
+              </div>
             </div>
 
-            <div className="w-full flex-1 flex items-center justify-center py-2">
-              {activePage ? (
-                <div
-                  className="bg-white rounded-sm shadow-[0_18px_42px_-12px_rgba(15,23,42,0.35)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.9)] ring-1 ring-slate-900/15 dark:ring-white/15 overflow-hidden max-w-full"
-                  style={{
-                    aspectRatio: `${paperWidthMm} / ${paperHeightMm}`,
-                    maxHeight: "260px",
-                  }}
-                >
-                  <img
-                    src={activePage.dataUrl}
-                    alt={`Sheet preview ${safePreviewIdx + 1}`}
-                    className={`w-full h-full object-contain block transition-[filter] duration-150 ${
-                      colorMode === "grayscale" ? "grayscale contrast-110" : ""
-                    }`}
-                  />
+            {/* Grid Stage with Synced Millimeter Rulers */}
+            <div
+              ref={previewStageRef}
+              className="flex-1 min-h-[240px] overflow-auto relative flex items-center justify-center p-2.5"
+              style={{
+                backgroundImage:
+                  "linear-gradient(to right, rgba(148,163,184,0.1) 1px, transparent 1px), linear-gradient(to bottom, rgba(148,163,184,0.1) 1px, transparent 1px)",
+                backgroundSize: "18px 18px",
+              }}
+            >
+              <div className="inline-flex flex-col items-start shrink-0">
+                {/* Top Ruler Row */}
+                <div className="flex items-end">
+                  <div
+                    className="w-6 h-5 shrink-0 bg-slate-200/80 dark:bg-[#141414] border-r border-b border-slate-300 dark:border-zinc-800 flex items-center justify-center text-[8px] font-mono text-slate-500 dark:text-zinc-500"
+                    aria-hidden="true"
+                  >
+                    mm
+                  </div>
+                  <HorizontalMmRuler widthMm={effectiveWidthMm} widthPx={paperPxW} />
                 </div>
-              ) : null}
-            </div>
 
-            <div className="w-full space-y-2">
+                {/* Left Ruler + Paper Sheet Row */}
+                <div className="flex items-start">
+                  <VerticalMmRuler heightMm={effectiveHeightMm} heightPx={paperPxH} />
+
+                  <div
+                    data-testid="print-studio-preview-sheet"
+                    className="relative bg-white shadow-[0_18px_46px_-10px_rgba(15,23,42,0.45)] dark:shadow-[0_22px_55px_-10px_rgba(0,0,0,0.9)] ring-1 ring-slate-900/15 dark:ring-white/15 overflow-hidden shrink-0 transition-all duration-150"
+                    style={{ width: `${paperPxW}px`, height: `${paperPxH}px` }}
+                  >
+                    {activePage ? (
+                      <img
+                        src={activePage.dataUrl}
+                        alt={`Sheet preview ${safePreviewIdx + 1}`}
+                        className={`w-full h-full block transition-all duration-150 ${
+                          scaleMode === "shrink"
+                            ? "p-[3%] object-contain"
+                            : scaleMode === "fit"
+                            ? "object-contain"
+                            : "object-contain"
+                        } ${colorMode === "grayscale" ? "grayscale contrast-110" : ""}`}
+                      />
+                    ) : null}
+
+                    {/* Screen-Only Optional Border / Cut Marks overlay when static sheet is toggled */}
+                    {!borderless && !onSheetLayoutChange && (
+                      <div
+                        className="pointer-events-none absolute inset-[2%] border border-slate-900/70"
+                        aria-hidden="true"
+                      />
+                    )}
+
+                    {/* Screen-Only 3mm Non-Printable Safe Margin Dashed Guide */}
+                    {showSafeMargin && (
+                      <div
+                        data-testid="print-safe-margin-guide"
+                        className="pointer-events-none absolute border border-dashed border-[#F97316]/85 bg-transparent"
+                        style={{
+                          left: `${safeMarginInsetX}%`,
+                          right: `${safeMarginInsetX}%`,
+                          top: `${safeMarginInsetY}%`,
+                          bottom: `${safeMarginInsetY}%`,
+                        }}
+                        aria-hidden="true"
+                      >
+                        <span className="absolute top-0.5 left-1 px-1 rounded bg-[#F97316]/90 text-[8px] font-mono font-bold text-white leading-tight">
+                          3mm Safe Margin
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               {sheetPages.length > 1 && (
-                <div className="flex items-center justify-center gap-2 text-[11px] font-mono tabular-nums">
+                <div className="absolute bottom-3 left-1/2 -translate-x-1/2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/95 dark:bg-[#1E1E1E]/95 border border-slate-300 dark:border-zinc-700 shadow-md text-[11px] font-mono tabular-nums">
                   <button
                     type="button"
                     disabled={safePreviewIdx <= 0}
                     onClick={() => setPreviewIdx((p) => Math.max(0, p - 1))}
-                    className="p-1 rounded-md border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 disabled:opacity-30 cursor-pointer"
                     aria-label="Previous sheet preview"
+                    className="p-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 disabled:opacity-30 cursor-pointer"
                   >
                     <ChevronLeft className="w-3.5 h-3.5" />
                   </button>
-                  <span className="font-semibold text-slate-700 dark:text-zinc-300">
+                  <span className="font-semibold text-slate-800 dark:text-zinc-200">
                     Sheet {safePreviewIdx + 1} / {sheetPages.length}
                   </span>
                   <button
@@ -441,428 +982,783 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                     onClick={() =>
                       setPreviewIdx((p) => Math.min(sheetPages.length - 1, p + 1))
                     }
-                    className="p-1 rounded-md border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 disabled:opacity-30 cursor-pointer"
                     aria-label="Next sheet preview"
+                    className="p-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 disabled:opacity-30 cursor-pointer"
                   >
                     <ChevronRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
               )}
-
-              <div className="rounded-xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 px-3 py-2 space-y-1">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-slate-500 dark:text-zinc-400">Sheet &amp; Photo</span>
-                  <span className="font-semibold text-slate-800 dark:text-zinc-200 font-mono tabular-nums">
-                    {paperShortName} ({paperWidthMm}×{paperHeightMm} mm) · {photoSizeLabel}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                  <Lock className="w-3 h-3 shrink-0" />
-                  <span>Exact 100% Scale · Zero Margin · No Auto-Fit</span>
-                </div>
-              </div>
             </div>
-          </div>
 
-          {/* Right Column: Native Driver Controls */}
-          <div className="md:col-span-7 p-4 sm:p-5 space-y-4">
-            {/* 1. Printer Dropdown + Driver Properties */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label
-                  htmlFor="print-studio-printer-select"
-                  className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-zinc-400"
+            {/* Bottom Preview Toolbar (Single Compact Row) */}
+            <div className="px-3 py-2 border-t border-slate-200/80 dark:border-zinc-800 bg-white/80 dark:bg-[#171717] flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setPreviewZoomMode("fit")}
+                  aria-pressed={previewZoomMode === "fit"}
+                  className={`h-6 px-2 rounded border text-[10.5px] font-semibold cursor-pointer ${
+                    previewZoomMode === "fit"
+                      ? "bg-slate-800 dark:bg-zinc-700 border-slate-700 dark:border-zinc-600 text-white"
+                      : "bg-white dark:bg-[#222222] border-slate-300 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800"
+                  }`}
                 >
-                  1. Select PC Printer
-                </label>
-                {bridgeConnected && selectedPrinter ? (
+                  Fit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreviewZoomMode("custom");
+                    setPreviewZoomPct(100);
+                  }}
+                  aria-pressed={previewZoomMode === "custom" && previewZoomPct === 100}
+                  className={`h-6 px-2 rounded border text-[10.5px] font-mono font-semibold cursor-pointer ${
+                    previewZoomMode === "custom" && previewZoomPct === 100
+                      ? "bg-slate-800 dark:bg-zinc-700 border-slate-700 dark:border-zinc-600 text-white"
+                      : "bg-white dark:bg-[#222222] border-slate-300 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800"
+                  }`}
+                >
+                  100%
+                </button>
+
+                <div className="inline-flex items-center gap-1 px-1.5 h-6 rounded border border-slate-200 dark:border-zinc-700/80 bg-white dark:bg-[#222222]">
+                  <button
+                    type="button"
+                    aria-label="Zoom out print preview"
+                    onClick={() => {
+                      setPreviewZoomMode("custom");
+                      setPreviewZoomPct((z) => Math.max(50, z - 15));
+                    }}
+                    className="text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                  >
+                    <ZoomOut className="w-3 h-3" />
+                  </button>
+                  <input
+                    type="range"
+                    min={50}
+                    max={200}
+                    step={5}
+                    aria-label="Print preview zoom"
+                    value={previewZoomMode === "fit" ? 100 : previewZoomPct}
+                    onChange={(e) => {
+                      setPreviewZoomMode("custom");
+                      setPreviewZoomPct(Number(e.target.value));
+                    }}
+                    className="w-16 accent-[#F97316] cursor-pointer h-1"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Zoom in print preview"
+                    onClick={() => {
+                      setPreviewZoomMode("custom");
+                      setPreviewZoomPct((z) => Math.min(200, z + 15));
+                    }}
+                    className="text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                  >
+                    <ZoomIn className="w-3 h-3" />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  aria-pressed={cutMarks}
+                  onClick={handleCutMarksToggle}
+                  className={`h-6 px-2 rounded border text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                    cutMarks
+                      ? "bg-[#F97316] border-[#F97316] text-white"
+                      : "bg-white dark:bg-[#222222] border-slate-300 dark:border-zinc-700 text-slate-600 dark:text-zinc-400"
+                  }`}
+                >
+                  <Scissors className="w-3 h-3 shrink-0" />
+                  <span>Cut Marks {cutMarks ? "ON" : "OFF"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={showSafeMargin}
+                  onClick={() => setShowSafeMargin((s) => !s)}
+                  className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-slate-700 dark:text-zinc-300 cursor-pointer"
+                >
                   <span
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                      selectedPrinter.isOffline ||
-                      selectedPrinter.isPaperOut ||
-                      selectedPrinter.hasError
-                        ? "bg-red-100 dark:bg-red-950/60 text-red-700 dark:text-red-300 border border-red-300/60 dark:border-red-800/60"
-                        : "bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-300/60 dark:border-emerald-800/60"
+                    className={`w-6 h-3.5 rounded-full relative transition-colors ${
+                      showSafeMargin
+                        ? "bg-[#F97316]"
+                        : "bg-slate-300 dark:bg-zinc-700"
                     }`}
                   >
                     <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        selectedPrinter.isOffline ||
-                        selectedPrinter.isPaperOut ||
-                        selectedPrinter.hasError
-                          ? "bg-red-500"
-                          : "bg-emerald-500"
+                      className={`absolute top-0.5 w-2.5 h-2.5 rounded-full bg-white transition-transform ${
+                        showSafeMargin ? "left-3" : "left-0.5"
                       }`}
                     />
-                    {selectedPrinter.status}
                   </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-300/60 dark:border-amber-800/60">
-                    Bridge Not Connected
-                  </span>
-                )}
+                  <span>Safe Margin</span>
+                </button>
               </div>
 
-              {bridgeConnected && printers.length > 0 ? (
-                <div className="flex items-center gap-2">
-                  <select
-                    id="print-studio-printer-select"
-                    value={selectedPrinter?.name || ""}
-                    onChange={(e) => handlePrinterChange(e.target.value)}
-                    className="flex-1 min-w-0 h-9 px-3 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs sm:text-sm font-semibold text-slate-900 dark:text-zinc-100 outline-none focus:border-amber-500"
-                  >
-                    {printers.map((p) => (
-                      <option key={p.name} value={p.name}>
-                        {p.name}
-                        {p.isDefault ? " (Default)" : ""}
-                        {p.isOffline ? " — Offline" : p.isPaperOut ? " — Out of Paper" : ""}
-                      </option>
-                    ))}
-                  </select>
+              <span className="text-[10.5px] font-mono tabular-nums text-slate-500 dark:text-zinc-400 ml-auto">
+                {effectiveShortName} ({Math.round(effectiveWidthMm)}×{Math.round(effectiveHeightMm)} mm) •{" "}
+                {photoSizeLabel} • {totalPhotosCount} Photos ({sheetsCount}{" "}
+                {sheetsCount === 1 ? "Sheet" : "Sheets"})
+              </span>
+            </div>
+          </div>
 
-                  <button
-                    type="button"
-                    onClick={() => void handleRefresh()}
-                    disabled={isRefreshing || isSubmitting}
-                    title="Refresh installed printers and tray status"
-                    aria-label="Refresh printers"
-                    className="h-9 w-9 shrink-0 rounded-xl border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-300 flex items-center justify-center cursor-pointer disabled:opacity-40"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
-                  </button>
+          {/* RIGHT PANE (48%): 6-Section Print Controls */}
+          <div className="p-3.5 sm:p-4 bg-white dark:bg-[#1C1C1C] flex flex-col justify-between gap-2.5 overflow-y-auto">
+            <div className="space-y-2.5">
+              {/* 1. SELECT PC PRINTER */}
+              <div className="space-y-1">
+                <label
+                  htmlFor="print-studio-printer-select"
+                  className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400"
+                >
+                  1. SELECT PC PRINTER
+                </label>
 
-                  <button
-                    type="button"
-                    onClick={() => void handleOpenDriverPrefs()}
-                    disabled={!selectedPrinter || isOpeningDriver || isSubmitting}
-                    title="Open full Windows printer driver preferences (HP / Epson / Canon)"
-                    className="h-9 px-2.5 shrink-0 rounded-xl border border-amber-500/40 bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-950/50 text-amber-800 dark:text-amber-300 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40 whitespace-nowrap"
-                  >
-                    <Settings className="w-3.5 h-3.5 shrink-0" />
-                    <span>Driver Properties</span>
-                  </button>
-                </div>
-              ) : (
-                <div className="rounded-xl border border-amber-300/70 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/25 p-3 space-y-2">
-                  <p className="text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
-                    To auto-detect your HP / Epson / Canon printer and apply{" "}
-                    <strong>Glossy / Photo</strong> driver profiles directly from this browser,
-                    run the 1-click <strong>Windows Print Bridge</strong> on your PC (Port{" "}
-                    <span className="font-mono">3100</span>), or click{" "}
-                    <strong>Print via Browser</strong> below.
-                  </p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleDownloadBridgeBat}
-                      className="h-8 px-3 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
-                    >
-                      <Download className="w-3.5 h-3.5 shrink-0" />
-                      <span>Download Windows Print Bridge (.bat)</span>
-                    </button>
+                {bridgeConnected && printers.length > 0 ? (
+                  <div className="flex items-center gap-2">
+                    <div className="relative flex-1 min-w-0">
+                      <select
+                        id="print-studio-printer-select"
+                        value={selectedPrinter?.name || ""}
+                        onChange={(e) => handlePrinterChange(e.target.value)}
+                        className="w-full h-9 pl-3 pr-24 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-[#121212] text-xs font-semibold text-slate-900 dark:text-zinc-100 outline-none focus:border-[#F97316] cursor-pointer truncate"
+                      >
+                        {printers.map((p) => (
+                          <option key={p.name} value={p.name}>
+                            {p.name}
+                            {p.isOffline
+                              ? " — Offline"
+                              : p.isPaperOut
+                              ? " — Out of Paper"
+                              : ""}
+                          </option>
+                        ))}
+                      </select>
+
+                      {selectedPrinter && (
+                        <span
+                          className={`pointer-events-none absolute right-6 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 text-[10.5px] font-bold ${
+                            selectedPrinter.isOffline ||
+                            selectedPrinter.isPaperOut ||
+                            selectedPrinter.hasError
+                              ? "text-red-500"
+                              : "text-emerald-500"
+                          }`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              selectedPrinter.isOffline ||
+                              selectedPrinter.isPaperOut ||
+                              selectedPrinter.hasError
+                                ? "bg-red-500"
+                                : "bg-emerald-500"
+                            }`}
+                          />
+                          {selectedPrinter.status}
+                        </span>
+                      )}
+                    </div>
+
                     <button
                       type="button"
                       onClick={() => void handleRefresh()}
                       disabled={isRefreshing || isSubmitting}
-                      className="h-8 px-2.5 rounded-lg border border-amber-500/40 bg-white dark:bg-zinc-900 hover:bg-amber-100/70 dark:hover:bg-zinc-800 text-amber-900 dark:text-amber-200 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                      title="Refresh installed printers"
+                      aria-label="Refresh printers"
+                      className="h-9 w-9 shrink-0 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-[#242424] hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-300 flex items-center justify-center cursor-pointer disabled:opacity-40"
                     >
-                      <RefreshCw className={`w-3 h-3 ${isRefreshing ? "animate-spin" : ""}`} />
-                      <span>{isRefreshing ? "Checking..." : "Retry Connection"}</span>
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin" : ""}`}
+                      />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenDriverPrefs()}
+                      disabled={!selectedPrinter || isOpeningDriver || isSubmitting}
+                      title="Open native Windows printer driver preferences"
+                      className="h-9 px-3 shrink-0 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-[#242424] hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-800 dark:text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                    >
+                      <Settings className="w-3.5 h-3.5 shrink-0" />
+                      <span>Driver Properties</span>
                     </button>
                   </div>
-                  <p className="text-[10px] text-amber-800/90 dark:text-amber-300/90">
-                    Or in Chrome&apos;s print dialog press{" "}
-                    <kbd className="px-1 py-0.5 rounded bg-amber-200/70 dark:bg-amber-900/60 font-mono">
-                      Ctrl+Shift+P
-                    </kbd>{" "}
-                    (System Dialog → Preferences) to set Paper Type manually.
-                  </p>
-                </div>
-              )}
-            </div>
-
-            {/* 2. Paper Type (Required: Glossy / Matte / Plain + Driver Media Dropdown) */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <label
-                  htmlFor="print-studio-media-select"
-                  className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-zinc-400"
-                >
-                  2. Paper Type (Driver Media Profile)
-                </label>
-                <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 inline-flex items-center gap-1 shrink-0">
-                  <Sparkles className="w-2.5 h-2.5" />
-                  {isUsingDriverMedia && !supportsGlossy
-                    ? "Laser/Mono driver"
-                    : "Glossy recommended"}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Paper Type Quick Presets">
-                {PAPER_TYPE_QUICK_PILLS.map((pill) => {
-                  const active = paperTypePreset === pill.id;
-                  return (
-                    <button
-                      key={pill.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => handleQuickPaperPill(pill.id)}
-                      className={`h-8 px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                        active
-                          ? "border-amber-500 bg-amber-600 text-white shadow-xs"
-                          : "border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800"
-                      }`}
-                    >
-                      {active && <Check className="w-3 h-3 shrink-0" />}
-                      <span className="truncate">{pill.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <select
-                id="print-studio-media-select"
-                value={driverMediaType}
-                onChange={(e) => handleDriverMediaSelect(e.target.value)}
-                className="w-full h-9 px-3 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-medium text-slate-800 dark:text-zinc-200 outline-none focus:border-amber-500"
-              >
-                {mediaTypes.map((m) => (
-                  <option key={m.name} value={m.name}>
-                    {m.displayName}
-                  </option>
-                ))}
-              </select>
-
-              {(mediaNotice || (isUsingDriverMedia && !supportsGlossy)) && (
-                <p className="text-[11px] leading-snug text-amber-800 dark:text-amber-300 bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/50 rounded-lg px-2.5 py-1.5">
-                  {mediaNotice ||
-                    `${selectedPrinter?.name} is a Laser/Mono driver (no Glossy option in driver). On HP Smart Tank, Canon, or Epson photo printers, all Glossy & Photo Paper profiles appear automatically.`}
-                </p>
-              )}
-            </div>
-
-            {/* 3. Paper Source (Tray) + 4. Paper Size & Scale */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="print-studio-source-select"
-                  className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-zinc-400"
-                >
-                  3. Paper Source (Tray)
-                </label>
-                <select
-                  id="print-studio-source-select"
-                  value={paperSource}
-                  onChange={(e) => setPaperSource(e.target.value)}
-                  className="w-full h-[38px] px-3 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-medium text-slate-800 dark:text-zinc-200 outline-none focus:border-amber-500"
-                >
-                  {paperSources.map((s) => (
-                    <option key={s.name} value={s.name}>
-                      {s.displayName}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-zinc-400">
-                    4. Paper Size &amp; Scale
-                  </span>
-                  {matchedDriverSize && (
-                    <span className="text-[10px] font-medium text-slate-500 dark:text-zinc-400 truncate">
-                      Driver: {matchedDriverSize}
-                    </span>
-                  )}
-                </div>
-                <div className="h-[38px] px-3 rounded-xl bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-slate-800 dark:text-zinc-200 truncate">
-                    {paperShortName} ({paperWidthMm}×{paperHeightMm} mm) · {orientLabel}
-                  </span>
-                  <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold shrink-0">
-                    100%
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* 5. Print Quality + 6. Color Mode & Copies */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-zinc-400">
-                  5. Print Quality
-                </span>
-                {matchedDriverQuality && (
-                  <span className="text-[10px] font-medium text-slate-500 dark:text-zinc-400">
-                    Driver: {matchedDriverQuality}
-                  </span>
+                ) : (
+                  <div className="h-9 px-3 rounded-lg border border-amber-500/40 bg-amber-500/10 flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
+                      <span className="font-semibold text-amber-800 dark:text-amber-300 truncate">
+                        Bridge Offline — Direct USB profiles require Windows Print Bridge
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void handleRefresh()}
+                        disabled={isRefreshing || isSubmitting}
+                        className="h-6 px-2 rounded border border-amber-500/40 bg-white dark:bg-[#242424] hover:bg-amber-50 dark:hover:bg-zinc-800 text-amber-900 dark:text-amber-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${isRefreshing ? "animate-spin" : ""}`} />
+                        <span>{isRefreshing ? "..." : "Retry"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDownloadBridgeBat}
+                        aria-label="Download Windows Print Bridge (.bat)"
+                        className="h-6 px-2.5 rounded bg-[#F97316] hover:bg-[#EA580C] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      >
+                        <Download className="w-3 h-3 shrink-0" />
+                        <span>Setup .bat</span>
+                      </button>
+                    </div>
+                  </div>
                 )}
               </div>
-              <div
-                className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800"
-                role="group"
-                aria-label="Print Quality"
-              >
-                {PRINT_QUALITY_PILLS.map((q) => {
-                  const active = printQuality === q.id;
-                  return (
-                    <button
-                      key={q.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setPrintQuality(q.id)}
-                      className={`py-1.5 px-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                        active
-                          ? "bg-amber-600 text-white shadow-xs"
-                          : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200"
-                      }`}
-                    >
-                      {q.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
 
-            {/* 6. Color Mode & Copies Stepper */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-zinc-400">
-                    6. Color Mode
-                  </span>
-                  {isMonochromeOnlyPrinter && (
-                    <span className="text-[10px] font-medium text-slate-500 dark:text-zinc-400">
-                      Mono printer
-                    </span>
-                  )}
+              {/* 2. PAPER SIZE & ORIENTATION */}
+              <div className="space-y-1">
+                <span className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                  2. PAPER SIZE &amp; ORIENTATION
+                </span>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div
+                    className="flex items-center gap-1.5"
+                    role="group"
+                    aria-label="Paper Size"
+                  >
+                    {PAPER_PILLS.map((pill) => {
+                      const active = paperSizeId === pill.id;
+                      return (
+                        <button
+                          key={pill.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => handlePaperSizeClick(pill.id)}
+                          className={`h-8 min-w-[54px] px-3 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
+                            active
+                              ? "bg-[#F97316] border-[#F97316] text-white shadow-xs"
+                              : "bg-slate-100 dark:bg-[#242424] border-slate-300 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-800"
+                          }`}
+                        >
+                          {pill.label}
+                        </button>
+                      );
+                    })}
+                    {matchedDriverSize && (
+                      <span className="hidden xl:inline text-[10px] font-mono text-slate-400 dark:text-zinc-500 ml-1">
+                        ({matchedDriverSize})
+                      </span>
+                    )}
+                  </div>
+
+                  <div
+                    className="inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-[#121212] border border-slate-200 dark:border-zinc-800"
+                    role="group"
+                    aria-label="Paper Orientation"
+                  >
+                    {(["landscape", "portrait"] as const).map((orient) => {
+                      const active = localOrientation === orient;
+                      return (
+                        <button
+                          key={orient}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => handleOrientationClick(orient)}
+                          className={`h-7 px-3 rounded-md text-xs font-semibold capitalize transition-colors cursor-pointer ${
+                            active
+                              ? "bg-white dark:bg-[#2A2A2A] text-slate-900 dark:text-white shadow-xs"
+                              : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200"
+                          }`}
+                        >
+                          {orient === "landscape" ? "Landscape" : "Portrait"}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div
-                  className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800"
-                  role="group"
-                  aria-label="Print Color Mode"
+              </div>
+
+              {/* 3. PAPER TYPE (DRIVER PROFILE) */}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="print-studio-media-select"
+                  className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400"
                 >
-                  {(
-                    [
-                      { id: "color", label: "Color" },
-                      { id: "grayscale", label: "B&W (Grayscale)" },
-                    ] as const
-                  ).map((opt) => {
-                    const active = colorMode === opt.id;
+                  3. PAPER TYPE (DRIVER PROFILE)
+                </label>
+
+                <div
+                  className="grid grid-cols-3 gap-1.5"
+                  role="group"
+                  aria-label="Paper Type Quick Presets"
+                >
+                  {PAPER_TYPE_QUICK_PILLS.map((pill) => {
+                    const active = paperTypePreset === pill.id;
                     return (
                       <button
-                        key={opt.id}
+                        key={pill.id}
                         type="button"
                         aria-pressed={active}
-                        onClick={() => setColorMode(opt.id)}
-                        className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                        onClick={() => applyPaperType(pill.id)}
+                        className={`h-8 px-2.5 rounded-lg border text-xs font-bold flex items-center justify-center transition-colors cursor-pointer ${
                           active
-                            ? "bg-white dark:bg-zinc-800 text-slate-900 dark:text-zinc-100 shadow-xs"
-                            : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200"
+                            ? "bg-[#F97316] border-[#F97316] text-white shadow-xs"
+                            : "bg-slate-100 dark:bg-[#242424] border-slate-300 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-800"
                         }`}
                       >
-                        {opt.label}
+                        <span className="truncate">{pill.label}</span>
                       </button>
                     );
                   })}
                 </div>
+
+                <div className="relative">
+                  <FileText className="pointer-events-none w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <select
+                    id="print-studio-media-select"
+                    value={driverMediaType}
+                    onChange={(e) => handleDriverMediaSelect(e.target.value)}
+                    className="w-full h-9 pl-8 pr-6 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-[#121212] text-xs font-medium text-slate-800 dark:text-zinc-200 outline-none focus:border-[#F97316] cursor-pointer truncate"
+                  >
+                    {mediaTypes.map((m) => (
+                      <option key={m.name} value={m.name}>
+                        {m.displayName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {mediaNotice || (isUsingDriverMedia && !supportsGlossy) ? (
+                  <p className="text-[11px] leading-snug text-amber-700 dark:text-amber-300">
+                    {mediaNotice ||
+                      `${selectedPrinter?.name} is a Laser/Mono driver (no Glossy option in driver). On HP Smart Tank, Canon, or Epson photo printers, Glossy Photo profiles appear automatically.`}
+                  </p>
+                ) : (
+                  <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+                    <Check className="w-3 h-3 shrink-0" />
+                    <span>Recommended for photo paper &amp; high-gloss passport sheets</span>
+                  </p>
+                )}
               </div>
 
-              <div className="space-y-1.5">
-                <span className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-zinc-400">
-                  Copies
-                </span>
-                <div className="h-[38px] px-2 rounded-xl bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 flex items-center justify-between">
-                  <button
-                    type="button"
-                    disabled={copies <= 1 || isSubmitting}
-                    onClick={() => setCopies((c) => Math.max(1, c - 1))}
-                    aria-label="Decrease print copies"
-                    className="w-7 h-7 rounded-lg bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 flex items-center justify-center text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800 disabled:opacity-35 cursor-pointer"
-                  >
-                    <Minus className="w-3.5 h-3.5" />
-                  </button>
-                  <span className="font-mono tabular-nums text-sm font-bold text-slate-900 dark:text-zinc-100">
-                    {copies} {copies === 1 ? "Sheet" : "Sheets"}
+              {/* 4. PRINT QUALITY & TRAY */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                    4. PRINT QUALITY &amp; TRAY
                   </span>
-                  <button
-                    type="button"
-                    disabled={copies >= 99 || isSubmitting}
-                    onClick={() => setCopies((c) => Math.min(99, c + 1))}
-                    aria-label="Increase print copies"
-                    className="w-7 h-7 rounded-lg bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 flex items-center justify-center text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800 disabled:opacity-35 cursor-pointer"
+                  {matchedDriverQuality && (
+                    <span className="text-[10px] font-mono text-slate-400 dark:text-zinc-500">
+                      Driver: {matchedDriverQuality}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                  <div
+                    className="inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-[#121212] border border-slate-200 dark:border-zinc-800 shrink-0"
+                    role="group"
+                    aria-label="Print Quality"
                   >
-                    <Plus className="w-3.5 h-3.5" />
-                  </button>
+                    {PRINT_QUALITY_PILLS.map((q) => {
+                      const active = printQuality === q.id;
+                      return (
+                        <button
+                          key={q.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setPrintQuality(q.id)}
+                          className={`h-7 px-2.5 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                            active
+                              ? "bg-[#F97316] text-white shadow-xs"
+                              : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200"
+                          }`}
+                        >
+                          {q.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="relative flex-1 min-w-[130px]">
+                    <Layers className="pointer-events-none w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <select
+                      id="print-studio-source-select"
+                      aria-label="Paper Tray"
+                      value={paperSource}
+                      onChange={(e) => setPaperSource(e.target.value)}
+                      className="w-full h-8 pl-8 pr-6 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-[#121212] text-xs font-medium text-slate-800 dark:text-zinc-200 outline-none focus:border-[#F97316] cursor-pointer truncate"
+                    >
+                      {paperSources.map((s) => (
+                        <option key={s.name} value={s.name}>
+                          {s.displayName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              {/* 5. COLOR & COPIES + 6. PRINT OPTIONS & LAYOUT (2-Column Grid) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-0.5">
+                {/* 5. COLOR & COPIES */}
+                <div className="space-y-2 border-t border-slate-200/80 dark:border-zinc-800 pt-2">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                      5. COLOR &amp; COPIES
+                    </span>
+                    {isMonochromeOnlyPrinter && (
+                      <span className="text-[9.5px] font-medium text-amber-500">Mono</span>
+                    )}
+                  </div>
+
+                  <div
+                    className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-[#121212] border border-slate-200 dark:border-zinc-800"
+                    role="group"
+                    aria-label="Print Color Mode"
+                  >
+                    {(
+                      [
+                        { id: "color", label: "Color" },
+                        { id: "grayscale", label: "B&W (Grayscale)" },
+                      ] as const
+                    ).map((opt) => {
+                      const active = colorMode === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => handleColorModeChange(opt.id)}
+                          className={`h-7 px-1.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer truncate ${
+                            active
+                              ? "bg-[#F97316] text-white shadow-xs"
+                              : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="text-slate-600 dark:text-zinc-400 font-medium">Copies</span>
+                    <div className="h-7 px-1 rounded-lg bg-slate-100 dark:bg-[#121212] border border-slate-200 dark:border-zinc-800 inline-flex items-center gap-2 min-w-[118px] justify-between">
+                      <button
+                        type="button"
+                        disabled={copies <= 1 || isSubmitting}
+                        onClick={() => setCopies((c) => Math.max(1, c - 1))}
+                        aria-label="Decrease print copies"
+                        className="w-5 h-5 rounded bg-white dark:bg-[#242424] border border-slate-200 dark:border-zinc-700 flex items-center justify-center text-slate-700 dark:text-zinc-200 disabled:opacity-35 cursor-pointer"
+                      >
+                        <Minus className="w-3 h-3" />
+                      </button>
+                      <span className="font-mono tabular-nums text-[11.5px] font-bold">
+                        {copies} {copies === 1 ? "Copy" : "Copies"}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={copies >= 99 || isSubmitting}
+                        onClick={() => setCopies((c) => Math.min(99, c + 1))}
+                        aria-label="Increase print copies"
+                        className="w-5 h-5 rounded bg-white dark:bg-[#242424] border border-slate-200 dark:border-zinc-700 flex items-center justify-center text-slate-700 dark:text-zinc-200 disabled:opacity-35 cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="text-slate-600 dark:text-zinc-400 font-medium">Sheets</span>
+                    <div className="h-7 px-1 rounded-lg bg-slate-100 dark:bg-[#121212] border border-slate-200 dark:border-zinc-800 inline-flex items-center gap-2 min-w-[118px] justify-between">
+                      <button
+                        type="button"
+                        disabled={sheetsCount <= 1 || isSubmitting}
+                        onClick={() =>
+                          setSheetsOverride(Math.max(1, sheetsCount - 1))
+                        }
+                        aria-label="Decrease print sheets"
+                        className="w-5 h-5 rounded bg-white dark:bg-[#242424] border border-slate-200 dark:border-zinc-700 flex items-center justify-center text-slate-700 dark:text-zinc-200 disabled:opacity-35 cursor-pointer"
+                      >
+                        <Minus className="w-3 h-3" />
+                      </button>
+                      <span className="font-mono tabular-nums text-[11.5px] font-bold">
+                        {sheetsCount} {sheetsCount === 1 ? "Sheet" : "Sheets"}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={
+                          (totalAvailableSheets > 1
+                            ? sheetsCount >= totalAvailableSheets
+                            : sheetsCount >= 99) || isSubmitting
+                        }
+                        onClick={() =>
+                          setSheetsOverride(
+                            totalAvailableSheets > 1
+                              ? Math.min(totalAvailableSheets, sheetsCount + 1)
+                              : Math.min(99, sheetsCount + 1)
+                          )
+                        }
+                        aria-label="Increase print sheets"
+                        className="w-5 h-5 rounded bg-white dark:bg-[#242424] border border-slate-200 dark:border-zinc-700 flex items-center justify-center text-slate-700 dark:text-zinc-200 disabled:opacity-35 cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-0.5 text-[11.5px]">
+                    <span className="text-slate-600 dark:text-zinc-400">
+                      Total Prints:{" "}
+                      <strong className="font-mono tabular-nums text-slate-900 dark:text-white">
+                        {totalPrints}
+                      </strong>
+                    </span>
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer select-none font-medium text-slate-700 dark:text-zinc-300">
+                      <input
+                        type="checkbox"
+                        checked={collate}
+                        onChange={(e) => setCollate(e.target.checked)}
+                        className="w-3.5 h-3.5 rounded accent-[#F97316] cursor-pointer"
+                      />
+                      <span>Collate</span>
+                    </label>
+                  </div>
+                </div>
+
+                {/* 6. PRINT OPTIONS & LAYOUT */}
+                <div className="space-y-2 border-t border-slate-200/80 dark:border-zinc-800 pt-2">
+                  <span className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                    6. PRINT OPTIONS &amp; LAYOUT
+                  </span>
+
+                  {/* Page Range */}
+                  <div className="flex items-center justify-between gap-1.5 text-[11px]">
+                    <span className="text-slate-500 dark:text-zinc-400 shrink-0">Page Range</span>
+                    <div className="inline-flex items-center gap-1">
+                      {(["all", "current"] as const).map((rm) => {
+                        const active = pageRangeMode === rm;
+                        return (
+                          <button
+                            key={rm}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => {
+                              setPageRangeMode(rm);
+                              setSheetsOverride(null);
+                            }}
+                            className={`h-6 px-2 rounded border text-[11px] font-semibold capitalize cursor-pointer ${
+                              active
+                                ? "bg-slate-800 dark:bg-[#2D2D2D] border-slate-700 dark:border-zinc-600 text-white"
+                                : "bg-white dark:bg-[#121212] border-slate-200 dark:border-zinc-800 text-slate-600 dark:text-zinc-400"
+                            }`}
+                          >
+                            {rm === "all" ? "All" : "Current"}
+                          </button>
+                        );
+                      })}
+                      <div className="inline-flex items-center gap-1">
+                        <span className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                          Custom:
+                        </span>
+                        <input
+                          type="text"
+                          aria-label="Custom page range"
+                          value={pageRangeCustom}
+                          onFocus={() => {
+                            setPageRangeMode("custom");
+                            setSheetsOverride(null);
+                          }}
+                          onChange={(e) => {
+                            setPageRangeMode("custom");
+                            setSheetsOverride(null);
+                            setPageRangeCustom(e.target.value);
+                          }}
+                          className={`w-10 h-6 px-1.5 rounded border text-center font-mono text-[11px] outline-none ${
+                            pageRangeMode === "custom"
+                              ? "border-[#F97316] bg-white dark:bg-[#121212] text-slate-900 dark:text-white"
+                              : "border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#121212] text-slate-700 dark:text-zinc-300"
+                          }`}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Two-Sided (Duplex) */}
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="text-slate-500 dark:text-zinc-400 shrink-0">
+                      Two-Sided (Duplex)
+                    </span>
+                    <div
+                      className="inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-[#121212] border border-slate-200 dark:border-zinc-800"
+                      role="group"
+                      aria-label="Two-Sided Duplex"
+                    >
+                      {(
+                        [
+                          { id: "simplex", label: "One-Sided" },
+                          { id: "duplex", label: "Two-Sided" },
+                        ] as const
+                      ).map((d) => {
+                        const active = duplex === d.id;
+                        return (
+                          <button
+                            key={d.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => setDuplex(d.id)}
+                            className={`h-6 px-2 rounded text-[11px] font-semibold cursor-pointer ${
+                              active
+                                ? "bg-white dark:bg-[#2A2A2A] text-slate-900 dark:text-white shadow-xs"
+                                : "text-slate-500 dark:text-zinc-400"
+                            }`}
+                          >
+                            {d.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Border */}
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="text-slate-500 dark:text-zinc-400 shrink-0">Border</span>
+                    <div
+                      className="inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-[#121212] border border-slate-200 dark:border-zinc-800"
+                      role="group"
+                      aria-label="Print Border Mode"
+                    >
+                      {(
+                        [
+                          { value: true, label: "Borderless" },
+                          { value: false, label: "With Border" },
+                        ] as const
+                      ).map((b) => {
+                        const active = borderless === b.value;
+                        return (
+                          <button
+                            key={b.label}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => handleBorderModeChange(b.value)}
+                            className={`h-6 px-2 rounded text-[11px] font-semibold cursor-pointer ${
+                              active
+                                ? "bg-white dark:bg-[#2A2A2A] text-slate-900 dark:text-white shadow-xs"
+                                : "text-slate-500 dark:text-zinc-400"
+                            }`}
+                          >
+                            {b.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Scale / Fit */}
+                  <div className="flex items-center justify-between gap-1.5 text-[11px]">
+                    <span className="text-slate-500 dark:text-zinc-400 shrink-0 whitespace-nowrap">
+                      Scale / Fit
+                    </span>
+                    <div className="relative flex-1 min-w-0">
+                      <Lock
+                        className={`pointer-events-none w-3 h-3 absolute left-2 top-1/2 -translate-y-1/2 ${
+                          scaleMode === "exact100"
+                            ? "text-[#F97316]"
+                            : "text-slate-400 dark:text-zinc-500"
+                        }`}
+                      />
+                      <select
+                        aria-label="Scale or Fit"
+                        value={scaleMode}
+                        onChange={(e) => setScaleMode(e.target.value as PrintScaleMode)}
+                        className={`w-full h-7 pl-6 pr-5 rounded-lg border text-[10.5px] font-bold outline-none cursor-pointer whitespace-nowrap truncate ${
+                          scaleMode === "exact100"
+                            ? "border-[#F97316]/50 bg-[#F97316]/12 text-[#F97316]"
+                            : "border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-[#121212] text-slate-800 dark:text-zinc-200"
+                        }`}
+                      >
+                        <option value="exact100">Exact 100% Scale (Actual Size)</option>
+                        <option value="fit">Fit to Page</option>
+                        <option value="shrink">Shrink to Printable Area</option>
+                      </select>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
 
-            {/* 6. Remember as My Shop Default */}
-            <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50 dark:bg-zinc-950/70 border border-slate-200 dark:border-zinc-800 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={rememberDefault}
-                onChange={(e) => setRememberDefault(e.target.checked)}
-                className="mt-0.5 w-4 h-4 rounded accent-amber-600 cursor-pointer"
-              />
-              <div className="text-xs leading-snug">
-                <span className="font-bold text-slate-800 dark:text-zinc-200 block">
-                  Remember as My Shop Default
+            {/* Bottom Shop Default + Primary Action Row */}
+            <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-zinc-800 shrink-0">
+              <label className="flex items-center gap-2 text-xs cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={rememberDefault}
+                  onChange={(e) => setRememberDefault(e.target.checked)}
+                  className="w-4 h-4 rounded accent-[#F97316] cursor-pointer"
+                />
+                <span className="font-semibold text-slate-800 dark:text-zinc-200 truncate">
+                  Remember as My Shop Default{" "}
+                  <span className="font-normal text-slate-500 dark:text-zinc-400">
+                    ({shortPrinterLabel} • {effectiveShortName} • {shortMediaBadge} • {qualityLabel})
+                  </span>
                 </span>
-                <span className="text-[11px] text-slate-500 dark:text-zinc-400">
-                  Saves Printer + {selectedMediaDisplay} + {qualityLabel} for 1-click ⚡ Quick Print
-                </span>
+              </label>
+
+              {activeError && (
+                <div
+                  role="alert"
+                  className="px-3 py-1.5 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-xs text-red-700 dark:text-red-300 flex items-start gap-2"
+                >
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                  <span>{activeError}</span>
+                </div>
+              )}
+
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => onBrowserPrintFallback(colorMode, buildFallbackOptions())}
+                  className="h-10 px-3.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-slate-100 dark:bg-[#242424] hover:bg-slate-200 dark:hover:bg-zinc-800 text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                >
+                  <FileText className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 shrink-0" />
+                  <span>System Dialog... (Ctrl+Shift+P)</span>
+                </button>
+
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="h-10 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white text-sm font-bold shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50 whitespace-nowrap"
+                >
+                  {isSubmitting ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Sending to Printer...</span>
+                    </>
+                  ) : bridgeConnected && selectedPrinter ? (
+                    <>
+                      <Printer className="w-4 h-4" />
+                      <span>
+                        Print Now ({sheetsCount} {sheetsCount === 1 ? "Sheet" : "Sheets"},{" "}
+                        {copies} {copies === 1 ? "Copy" : "Copies"})
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Printer className="w-4 h-4" />
+                      <span>
+                        Print via Browser ({sheetsCount} {sheetsCount === 1 ? "Sheet" : "Sheets"},{" "}
+                        {copies} {copies === 1 ? "Copy" : "Copies"})
+                      </span>
+                    </>
+                  )}
+                </button>
               </div>
-            </label>
-
-            {/* Clear Error Banner */}
-            {activeError && (
-              <div
-                role="alert"
-                className="px-3 py-2 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-xs text-red-700 dark:text-red-300 flex items-start gap-2"
-              >
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{activeError}</span>
-              </div>
-            )}
-
-            {/* Primary Actions */}
-            <div className="pt-1 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={() => onBrowserPrintFallback(colorMode)}
-                className="text-xs font-semibold text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200 inline-flex items-center justify-center gap-1.5 py-2 px-2 cursor-pointer disabled:opacity-40"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>Browser Print Dialog</span>
-              </button>
-
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="py-2.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white text-sm font-bold shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50"
-              >
-                {isSubmitting ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Sending to Printer...</span>
-                  </>
-                ) : bridgeConnected && selectedPrinter ? (
-                  <>
-                    <Printer className="w-4 h-4" />
-                    <span>
-                      Print Now ({copies > 1 ? `${copies}× ` : ""}100% Scale)
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Printer className="w-4 h-4" />
-                    <span>Print via Browser (100% Scale)</span>
-                  </>
-                )}
-              </button>
             </div>
           </div>
         </form>

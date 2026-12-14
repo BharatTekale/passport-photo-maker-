@@ -4,7 +4,10 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-import type { PrintStudioSubmitPayload } from "../components/PrintStudioModal";
+import type {
+  PrintBrowserFallbackOptions,
+  PrintStudioSubmitPayload,
+} from "../components/PrintStudioModal";
 import {
   PAPER_TYPE_QUICK_PILLS,
   PRINT_QUALITY_PILLS,
@@ -12,6 +15,7 @@ import {
   executeNativePrintJob,
   isMobileBrowserDevice,
   loadShopPrintPreset,
+  normalizePrintPaperSizeId,
   printSheetsViaBrowserFallback,
   saveShopPrintPreset,
   type LocalPrintBridgeDiscovery,
@@ -105,19 +109,29 @@ export function useSimplePrintStudio() {
       setIsSendingNativePrint(true);
       setNativePrintError(null);
       try {
+        const pagesToSend =
+          payload.selectedPageIndices && payload.selectedPageIndices.length > 0
+            ? payload.selectedPageIndices
+                .map((idx) => jobSpec.pages[idx] || jobSpec.pages[0])
+                .filter(Boolean)
+            : jobSpec.pages;
         const result = await executeNativePrintJob(bridge.baseUrl, {
           printerName: payload.printerName,
-          paperSize: jobSpec.paperId,
-          widthMm: jobSpec.paperWidthMm,
-          heightMm: jobSpec.paperHeightMm,
-          orientation: jobSpec.orientation,
+          paperSize: payload.paperSizeId === "custom" ? jobSpec.paperId : payload.paperSizeId,
+          widthMm: payload.paperWidthMm || jobSpec.paperWidthMm,
+          heightMm: payload.paperHeightMm || jobSpec.paperHeightMm,
+          orientation: payload.orientation || jobSpec.orientation,
           paperType: payload.driverMediaType,
           paperSource: payload.paperSource,
           printQuality: payload.printQuality,
           colorMode: payload.colorMode,
+          duplex: payload.duplex,
+          borderless: payload.borderless,
+          collate: payload.collate,
+          scaleMode: payload.scaleMode,
           copies: payload.copies,
-          scale: 100,
-          pages: jobSpec.pages,
+          scale: payload.scaleMode === "shrink" ? 96 : 100,
+          pages: pagesToSend,
         });
 
         if (payload.rememberDefault) {
@@ -128,6 +142,8 @@ export function useSimplePrintStudio() {
             paperSource: payload.paperSource,
             printQuality: payload.printQuality,
             colorMode: payload.colorMode,
+            paperSizeId: payload.paperSizeId,
+            orientation: payload.orientation,
           });
           setSavedShopPreset(saved);
         }
@@ -155,16 +171,27 @@ export function useSimplePrintStudio() {
     [jobSpec, printBridge]
   );
 
-  const handleBrowserPrintFallback = useCallback(async () => {
-    if (!jobSpec) return;
-    setPrintModalOpen(false);
-    jobSpec.onAfterPrint?.(jobSpec.pages);
-    await printSheetsViaBrowserFallback({
-      pages: jobSpec.pages,
-      title: jobSpec.title,
-      onError: jobSpec.onError,
-    });
-  }, [jobSpec]);
+  const handleBrowserPrintFallback = useCallback(
+    async (colorMode?: PrintColorMode, options?: PrintBrowserFallbackOptions) => {
+      if (!jobSpec) return;
+      setPrintModalOpen(false);
+      const pagesToPrint =
+        options?.selectedPageIndices && options.selectedPageIndices.length > 0
+          ? options.selectedPageIndices
+              .map((idx) => jobSpec.pages[idx] || jobSpec.pages[0])
+              .filter(Boolean)
+          : jobSpec.pages;
+      jobSpec.onAfterPrint?.(pagesToPrint);
+      await printSheetsViaBrowserFallback({
+        pages: pagesToPrint,
+        title: jobSpec.title,
+        colorMode: colorMode ?? jobSpec.initialColorMode ?? "color",
+        scaleMode: options?.scaleMode,
+        onError: jobSpec.onError,
+      });
+    },
+    [jobSpec]
+  );
 
   const closePrintModal = useCallback(() => {
     if (!isSendingNativePrint) setPrintModalOpen(false);
@@ -187,13 +214,17 @@ export function useSimplePrintStudio() {
       paperHeightMm: jobSpec?.paperHeightMm || 297,
       orientation: jobSpec?.orientation || "portrait",
       initialColorMode: jobSpec?.initialColorMode || "color",
+      initialPaperSizeId: normalizePrintPaperSizeId(jobSpec?.paperId),
+      initialCutMarks: true,
+      initialBorderless: true,
       totalPhotosCount: jobSpec?.totalPhotosCount || 1,
       photoSizeLabel: jobSpec?.photoSizeLabel || "Print Sheet",
       isSubmitting: isSendingNativePrint,
       errorMessage: nativePrintError,
       onRefreshPrinters: handleRefreshPrinters,
       onConfirmPrint: handleConfirmPrint,
-      onBrowserPrintFallback: () => void handleBrowserPrintFallback(),
+      onBrowserPrintFallback: (mode: PrintColorMode, opts?: PrintBrowserFallbackOptions) =>
+        void handleBrowserPrintFallback(mode, opts),
       onClose: closePrintModal,
     },
   };

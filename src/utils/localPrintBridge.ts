@@ -53,6 +53,9 @@ export interface LocalPrintBridgeDiscovery {
 export type PaperTypePresetKey = "glossy" | "matte" | "plain" | "custom";
 export type PrintQualityPresetKey = "best" | "normal" | "draft";
 export type PrintColorMode = "color" | "grayscale";
+export type PrintDuplexMode = "simplex" | "duplex";
+export type PrintScaleMode = "exact100" | "fit" | "shrink";
+export type PrintPaperSizeId = "a6" | "4x6" | "a4" | "custom";
 
 export interface ShopPrintPreset {
   printerName: string;
@@ -61,6 +64,8 @@ export interface ShopPrintPreset {
   paperSource?: string;
   printQuality: PrintQualityPresetKey;
   colorMode: PrintColorMode;
+  paperSizeId?: PrintPaperSizeId;
+  orientation?: "portrait" | "landscape";
   savedAt: number;
 }
 
@@ -74,8 +79,12 @@ export interface ExecuteNativePrintPayload {
   paperSource?: string;
   printQuality: PrintQualityPresetKey;
   colorMode: PrintColorMode;
+  duplex?: PrintDuplexMode;
+  borderless?: boolean;
+  collate?: boolean;
+  scaleMode?: PrintScaleMode;
   copies: number;
-  scale: 100;
+  scale: number;
   pages: Array<{ dataUrl: string; widthMm: number; heightMm: number }>;
   pdfBase64?: string;
 }
@@ -85,7 +94,7 @@ export interface ExecuteNativePrintResult {
   printerName: string;
   pageCount: number;
   copies: number;
-  scale: 100;
+  scale: number;
   applied: {
     mediaType: string | null;
     paperSource?: string | null;
@@ -93,6 +102,10 @@ export interface ExecuteNativePrintResult {
     colorMode: string | null;
     paperSize: string | null;
     orientation: "portrait" | "landscape";
+    duplex?: PrintDuplexMode;
+    borderless?: boolean;
+    collate?: boolean;
+    scaleMode?: PrintScaleMode;
   };
 }
 
@@ -105,9 +118,80 @@ export const PAPER_TYPE_QUICK_PILLS: Array<{
   keyword: string;
 }> = [
   { id: "glossy", label: "Glossy Photo", shortLabel: "Glossy", keyword: "Glossy" },
-  { id: "matte", label: "Matte Photo", shortLabel: "Matte", keyword: "Matte" },
-  { id: "plain", label: "Plain Paper", shortLabel: "Plain", keyword: "Plain" },
+  { id: "matte", label: "Matte", shortLabel: "Matte", keyword: "Matte" },
+  { id: "plain", label: "Plain", shortLabel: "Plain", keyword: "Plain" },
 ];
+
+export const STANDARD_PRINT_PAPERS: Record<
+  Exclude<PrintPaperSizeId, "custom">,
+  { shortLabel: string; shortMm: number; longMm: number; defaultOrient: "landscape" | "portrait" }
+> = {
+  a6: { shortLabel: "A6", shortMm: 105, longMm: 148, defaultOrient: "landscape" },
+  "4x6": { shortLabel: "4×6", shortMm: 102, longMm: 152, defaultOrient: "landscape" },
+  a4: { shortLabel: "A4", shortMm: 210, longMm: 297, defaultOrient: "portrait" },
+};
+
+export function normalizePrintPaperSizeId(raw: string | undefined): PrintPaperSizeId {
+  const s = (raw || "").trim().toLowerCase();
+  if (s === "a6" || /\ba6\b/.test(s)) return "a6";
+  if (s === "4x6" || s === "4×6" || /4\s*[x×]\s*6/.test(s)) return "4x6";
+  if (s === "a4" || /\ba4\b/.test(s)) return "a4";
+  return "custom";
+}
+
+export function resolvePrintDimensionsMm(
+  paperId: PrintPaperSizeId,
+  orientation: "portrait" | "landscape",
+  fallbackW = 148,
+  fallbackH = 105
+): { shortName: string; widthMm: number; heightMm: number } {
+  const base =
+    paperId !== "custom"
+      ? STANDARD_PRINT_PAPERS[paperId]
+      : {
+          shortLabel: "Custom",
+          shortMm: Math.max(50, Math.min(fallbackW, fallbackH)),
+          longMm: Math.max(50, Math.max(fallbackW, fallbackH)),
+        };
+  return {
+    shortName: base.shortLabel,
+    widthMm: orientation === "landscape" ? base.longMm : base.shortMm,
+    heightMm: orientation === "landscape" ? base.shortMm : base.longMm,
+  };
+}
+
+/**
+ * Parses a human page range like "1", "1-3", or "1, 3-4" into sorted unique
+ * 0-based page indices bounded by [0, totalPages - 1]. Falls back to [0] if invalid.
+ */
+export function parsePageRangeIndices(spec: string, totalPages: number): number[] {
+  const safeTotal = Math.max(1, Math.floor(totalPages));
+  const picked = new Set<number>();
+  const parts = String(spec || "")
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  for (const part of parts) {
+    const rangeMatch = part.match(/^(\d+)\s*-\s*(\d+)$/);
+    if (rangeMatch) {
+      const a = Math.max(1, Math.min(safeTotal, parseInt(rangeMatch[1], 10)));
+      const b = Math.max(1, Math.min(safeTotal, parseInt(rangeMatch[2], 10)));
+      const lo = Math.min(a, b);
+      const hi = Math.max(a, b);
+      for (let n = lo; n <= hi; n++) picked.add(n - 1);
+      continue;
+    }
+    const singleMatch = part.match(/^\d+$/);
+    if (singleMatch) {
+      const n = Math.max(1, Math.min(safeTotal, parseInt(part, 10)));
+      picked.add(n - 1);
+    }
+  }
+
+  if (picked.size === 0) return [0];
+  return Array.from(picked).sort((x, y) => x - y);
+}
 
 export const PRINT_QUALITY_PILLS: Array<{
   id: PrintQualityPresetKey;
@@ -561,13 +645,24 @@ export async function executeNativePrintJob(
 export async function printSheetsViaBrowserFallback(options: {
   pages: Array<{ dataUrl: string; widthMm: number; heightMm: number }>;
   title?: string;
+  colorMode?: PrintColorMode;
+  scaleMode?: PrintScaleMode;
   onError?: (message: string) => void;
 }): Promise<boolean> {
-  const { pages, title = "Print Passport Photos", onError } = options;
+  const {
+    pages,
+    title = "Print Passport Photos",
+    colorMode = "color",
+    scaleMode = "exact100",
+    onError,
+  } = options;
   if (pages.length === 0) return false;
 
   const safeW = Number(pages[0]?.widthMm) || 148;
   const safeH = Number(pages[0]?.heightMm) || 105;
+  const pagePadMm = scaleMode === "shrink" ? "3mm" : "0mm";
+  const imgFit = scaleMode === "exact100" ? "fill" : "contain";
+  const imgFilter = colorMode === "grayscale" ? "grayscale(100%) contrast(1.08)" : "none";
 
   const iframe = document.createElement("iframe");
   iframe.setAttribute("aria-hidden", "true");
@@ -618,7 +713,7 @@ export async function printSheetsViaBrowserFallback(options: {
       width: ${safeW}mm;
       height: ${safeH}mm;
       margin: 0mm;
-      padding: 0mm;
+      padding: ${pagePadMm};
       page-break-after: always;
       break-after: page;
       page-break-inside: avoid;
@@ -634,7 +729,8 @@ export async function printSheetsViaBrowserFallback(options: {
       display: block;
       width: 100%;
       height: 100%;
-      object-fit: fill;
+      object-fit: ${imgFit};
+      filter: ${imgFilter};
     }
   `;
   doc.head.appendChild(styleEl);
@@ -857,6 +953,10 @@ export function generateWindowsPrintBridgeBat(): string {
     "  $colStr = ([string]$job.colorMode).ToLower()",
     "  $colName = if ($colStr -match 'gray|bw|mono') { 'psk:Grayscale' } else { 'psk:Color' }",
     "  try { $t = Apply-TicketDelta $pq $t \"<psf:Feature name=`\"psk:PageOutputColor`\"><psf:Option name=`\"$colName`\" /></psf:Feature>\" $extraNs } catch {}",
+    "  $duplexName = if ($job.duplex -eq 'duplex') { 'psk:TwoSidedLongEdge' } else { 'psk:OneSided' }",
+    "  try { $t = Apply-TicketDelta $pq $t \"<psf:Feature name=`\"psk:JobDuplexAllDocumentsContiguously`\"><psf:Option name=`\"$duplexName`\" /></psf:Feature>\" $extraNs } catch {}",
+    "  if ($null -ne $job.borderless) { $bName = if ($job.borderless) { 'psk:Borderless' } else { 'psk:None' }; try { $t = Apply-TicketDelta $pq $t \"<psf:Feature name=`\"psk:PageBorderless`\"><psf:Option name=`\"$bName`\" /></psf:Feature>\" $extraNs } catch {} }",
+    "  if ($null -ne $job.collate) { $clName = if ($job.collate) { 'psk:Collated' } else { 'psk:Uncollated' }; try { $t = Apply-TicketDelta $pq $t \"<psf:Feature name=`\"psk:DocumentCollate`\"><psf:Option name=`\"$clName`\" /></psf:Feature>\" $extraNs } catch {} }",
     "  $szKey = ([string]$job.paperSize).ToLower()",
     "  $szOpt = $null",
     "  if ($szKey -eq 'a6') { $szOpt = ($pInfo.paperSizes | Where-Object { $_.name -match 'ISOA6$' -or $_.displayName -eq 'A6' } | Select-Object -First 1) }",

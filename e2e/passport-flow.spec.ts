@@ -307,7 +307,11 @@ test("print studio modal: printer selection, glossy paper type, quality, shop de
   const modal = page.getByRole("dialog", { name: /Print Studio/i });
   await expect(modal).toBeVisible({ timeout: 15_000 });
 
-  // Defaults: Glossy Photo, Best (Photo), 100% scale, Remember as My Shop Default checked
+  // Defaults: A6 Glossy preset, Glossy Photo, Best (Photo), 100% scale, Remember as My Shop Default checked
+  await expect(modal.getByRole("button", { name: "A6 Glossy" })).toHaveAttribute(
+    "aria-pressed",
+    "true"
+  );
   await expect(modal.getByRole("button", { name: "Glossy Photo" })).toHaveAttribute(
     "aria-pressed",
     "true"
@@ -320,9 +324,22 @@ test("print studio modal: printer selection, glossy paper type, quality, shop de
   await expect(modal.locator("#print-studio-source-select")).toHaveValue("ns0000:MAIN_TRAY");
   await expect(modal.getByRole("button", { name: /Driver Properties/i })).toBeVisible();
 
-  // Switch copies to 2 and submit
+  // Verify Safe Margin switch and 4x6 Photo preset reactive updates
+  const safeMarginSwitch = modal.getByRole("switch", { name: /Safe Margin/i });
+  await safeMarginSwitch.click();
+  await expect(modal.getByTestId("print-safe-margin-guide")).toBeVisible();
+  await safeMarginSwitch.click();
+
+  await modal.getByRole("button", { name: "4×6 Photo" }).click();
+  await expect(modal.getByText("4×6 Landscape").first()).toBeVisible();
+  await modal.getByRole("button", { name: "A6 Glossy" }).click();
+  await expect(modal.getByText("A6 Landscape").first()).toBeVisible();
+
+  // Switch copies to 2, toggle With Border & Two-Sided, and submit
+  await modal.getByRole("button", { name: "With Border" }).click();
+  await modal.getByRole("button", { name: "Two-Sided" }).click();
   await modal.getByRole("button", { name: "Increase print copies" }).click();
-  await modal.getByRole("button", { name: /Print Now \(2× 100% Scale\)/i }).click();
+  await modal.getByRole("button", { name: /Print Now \(1 Sheet, 2 Copies\)/i }).click();
 
   await expect(modal).toBeHidden({ timeout: 10_000 });
   await expect(page.getByTestId("print-success-toast")).toContainText(
@@ -338,6 +355,10 @@ test("print studio modal: printer selection, glossy paper type, quality, shop de
     paperSource: "ns0000:MAIN_TRAY",
     printQuality: "best",
     colorMode: "color",
+    duplex: "duplex",
+    borderless: false,
+    collate: true,
+    scaleMode: "exact100",
     copies: 2,
     scale: 100,
   });
@@ -390,10 +411,11 @@ test("print studio modal shows Paper Type & .bat Print Bridge download even when
   const modal = page.getByRole("dialog", { name: /Print Studio/i });
   await expect(modal).toBeVisible({ timeout: 15_000 });
 
+  await expect(modal.getByText(/Bridge Offline/i)).toBeVisible();
   await expect(modal.getByRole("button", { name: /Download Windows Print Bridge/i })).toBeVisible();
   await expect(modal.getByRole("button", { name: "Glossy Photo" })).toBeVisible();
-  await expect(modal.getByRole("button", { name: "Matte Photo" })).toBeVisible();
-  await expect(modal.getByRole("button", { name: "Plain Paper" })).toBeVisible();
+  await expect(modal.getByRole("button", { name: /^Matte$/ })).toBeVisible();
+  await expect(modal.getByRole("button", { name: /^Plain$/ })).toBeVisible();
   await expect(modal.locator("#print-studio-media-select")).toBeVisible();
   await expect(modal.locator("#print-studio-source-select")).toBeVisible();
   await expect(

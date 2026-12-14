@@ -56,6 +56,9 @@ export interface PrintablePagePayload {
   heightMm: number;
 }
 
+export type PrintDuplexMode = "simplex" | "duplex";
+export type PrintScaleMode = "exact100" | "fit" | "shrink";
+
 export interface WindowsPrintJobRequest {
   printerName: string;
   paperSize?: string;
@@ -66,6 +69,10 @@ export interface WindowsPrintJobRequest {
   paperSource?: string;
   printQuality?: string;
   colorMode?: string;
+  duplex?: PrintDuplexMode;
+  borderless?: boolean;
+  collate?: boolean;
+  scaleMode?: PrintScaleMode;
   copies?: number;
   scale?: number;
   pages?: PrintablePagePayload[];
@@ -77,7 +84,7 @@ export interface WindowsPrintJobResult {
   printerName: string;
   pageCount: number;
   copies: number;
-  scale: 100;
+  scale: number;
   applied: {
     mediaType: string | null;
     paperSource: string | null;
@@ -85,6 +92,10 @@ export interface WindowsPrintJobResult {
     colorMode: string | null;
     paperSize: string | null;
     orientation: "portrait" | "landscape";
+    duplex?: PrintDuplexMode;
+    borderless?: boolean;
+    collate?: boolean;
+    scaleMode?: PrintScaleMode;
   };
 }
 
@@ -694,6 +705,24 @@ if ($job.colorOption) {
   } catch {}
 }
 
+if ($job.duplexOption) {
+  try {
+    $activeTicket = Apply-TicketDelta $pq $activeTicket "<psf:Feature name=""psk:JobDuplexAllDocumentsContiguously""><psf:Option name=""$([System.Security.SecurityElement]::Escape([string]$job.duplexOption))"" /></psf:Feature>" $extraNsAttrs
+  } catch {}
+}
+
+if ($job.borderlessOption) {
+  try {
+    $activeTicket = Apply-TicketDelta $pq $activeTicket "<psf:Feature name=""psk:PageBorderless""><psf:Option name=""$([System.Security.SecurityElement]::Escape([string]$job.borderlessOption))"" /></psf:Feature>" $extraNsAttrs
+  } catch {}
+}
+
+if ($job.collateOption) {
+  try {
+    $activeTicket = Apply-TicketDelta $pq $activeTicket "<psf:Feature name=""psk:DocumentCollate""><psf:Option name=""$([System.Security.SecurityElement]::Escape([string]$job.collateOption))"" /></psf:Feature>" $extraNsAttrs
+  } catch {}
+}
+
 # Build page images list (either pre-rendered 300+ DPI PNGs or WinRT PDF rasterization)
 $pageSpecs = @()
 if ($job.pages -and $job.pages.Count -gt 0) {
@@ -764,14 +793,27 @@ foreach ($pg in $pageSpecs) {
   $bmp.EndInit()
   $bmp.Freeze()
 
+  $scaleMode = if ($job.scaleMode) { [string]$job.scaleMode } else { 'exact100' }
+  $imgW = $wDip
+  $imgH = $hDip
+  $imgX = 0.0
+  $imgY = 0.0
+  if ($scaleMode -eq 'shrink') {
+    $padDip = 3.0 * $dipPerMm
+    $imgW = [Math]::Max(10.0, $wDip - ($padDip * 2.0))
+    $imgH = [Math]::Max(10.0, $hDip - ($padDip * 2.0))
+    $imgX = $padDip
+    $imgY = $padDip
+  }
+
   $img = New-Object System.Windows.Controls.Image
   $img.Source = $bmp
-  $img.Width = $wDip
-  $img.Height = $hDip
-  $img.Stretch = [System.Windows.Media.Stretch]::Fill
+  $img.Width = $imgW
+  $img.Height = $imgH
+  $img.Stretch = if ($scaleMode -eq 'exact100') { [System.Windows.Media.Stretch]::Fill } else { [System.Windows.Media.Stretch]::Uniform }
   [System.Windows.Media.RenderOptions]::SetBitmapScalingMode($img, [System.Windows.Media.BitmapScalingMode]::HighQuality)
-  [System.Windows.Controls.Canvas]::SetLeft($img, 0)
-  [System.Windows.Controls.Canvas]::SetTop($img, 0)
+  [System.Windows.Controls.Canvas]::SetLeft($img, $imgX)
+  [System.Windows.Controls.Canvas]::SetTop($img, $imgY)
   [void]$fixedPage.Children.Add($img)
 
   $sz = New-Object System.Windows.Size($wDip, $hDip)
@@ -879,6 +921,12 @@ export async function executeWindowsPrintJob(
     printer.paperSizes
   );
   const copies = sanitizeCopies(req.copies);
+  const resolvedDuplex: PrintDuplexMode = req.duplex === "duplex" ? "duplex" : "simplex";
+  const resolvedBorderless = req.borderless !== false;
+  const resolvedCollate = req.collate !== false;
+  const resolvedScaleMode: PrintScaleMode =
+    req.scaleMode === "fit" || req.scaleMode === "shrink" ? req.scaleMode : "exact100";
+  const numericScale = resolvedScaleMode === "shrink" ? 96 : 100;
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "sunil-print-"));
   try {
@@ -916,6 +964,10 @@ export async function executeWindowsPrintJob(
         paperSourceFeature: paperSourceMatch?.featureName ?? "psk:JobInputBin",
         qualityOption: qualityMatch?.name ?? null,
         colorOption: colorMatch?.name ?? null,
+        duplexOption: resolvedDuplex === "duplex" ? "psk:TwoSidedLongEdge" : "psk:OneSided",
+        borderlessOption: resolvedBorderless ? "psk:Borderless" : "psk:None",
+        collateOption: resolvedCollate ? "psk:Collated" : "psk:Uncollated",
+        scaleMode: resolvedScaleMode,
         paperSizeOption: paperMatch.optionName,
         isCustomPaperSize: paperMatch.isCustom,
         shortMicrons: paperMatch.shortMicrons,
@@ -937,7 +989,7 @@ export async function executeWindowsPrintJob(
       printerName: printer.name,
       pageCount: psRes.pageCount || writtenPages.length || 1,
       copies: psRes.copies || copies,
-      scale: 100,
+      scale: numericScale,
       applied: {
         mediaType: mediaMatch?.displayName ?? req.paperType ?? null,
         paperSource: paperSourceMatch?.displayName ?? req.paperSource ?? null,
@@ -945,6 +997,10 @@ export async function executeWindowsPrintJob(
         colorMode: colorMatch?.displayName ?? req.colorMode ?? null,
         paperSize: paperMatch.displayName ?? req.paperSize ?? null,
         orientation: resolvedOrientation,
+        duplex: resolvedDuplex,
+        borderless: resolvedBorderless,
+        collate: resolvedCollate,
+        scaleMode: resolvedScaleMode,
       },
     };
   } catch (err) {

@@ -43,6 +43,8 @@ import {
 } from "lucide-react";
 import {
   PrintStudioModal,
+  type PrintBrowserFallbackOptions,
+  type PrintStudioLayoutChangePayload,
   type PrintStudioSubmitPayload,
 } from "./PrintStudioModal";
 import {
@@ -54,6 +56,7 @@ import {
   loadShopPrintPreset,
   matchDriverMediaType,
   matchDriverPaperSource,
+  normalizePrintPaperSizeId,
   pickInitialPrinter,
   printSheetsViaBrowserFallback,
   saveShopPrintPreset,
@@ -399,6 +402,9 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
   const [modalSheetPages, setModalSheetPages] = useState<
     Array<{ dataUrl: string; widthMm: number; heightMm: number }>
   >([]);
+  const [isRegeneratingModalPages, setIsRegeneratingModalPages] = useState(false);
+  const modalRegenSeqRef = useRef<number>(0);
+  const isFirstModalRenderRef = useRef<boolean>(false);
   const [isSendingNativePrint, setIsSendingNativePrint] = useState(false);
   const [nativePrintError, setNativePrintError] = useState<string | null>(null);
   const [printToast, setPrintToast] = useState<string | null>(null);
@@ -1399,6 +1405,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
       if (pages.length === 0) return;
 
       if (!isMobileBrowserDevice() || (bridge.available && bridge.printers.length > 0)) {
+        isFirstModalRenderRef.current = true;
         setModalSheetPages(pages);
         setPrintModalOpen(true);
         return;
@@ -1419,6 +1426,73 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     }
   };
 
+  useEffect(() => {
+    if (!printModalOpen) return;
+    if (isFirstModalRenderRef.current) {
+      isFirstModalRenderRef.current = false;
+      return;
+    }
+    const seq = ++modalRegenSeqRef.current;
+    setIsRegeneratingModalPages(true);
+    void renderExportSheetPages()
+      .then((pages) => {
+        if (seq === modalRegenSeqRef.current && pages.length > 0) {
+          setModalSheetPages(pages);
+        }
+      })
+      .finally(() => {
+        if (seq === modalRegenSeqRef.current) {
+          setIsRegeneratingModalPages(false);
+        }
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    printModalOpen,
+    sheetSize.id,
+    orientation,
+    borderWidthPx,
+    borderColor,
+    showCuttingLines,
+    colorMode,
+    totalRequestedPhotos,
+    gapMm,
+    photoW,
+    photoH,
+  ]);
+
+  const handleModalLayoutChange = useCallback(
+    (updates: PrintStudioLayoutChangePayload) => {
+      if (updates.paperSizeId && updates.paperSizeId !== sheetSize.id) {
+        const target = SHEET_SIZES.find((s) => s.id === updates.paperSizeId);
+        if (target) {
+          onChangeConfig({ sheetSize: target });
+        }
+      }
+      if (updates.orientation && !updates.paperSizeId) {
+        setOrientation(updates.orientation);
+      }
+      if (updates.cutMarks !== undefined) {
+        onChangeConfig({ showCuttingLines: updates.cutMarks });
+      }
+      if (updates.borderless !== undefined) {
+        onChangeConfig({
+          borderWidthPx: updates.borderless ? 0 : 2,
+          borderColor: updates.borderless ? borderColor : "#000000",
+        });
+      }
+      if (updates.colorMode !== undefined) {
+        setColorMode(
+          updates.colorMode === "grayscale"
+            ? colorMode === "bw-sharp"
+              ? "bw-sharp"
+              : "bw"
+            : "color"
+        );
+      }
+    },
+    [sheetSize.id, borderColor, colorMode, onChangeConfig]
+  );
+
   const handleConfirmStudioPrint = async (payload: PrintStudioSubmitPayload) => {
     const bridge = printBridge ?? (await detectLocalPrintBridge());
     if (!bridge.available) {
@@ -1435,29 +1509,38 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
             ? "bw-sharp"
             : "bw"
           : "color";
-      const pagesToSend =
+      const allPages =
         desiredSheetMode !== colorMode || modalSheetPages.length === 0
           ? await renderExportSheetPages(desiredSheetMode)
           : modalSheetPages;
-      if (pagesToSend.length === 0) {
+      if (allPages.length === 0) {
         throw new Error("Could not render print sheet pages.");
       }
 
-      const safeW = Number(paperDetails.widthMm) || 148;
-      const safeH = Number(paperDetails.heightMm) || 105;
+      const pagesToSend =
+        payload.selectedPageIndices && payload.selectedPageIndices.length > 0
+          ? payload.selectedPageIndices.map((idx) => allPages[idx] || allPages[0]).filter(Boolean)
+          : allPages;
+
+      const safeW = Number(payload.paperWidthMm || paperDetails.widthMm) || 148;
+      const safeH = Number(payload.paperHeightMm || paperDetails.heightMm) || 105;
 
       const result = await executeNativePrintJob(bridge.baseUrl, {
         printerName: payload.printerName,
-        paperSize: sheetSize.id,
+        paperSize: payload.paperSizeId === "custom" ? sheetSize.id : payload.paperSizeId,
         widthMm: safeW,
         heightMm: safeH,
-        orientation,
+        orientation: payload.orientation,
         paperType: payload.driverMediaType,
         paperSource: payload.paperSource,
         printQuality: payload.printQuality,
         colorMode: payload.colorMode,
+        duplex: payload.duplex,
+        borderless: payload.borderless,
+        collate: payload.collate,
+        scaleMode: payload.scaleMode,
         copies: payload.copies,
-        scale: 100,
+        scale: payload.scaleMode === "shrink" ? 96 : 100,
         pages: pagesToSend,
       });
 
@@ -1469,6 +1552,8 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
           paperSource: payload.paperSource,
           printQuality: payload.printQuality,
           colorMode: payload.colorMode,
+          paperSizeId: payload.paperSizeId,
+          orientation: payload.orientation,
         });
         setSavedShopPreset(saved);
       }
@@ -1578,7 +1663,10 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     }
   };
 
-  const handleModalBrowserPrintFallback = async (chosenColorMode: PrintColorMode) => {
+  const handleModalBrowserPrintFallback = async (
+    chosenColorMode: PrintColorMode,
+    options?: PrintBrowserFallbackOptions
+  ) => {
     setPrintModalOpen(false);
     const desiredSheetMode: SheetColorMode =
       chosenColorMode === "grayscale"
@@ -1586,15 +1674,21 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
           ? "bw-sharp"
           : "bw"
         : "color";
-    const pages =
+    const allPages =
       desiredSheetMode !== colorMode || modalSheetPages.length === 0
         ? await renderExportSheetPages(desiredSheetMode)
         : modalSheetPages;
-    if (pages.length === 0) return;
+    if (allPages.length === 0) return;
+    const pages =
+      options?.selectedPageIndices && options.selectedPageIndices.length > 0
+        ? options.selectedPageIndices.map((idx) => allPages[idx] || allPages[0]).filter(Boolean)
+        : allPages;
     filePrintJobIntoReprintQueue(pages, desiredSheetMode !== "color");
     await printSheetsViaBrowserFallback({
       pages,
       title: "Print Passport Photos",
+      colorMode: chosenColorMode,
+      scaleMode: options?.scaleMode,
       onError: setStatusNotice,
     });
   };
@@ -2364,13 +2458,18 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
           paperHeightMm={paperDetails.heightMm}
           orientation={orientation}
           initialColorMode={colorMode === "color" ? "color" : "grayscale"}
+          initialPaperSizeId={normalizePrintPaperSizeId(sheetSize.id)}
+          initialCutMarks={showCuttingLines}
+          initialBorderless={borderWidthPx === 0}
+          isRegeneratingPages={isRegeneratingModalPages}
           totalPhotosCount={totalRequestedPhotos}
           photoSizeLabel={`${photoW}×${photoH} mm`}
           isSubmitting={isSendingNativePrint}
           errorMessage={nativePrintError}
           onRefreshPrinters={handleRefreshPrinters}
           onConfirmPrint={handleConfirmStudioPrint}
-          onBrowserPrintFallback={(mode) => void handleModalBrowserPrintFallback(mode)}
+          onBrowserPrintFallback={(mode, opts) => void handleModalBrowserPrintFallback(mode, opts)}
+          onSheetLayoutChange={handleModalLayoutChange}
           onClose={() => {
             if (!isSendingNativePrint) setPrintModalOpen(false);
           }}

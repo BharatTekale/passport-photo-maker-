@@ -19,7 +19,10 @@ import {
   matchDriverPaperSizeLabel,
   matchDriverPaperSource,
   matchDriverQualityLabel,
+  normalizePrintPaperSizeId,
+  parsePageRangeIndices,
   pickInitialPrinter,
+  resolvePrintDimensionsMm,
   type WindowsPrinterInfo,
 } from "../localPrintBridge";
 
@@ -191,5 +194,36 @@ describe("client localPrintBridge helpers", () => {
     expect(matchDriverQualityLabel("best", HP_QUALITIES)).toBe("Best");
     expect(UNIVERSAL_FALLBACK_MEDIA_TYPES.some((m) => /HP Glossy/i.test(m.displayName))).toBe(true);
     expect(UNIVERSAL_FALLBACK_PAPER_SOURCES.some((s) => /Main Tray/i.test(s.displayName))).toBe(true);
+  });
+
+  it("normalizes standard paper sizes, flips dimensions cleanly, and parses page ranges", () => {
+    expect(normalizePrintPaperSizeId("4×6 Photo")).toBe("4x6");
+    expect(normalizePrintPaperSizeId("A6")).toBe("a6");
+    expect(normalizePrintPaperSizeId("A4")).toBe("a4");
+
+    expect(resolvePrintDimensionsMm("a6", "landscape")).toEqual({
+      shortName: "A6",
+      widthMm: 148,
+      heightMm: 105,
+    });
+    expect(resolvePrintDimensionsMm("a6", "portrait")).toEqual({
+      shortName: "A6",
+      widthMm: 105,
+      heightMm: 148,
+    });
+    expect(resolvePrintDimensionsMm("4x6", "landscape")).toEqual({
+      shortName: "4×6",
+      widthMm: 152,
+      heightMm: 102,
+    });
+    expect(resolvePrintDimensionsMm("a4", "portrait")).toEqual({
+      shortName: "A4",
+      widthMm: 210,
+      heightMm: 297,
+    });
+
+    expect(parsePageRangeIndices("1-3, 5", 6)).toEqual([0, 1, 2, 4]);
+    expect(parsePageRangeIndices("2", 4)).toEqual([1]);
+    expect(parsePageRangeIndices("bad-input", 3)).toEqual([0]);
   });
 });
