@@ -16,6 +16,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "verify": "tsx scripts/verify-studio-math.ts",
+    "generate:icons": "node scripts/generate-favicon.mjs",
     "test:unit": "vitest run",
     "test:e2e": "playwright test",
     "test": "npm run test:unit && npm run verify",

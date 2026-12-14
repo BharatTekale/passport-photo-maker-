@@ -114,6 +114,28 @@ Notes:
 - `public/mediapipe/` and `public/assets/aistudio/` are intentionally **not** in the repo. MediaPipe
   WASM and the portrait model load from pinned CDNs and are cached by the service worker; the first
   background-removal run needs a network connection.
+- Installed-app icons: `public/favicon.ico` is generated from `public/pwa-512x512.png`
+  (`npm run generate:icons`). Windows builds the desktop/taskbar icon from the manifest icons **once**
+  and then caches it, so after an icon change bump `ICON_VERSION` in `vite.config.ts` (and the `?v=`
+  values in `index.html`) and re-install the app: see "Desktop icon kept the old / blank image" below.
+
+### Desktop icon kept the old / blank image (Windows)
+
+Chrome/Edge store the installed PWA icon in the profile (`…\User Data\<Profile>\Web Applications\_crx_*\*.ico`)
+and Windows caches that `.ico` path in its shell icon cache
+(`%LOCALAPPDATA%\Microsoft\Windows\Explorer\iconcache_*.db`). A fresh deploy alone will **not** repaint an
+existing shortcut — the `.ico` itself is usually already correct.
+
+1. Re-install the app (Chrome: `chrome://apps` → right-click → *Remove from Chrome*, then *Install app* on
+   the site). The install folder is under `…\Chrome\User Data\<Profile>\Web Applications\_crx_*` — with
+   several Chrome profiles, check the one the app was installed from (`chrome://version` shows the
+   profile path).
+2. Rebuild the shell cache: `powershell -ExecutionPolicy Bypass -File scripts/refresh-windows-icon-cache.ps1`
+   (restarts Explorer twice; open apps stay running), or manually `ie4uinit.exe -show` after clearing
+   `iconcache_*.db`.
+3. Verify: right-click the shortcut → Properties → *Change Icon* should list the current artwork.
+
+Also fine to just wait: Windows eventually rebuilds the cache on its own after a few sign-ins.
 
 ---
 

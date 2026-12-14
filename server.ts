@@ -939,12 +939,29 @@ async function startServer() {
     app.use(
       express.static(distPath, {
         setHeaders(res, filePath) {
-          if (filePath.endsWith("index.html") || filePath.endsWith("sw.js")) {
+          if (
+            filePath.endsWith("index.html") ||
+            filePath.endsWith("sw.js") ||
+            filePath.endsWith("favicon.ico") ||
+            filePath.endsWith("manifest.webmanifest")
+          ) {
             res.setHeader("Cache-Control", "no-cache");
           }
         },
       })
     );
+    // A request that still looks like a static file (it has a file extension) is
+    // a genuinely missing asset — never rewrite it to the SPA HTML. Browsers,
+    // Windows shell and Chrome's PWA installer ask for things like
+    // /favicon.ico, /apple-touch-icon-precomposed.png or an old hashed chunk;
+    // answering 200 + HTML makes them cache an unusable "icon" and the desktop
+    // shortcut then shows a blank/generic icon.
+    app.use((req: Request, res: Response, next) => {
+      if (req.method !== "GET" && req.method !== "HEAD") return next();
+      if (!/\.[a-z0-9]{1,8}$/i.test(req.path)) return next();
+      res.setHeader("Cache-Control", "no-cache");
+      res.status(404).type("text/plain").send("Not found");
+    });
     // Express 5 wildcard syntax; `{*splat}` also covers the bare `/` route.
     app.get("/{*splat}", (_req: Request, res: Response) => {
       res.setHeader("Cache-Control", "no-cache");

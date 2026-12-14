@@ -38,6 +38,20 @@ test("manifest is installable and declares icons + shortcuts", async ({ request 
   expect((manifest.shortcuts ?? []).length).toBeGreaterThanOrEqual(3);
 });
 
+test("favicon.ico is a real icon so Windows shortcuts get an app icon", async ({ request }) => {
+  // Regression guard: /favicon.ico used to fall through to the SPA and answer
+  // 200 + text/html, which makes Windows/Chrome cache a broken icon.
+  const res = await request.get("/favicon.ico");
+  expect(res.status()).toBe(200);
+  expect(res.headers()["content-type"]).toContain("image");
+  const body = await res.body();
+  expect(body.subarray(0, 4).toString("hex")).toBe("00000100");
+  expect(body.length).toBeGreaterThan(10_000);
+
+  const missing = await request.get("/apple-touch-icon-precomposed.png");
+  expect(missing.status()).toBe(404);
+});
+
 test("offline shell is served from cache after warm-up", async ({ page, context }) => {
   await page.goto("/");
   await page.waitForFunction(() => navigator.serviceWorker.ready.then(() => true), null, {

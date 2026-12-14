@@ -4,6 +4,12 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
+// Bump this whenever the icon artwork changes. Chrome caches installed-app icons
+// by URL, so a new query string is what makes Windows regenerate the desktop
+// shortcut / taskbar .ico instead of keeping the previous (or a blank) icon.
+const ICON_VERSION = 'v=2';
+const icon = (file: string) => `/${file}?${ICON_VERSION}`;
+
 export default defineConfig(() => {
   return {
     plugins: [
@@ -11,7 +17,7 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'prompt',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        includeAssets: ['favicon.ico', 'icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
           name: 'Passport Photo Maker & PDF Studio',
@@ -24,19 +30,19 @@ export default defineConfig(() => {
           scope: '/',
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: icon('pwa-192x192.png'),
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: icon('pwa-512x512.png'),
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: icon('pwa-maskable-512x512.png'),
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
@@ -48,28 +54,28 @@ export default defineConfig(() => {
               short_name: 'Passport',
               description: 'Crop, change background & print 300 DPI passport sheets',
               url: '/?tool=passport',
-              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+              icons: [{ src: icon('pwa-192x192.png'), sizes: '192x192', type: 'image/png' }],
             },
             {
               name: 'ID Card & Doc Scanner',
               short_name: 'ID & Scan',
               description: 'Aadhaar, PAN, Voter PVC cards & A4 document scanner',
               url: '/?tool=id-scan',
-              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+              icons: [{ src: icon('pwa-192x192.png'), sizes: '192x192', type: 'image/png' }],
             },
             {
               name: 'Complete PDF Suite',
               short_name: 'PDF Suite',
               description: 'Edit, merge, split, compress & verify e-Aadhaar PDFs',
               url: '/?tool=pdf',
-              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+              icons: [{ src: icon('pwa-192x192.png'), sizes: '192x192', type: 'image/png' }],
             },
             {
               name: 'Image KB Compressor',
               short_name: 'Compress',
               description: 'Resize photos to exact Govt form KB limits',
               url: '/?tool=compress',
-              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+              icons: [{ src: icon('pwa-192x192.png'), sizes: '192x192', type: 'image/png' }],
             },
           ],
         },
