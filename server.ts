@@ -12,6 +12,12 @@ import zlib from "zlib";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, ThinkingLevel, type GenerateContentResponse } from "@google/genai";
 import dotenv from "dotenv";
+import {
+  PrintBridgeError,
+  executeWindowsPrintJob,
+  getWindowsPrinters,
+  openWindowsPrinterProperties,
+} from "./server/windowsPrint";
 
 // Load environment variables
 dotenv.config();
@@ -273,7 +279,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
       "font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net",
       "img-src 'self' data: blob:",
       "media-src 'self' blob: data:",
-      "connect-src 'self' blob: data: https://cdn.jsdelivr.net https://unpkg.com https://storage.googleapis.com https://tessdata.projectnaptha.com https://fonts.googleapis.com https://fonts.gstatic.com",
+      "connect-src 'self' blob: data: http://127.0.0.1:3100 http://localhost:3100 http://127.0.0.1:3000 http://localhost:3000 https://cdn.jsdelivr.net https://unpkg.com https://storage.googleapis.com https://tessdata.projectnaptha.com https://fonts.googleapis.com https://fonts.gstatic.com",
       "frame-src 'self' blob: data:",
       "manifest-src 'self'",
       "object-src 'none'",
@@ -885,6 +891,97 @@ Rules:
   } catch (error) {
     console.error("AI HD OCR failed:", error);
     res.status(getGeminiErrorStatus(error)).json({ error: formatGeminiError(error) });
+  }
+});
+
+// Local Windows Print Bridge CORS + Private Network Access support
+const ALLOWED_PRINT_ORIGIN_RE =
+  /^(?:https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?|https:\/\/[a-z0-9-]+\.onrender\.com)$/i;
+
+app.use("/api/print", (req: Request, res: Response, next: NextFunction) => {
+  const origin = String(req.headers.origin || "").trim();
+  if (origin && ALLOWED_PRINT_ORIGIN_RE.test(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Vary", "Origin");
+  }
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  res.setHeader("Access-Control-Allow-Private-Network", "true");
+  if (req.method === "OPTIONS") {
+    res.status(204).end();
+    return;
+  }
+  next();
+});
+
+// API: Enumerate Windows installed printers & driver capabilities (Paper Types, Qualities, Sizes)
+app.get("/api/print/printers", async (_req: Request, res: Response) => {
+  try {
+    const result = await getWindowsPrinters();
+    res.json(result);
+  } catch (error) {
+    if (error instanceof PrintBridgeError) {
+      res.status(error.statusCode).json({ error: error.message, code: error.code });
+      return;
+    }
+    res.status(500).json({
+      error: `Failed to query installed printers: ${errorMessage(error)}`,
+      code: "PRINTER_ENUM_FAILED",
+    });
+  }
+});
+
+// API: Launch native Windows Printer Preferences / Driver Properties dialog
+app.post("/api/print/open-driver-properties", async (req: Request, res: Response) => {
+  try {
+    const printerName = typeof req.body?.printerName === "string" ? req.body.printerName : "";
+    const result = await openWindowsPrinterProperties(printerName);
+    res.json(result);
+  } catch (error) {
+    if (error instanceof PrintBridgeError) {
+      res.status(error.statusCode).json({ error: error.message, code: error.code });
+      return;
+    }
+    res.status(500).json({
+      error: `Could not open printer driver properties: ${errorMessage(error)}`,
+      code: "DRIVER_UI_FAILED",
+    });
+  }
+});
+
+// API: Execute direct 100%-scale print job via Windows print spooler with exact PrintTicket media/quality
+app.post("/api/print/execute", async (req: Request, res: Response) => {
+  try {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const result = await executeWindowsPrintJob({
+      printerName: typeof body.printerName === "string" ? body.printerName : "",
+      paperSize: typeof body.paperSize === "string" ? body.paperSize : undefined,
+      widthMm: typeof body.widthMm === "number" ? body.widthMm : undefined,
+      heightMm: typeof body.heightMm === "number" ? body.heightMm : undefined,
+      orientation:
+        body.orientation === "landscape" || body.orientation === "portrait"
+          ? body.orientation
+          : undefined,
+      paperType: typeof body.paperType === "string" ? body.paperType : undefined,
+      printQuality: typeof body.printQuality === "string" ? body.printQuality : undefined,
+      colorMode: typeof body.colorMode === "string" ? body.colorMode : undefined,
+      copies: typeof body.copies === "number" ? body.copies : Number(body.copies),
+      scale: 100,
+      pages: Array.isArray(body.pages)
+        ? (body.pages as Array<{ dataUrl: string; widthMm: number; heightMm: number }>)
+        : undefined,
+      pdfBase64: typeof body.pdfBase64 === "string" ? body.pdfBase64 : undefined,
+    });
+    res.json(result);
+  } catch (error) {
+    if (error instanceof PrintBridgeError) {
+      res.status(error.statusCode).json({ error: error.message, code: error.code });
+      return;
+    }
+    res.status(500).json({
+      error: `Direct print failed: ${errorMessage(error)}`,
+      code: "PRINT_EXEC_FAILED",
+    });
   }
 });
 

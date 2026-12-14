@@ -38,7 +38,26 @@ import {
   Loader2,
   Sparkles,
   Pencil,
+  Zap,
+  CheckCircle2,
 } from "lucide-react";
+import {
+  PrintStudioModal,
+  type PrintStudioSubmitPayload,
+} from "./PrintStudioModal";
+import {
+  PAPER_TYPE_QUICK_PILLS,
+  PRINT_QUALITY_PILLS,
+  detectLocalPrintBridge,
+  executeNativePrintJob,
+  loadShopPrintPreset,
+  matchDriverMediaType,
+  pickInitialPrinter,
+  printSheetsViaBrowserFallback,
+  saveShopPrintPreset,
+  type LocalPrintBridgeDiscovery,
+  type ShopPrintPreset,
+} from "../utils/localPrintBridge";
 import {
   AddPhotoQuickCropModal,
   type QuickCropAddPayload,
@@ -369,6 +388,33 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
   const [quickCropQueue, setQuickCropQueue] = useState<string[]>([]);
   const [quickCropActive, setQuickCropActive] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [printBridge, setPrintBridge] = useState<LocalPrintBridgeDiscovery | null>(null);
+  const [savedShopPreset, setSavedShopPreset] = useState<ShopPrintPreset | null>(() =>
+    loadShopPrintPreset()
+  );
+  const [printModalOpen, setPrintModalOpen] = useState(false);
+  const [modalSheetPages, setModalSheetPages] = useState<
+    Array<{ dataUrl: string; widthMm: number; heightMm: number }>
+  >([]);
+  const [isSendingNativePrint, setIsSendingNativePrint] = useState(false);
+  const [nativePrintError, setNativePrintError] = useState<string | null>(null);
+  const [printToast, setPrintToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void detectLocalPrintBridge().then((info) => {
+      if (active) setPrintBridge(info);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!printToast) return;
+    const timer = window.setTimeout(() => setPrintToast(null), 5500);
+    return () => window.clearTimeout(timer);
+  }, [printToast]);
 
   useEffect(() => {
     if (exportMode !== "preview") return;
@@ -1011,8 +1057,9 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
   const drawSheetOnCanvas = async (options: {
     mode: "proof" | "export";
     pageIndex?: number;
+    colorModeOverride?: SheetColorMode;
   }): Promise<HTMLCanvasElement | null> => {
-    const { mode, pageIndex = safePageIndex } = options;
+    const { mode, pageIndex = safePageIndex, colorModeOverride } = options;
     const isHighResExport = mode === "export";
     const canvas = isHighResExport
       ? document.createElement("canvas")
@@ -1101,10 +1148,11 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
         ? Math.min(minTopMarginMm * pxPerMm, Math.max(0, (canvasHeight - gridHeight) / 2))
         : (canvasHeight - gridHeight) / 2) + calibShiftY;
 
+    const effectiveColorMode = colorModeOverride ?? colorMode;
     const toneFilter =
-      colorMode === "bw"
+      effectiveColorMode === "bw"
         ? "grayscale(100%)"
-        : colorMode === "bw-sharp"
+        : effectiveColorMode === "bw-sharp"
         ? "grayscale(100%) contrast(116%) brightness(103%)"
         : "none";
 
@@ -1277,6 +1325,60 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     }
   };
 
+  const renderExportSheetPages = async (
+    colorModeOverride?: SheetColorMode
+  ): Promise<Array<{ dataUrl: string; widthMm: number; heightMm: number }>> => {
+    const safeW = Number(paperDetails.widthMm) || 148;
+    const safeH = Number(paperDetails.heightMm) || 105;
+    const pages: Array<{ dataUrl: string; widthMm: number; heightMm: number }> = [];
+    for (let p = 0; p < totalSheets; p++) {
+      const exportCanvas = await drawSheetOnCanvas({
+        mode: "export",
+        pageIndex: p,
+        colorModeOverride,
+      });
+      if (exportCanvas) {
+        pages.push({
+          dataUrl: exportCanvas.toDataURL("image/png"),
+          widthMm: safeW,
+          heightMm: safeH,
+        });
+      }
+    }
+    return pages;
+  };
+
+  const filePrintJobIntoReprintQueue = (
+    pages: Array<{ dataUrl: string; widthMm: number; heightMm: number }>,
+    isBw: boolean
+  ) => {
+    if (pages.length === 0) return;
+    const pagesTag = totalSheets > 1 ? `_${totalSheets}sheets` : "";
+    const toneSuffix = isBw ? "_BW" : "";
+    const printFilename = `PassportSheet_${sheetSize.id.toUpperCase()}_${totalRequestedPhotos}photos${pagesTag}${toneSuffix}_PrintReady.pdf`;
+    void buildSheetPdfBlob(pages)
+      .then((blob) =>
+        saveReprintJob({
+          category: "passport-sheet",
+          title: `Passport Sheet (${totalRequestedPhotos} photos)`,
+          subtitle: `${paperDetails.shortName} · ${totalSheets} ${
+            totalSheets === 1 ? "page" : "pages"
+          }`,
+          filename: printFilename,
+          mimeType: "application/pdf",
+          blob,
+        })
+      )
+      .catch(() => {
+        // Reprint filing is non-fatal; printing still proceeds.
+      });
+  };
+
+  const handleRefreshPrinters = async () => {
+    const next = await detectLocalPrintBridge(true);
+    setPrintBridge(next);
+  };
+
   const handlePrint = async () => {
     if (totalRequestedPhotos === 0) {
       setStatusNotice("Please set at least 1 copy before printing.");
@@ -1284,138 +1386,198 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     }
     setIsGenerating(true);
     setStatusNotice(null);
+    setNativePrintError(null);
     try {
-      const pageUrls: string[] = [];
-      for (let p = 0; p < totalSheets; p++) {
-        const exportCanvas = await drawSheetOnCanvas({ mode: "export", pageIndex: p });
-        if (exportCanvas) {
-          pageUrls.push(exportCanvas.toDataURL("image/png"));
-        }
-      }
-      if (pageUrls.length === 0) return;
+      const [bridge, pages] = await Promise.all([
+        printBridge ? Promise.resolve(printBridge) : detectLocalPrintBridge(),
+        renderExportSheetPages(),
+      ]);
+      if (!printBridge) setPrintBridge(bridge);
+      if (pages.length === 0) return;
 
-      const safeW = Number(paperDetails.widthMm) || 148;
-      const safeH = Number(paperDetails.heightMm) || 105;
-
-      // Keep a local copy of every direct print so it can be reprinted in 1 click
-      // from the home dashboard and the top-bar Reprints queue.
-      const pagesTag = totalSheets > 1 ? `_${totalSheets}sheets` : "";
-      const toneSuffix = colorMode !== "color" ? "_BW" : "";
-      const printFilename = `PassportSheet_${sheetSize.id.toUpperCase()}_${totalRequestedPhotos}photos${pagesTag}${toneSuffix}_PrintReady.pdf`;
-      void buildSheetPdfBlob(
-        pageUrls.map((dataUrl) => ({
-          dataUrl,
-          widthMm: safeW,
-          heightMm: safeH,
-        }))
-      )
-        .then((blob) =>
-          saveReprintJob({
-            category: "passport-sheet",
-            title: `Passport Sheet (${totalRequestedPhotos} photos)`,
-            subtitle: `${paperDetails.shortName} · ${totalSheets} ${
-              totalSheets === 1 ? "page" : "pages"
-            }`,
-            filename: printFilename,
-            mimeType: "application/pdf",
-            blob,
-          })
-        )
-        .catch(() => {
-          // Reprint filing is non-fatal; the printer dialog still proceeds.
-        });
-
-      const iframe = document.createElement("iframe");
-      iframe.setAttribute("aria-hidden", "true");
-      iframe.style.position = "fixed";
-      iframe.style.left = "-9999px";
-      iframe.style.top = "-9999px";
-      iframe.style.width = `${safeW}mm`;
-      iframe.style.height = `${safeH}mm`;
-      iframe.style.opacity = "0";
-      iframe.style.pointerEvents = "none";
-      iframe.style.border = "0";
-      document.body.appendChild(iframe);
-
-      const doc = iframe.contentWindow?.document;
-      if (!doc || !iframe.contentWindow) {
-        document.body.removeChild(iframe);
-        setStatusNotice(
-          "Direct print is restricted by your browser. Download the Print-Ready PDF to print at 100% scale."
-        );
-        setIsGenerating(false);
+      if (bridge.available && bridge.printers.length > 0) {
+        setModalSheetPages(pages);
+        setPrintModalOpen(true);
         return;
       }
 
-      doc.head.replaceChildren();
-      doc.body.replaceChildren();
-
-      const titleEl = doc.createElement("title");
-      titleEl.textContent = "Print Passport Photos";
-      doc.head.appendChild(titleEl);
-
-      const styleEl = doc.createElement("style");
-      styleEl.textContent = `
-        @page { size: ${safeW}mm ${safeH}mm; margin: 0; }
-        html, body { margin: 0; padding: 0; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-        .sheet-page { width: ${safeW}mm; height: ${safeH}mm; page-break-after: always; break-after: page; overflow: hidden; }
-        .sheet-page:last-child { page-break-after: auto; break-after: auto; }
-        .sheet-page img { display: block; width: ${safeW}mm; height: ${safeH}mm; object-fit: contain; }
-      `;
-      doc.head.appendChild(styleEl);
-
-      const imgElements: HTMLImageElement[] = [];
-      pageUrls.forEach((imgUrl, idx) => {
-        const wrapper = doc.createElement("div");
-        wrapper.className = "sheet-page";
-        const imgEl = doc.createElement("img");
-        imgEl.alt = `Passport photo print sheet ${idx + 1}`;
-        imgEl.src = imgUrl;
-        wrapper.appendChild(imgEl);
-        doc.body.appendChild(wrapper);
-        imgElements.push(imgEl);
+      // Graceful browser fallback on Mobile / non-Windows / remote host without local bridge
+      filePrintJobIntoReprintQueue(pages, colorMode !== "color");
+      await printSheetsViaBrowserFallback({
+        pages,
+        title: "Print Passport Photos",
+        onError: setStatusNotice,
       });
-
-      const waitImages = Promise.all(
-        imgElements.map((imgEl) =>
-          imgEl.complete
-            ? Promise.resolve()
-            : new Promise<void>((res) => {
-                imgEl.onload = () => res();
-                imgEl.onerror = () => res();
-              })
-        )
-      );
-
-      await waitImages;
-      let cleaned = false;
-      let fallbackTimer = 0;
-      const cleanup = () => {
-        if (cleaned) return;
-        cleaned = true;
-        window.clearTimeout(fallbackTimer);
-        window.setTimeout(() => {
-          if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-        }, 500);
-      };
-
-      window.setTimeout(() => {
-        try {
-          iframe.contentWindow?.addEventListener("afterprint", cleanup, { once: true });
-          iframe.contentWindow?.focus();
-          iframe.contentWindow?.print();
-          fallbackTimer = window.setTimeout(cleanup, 60_000);
-        } catch {
-          setStatusNotice("Could not launch print dialog. Use Print-Ready PDF download instead.");
-          cleanup();
-        }
-      }, 120);
     } catch (err) {
       console.error(err);
       setStatusNotice("Could not prepare print sheet. Try Download Print-Ready PDF.");
     } finally {
       setIsGenerating(false);
     }
+  };
+
+  const handleConfirmStudioPrint = async (payload: PrintStudioSubmitPayload) => {
+    const bridge = printBridge ?? (await detectLocalPrintBridge());
+    if (!bridge.available) {
+      setNativePrintError("Local Windows Print Bridge became unreachable.");
+      return;
+    }
+    setIsSendingNativePrint(true);
+    setNativePrintError(null);
+    setStatusNotice(null);
+    try {
+      const desiredSheetMode: SheetColorMode =
+        payload.colorMode === "grayscale"
+          ? colorMode === "bw-sharp"
+            ? "bw-sharp"
+            : "bw"
+          : "color";
+      const pagesToSend =
+        desiredSheetMode !== colorMode || modalSheetPages.length === 0
+          ? await renderExportSheetPages(desiredSheetMode)
+          : modalSheetPages;
+      if (pagesToSend.length === 0) {
+        throw new Error("Could not render print sheet pages.");
+      }
+
+      const safeW = Number(paperDetails.widthMm) || 148;
+      const safeH = Number(paperDetails.heightMm) || 105;
+
+      const result = await executeNativePrintJob(bridge.baseUrl, {
+        printerName: payload.printerName,
+        paperSize: sheetSize.id,
+        widthMm: safeW,
+        heightMm: safeH,
+        orientation,
+        paperType: payload.driverMediaType,
+        printQuality: payload.printQuality,
+        colorMode: payload.colorMode,
+        copies: payload.copies,
+        scale: 100,
+        pages: pagesToSend,
+      });
+
+      if (payload.rememberDefault) {
+        const saved = saveShopPrintPreset({
+          printerName: payload.printerName,
+          paperTypePreset: payload.paperTypePreset,
+          driverMediaType: payload.driverMediaType,
+          printQuality: payload.printQuality,
+          colorMode: payload.colorMode,
+        });
+        setSavedShopPreset(saved);
+      }
+
+      filePrintJobIntoReprintQueue(pagesToSend, desiredSheetMode !== "color");
+      const qualityShort =
+        PRINT_QUALITY_PILLS.find((q) => q.id === payload.printQuality)?.shortLabel || "Best";
+      const paperShort = paperDetails.shortName.replace(/\s*Photo$/i, "");
+      const mediaShort =
+        PAPER_TYPE_QUICK_PILLS.find((p) => p.id === payload.paperTypePreset)?.shortLabel ||
+        payload.paperTypeDisplay;
+      setPrintModalOpen(false);
+      setPrintToast(
+        `Sent to ${result.printerName} (${paperShort} • ${mediaShort} • ${qualityShort}${
+          result.copies > 1 ? ` • ${result.copies} copies` : ""
+        })`
+      );
+    } catch (err) {
+      setNativePrintError(
+        err instanceof Error ? err.message : "Failed to send job to Windows printer."
+      );
+    } finally {
+      setIsSendingNativePrint(false);
+    }
+  };
+
+  const handleQuickPrint = async () => {
+    if (totalRequestedPhotos === 0) {
+      setStatusNotice("Please set at least 1 copy before printing.");
+      return;
+    }
+    const bridge = printBridge ?? (await detectLocalPrintBridge());
+    if (!bridge.available || bridge.printers.length === 0) {
+      await handlePrint();
+      return;
+    }
+
+    const preset = savedShopPreset;
+    const targetPrinter = pickInitialPrinter(bridge.printers, bridge.defaultPrinter, preset);
+    if (!targetPrinter) {
+      await handlePrint();
+      return;
+    }
+
+    setIsGenerating(true);
+    setStatusNotice(null);
+    setNativePrintError(null);
+    try {
+      const effectiveColorMode: "color" | "grayscale" =
+        preset?.colorMode || (colorMode === "color" ? "color" : "grayscale");
+      const desiredSheetMode: SheetColorMode =
+        effectiveColorMode === "grayscale"
+          ? colorMode === "bw-sharp"
+            ? "bw-sharp"
+            : "bw"
+          : "color";
+      const pages = await renderExportSheetPages(desiredSheetMode);
+      if (pages.length === 0) return;
+
+      const paperPreset = preset?.paperTypePreset || "glossy";
+      const driverMedia = matchDriverMediaType(
+        paperPreset,
+        targetPrinter.mediaTypes,
+        preset?.driverMediaType
+      );
+      const quality = preset?.printQuality || "best";
+      const safeW = Number(paperDetails.widthMm) || 148;
+      const safeH = Number(paperDetails.heightMm) || 105;
+
+      try {
+        const result = await executeNativePrintJob(bridge.baseUrl, {
+          printerName: targetPrinter.name,
+          paperSize: sheetSize.id,
+          widthMm: safeW,
+          heightMm: safeH,
+          orientation,
+          paperType: driverMedia,
+          printQuality: quality,
+          colorMode: effectiveColorMode,
+          copies: 1,
+          scale: 100,
+          pages,
+        });
+
+        filePrintJobIntoReprintQueue(pages, desiredSheetMode !== "color");
+        const qualityShort =
+          PRINT_QUALITY_PILLS.find((q) => q.id === quality)?.shortLabel || "Best";
+        const paperShort = paperDetails.shortName.replace(/\s*Photo$/i, "");
+        const mediaShort =
+          PAPER_TYPE_QUICK_PILLS.find((p) => p.id === paperPreset)?.shortLabel || driverMedia;
+        setPrintToast(`Sent to ${result.printerName} (${paperShort} • ${mediaShort} • ${qualityShort})`);
+      } catch (err) {
+        // Open Print Studio modal with the rendered pages and error so user can recover in 1 click
+        setModalSheetPages(pages);
+        setNativePrintError(
+          err instanceof Error ? err.message : "Quick Print failed. Please check printer."
+        );
+        setPrintModalOpen(true);
+      }
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const handleModalBrowserPrintFallback = () => {
+    setPrintModalOpen(false);
+    const pages = modalSheetPages;
+    if (pages.length === 0) return;
+    filePrintJobIntoReprintQueue(pages, colorMode !== "color");
+    void printSheetsViaBrowserFallback({
+      pages,
+      title: "Print Passport Photos",
+      onError: setStatusNotice,
+    });
   };
 
   const primarySheetPhoto =
@@ -2053,8 +2215,29 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
           </div>
         </div>
 
-        {/* Pinned Print Preview Footer: Scale Tip + Direct Print / PDF / PNG */}
+        {/* Pinned Print Preview Footer: Scale Tip + Direct Print / Quick Print / PDF */}
         <div className="px-4 py-2.5 bg-slate-50/90 dark:bg-zinc-900 border-t border-slate-100 dark:border-zinc-800 shrink-0 space-y-2">
+          {printToast && (
+            <div
+              role="status"
+              data-testid="print-success-toast"
+              className="px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 text-[11px] text-emerald-800 dark:text-emerald-300 font-semibold flex items-center justify-between gap-2"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>{printToast}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setPrintToast(null)}
+                aria-label="Dismiss print confirmation"
+                className="text-emerald-700 dark:text-emerald-300 hover:opacity-75 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
           {statusNotice && (
             <div className="px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 text-[11px] text-amber-800 dark:text-amber-300 font-medium">
               {statusNotice}
@@ -2072,7 +2255,25 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                 <span>Back to Crop</span>
               </button>
               <span className="truncate hidden md:inline">
-                Tip: Printer dialog me Scale <strong className="text-slate-700 dark:text-zinc-200">100% (Actual Size)</strong> aur Margins <strong className="text-slate-700 dark:text-zinc-200">None</strong> rakhen for exact {photoW}×{photoH} mm print.
+                {printBridge?.available ? (
+                  <>
+                    Direct PC Print Ready ·{" "}
+                    <strong className="text-slate-700 dark:text-zinc-200">
+                      100% Exact Scale
+                    </strong>{" "}
+                    with Glossy/Photo Paper Type
+                  </>
+                ) : (
+                  <>
+                    Tip: Printer dialog me Scale{" "}
+                    <strong className="text-slate-700 dark:text-zinc-200">
+                      100% (Actual Size)
+                    </strong>{" "}
+                    aur Margins{" "}
+                    <strong className="text-slate-700 dark:text-zinc-200">None</strong> rakhen for
+                    exact {photoW}×{photoH} mm print.
+                  </>
+                )}
               </span>
             </div>
 
@@ -2093,6 +2294,19 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                 </span>
               </button>
 
+              {printBridge?.available && savedShopPreset && (
+                <button
+                  type="button"
+                  disabled={isGenerating || isSendingNativePrint || totalRequestedPhotos === 0}
+                  onClick={() => void handleQuickPrint()}
+                  title={`1-click print using saved shop preset: ${savedShopPreset.printerName} · ${savedShopPreset.paperTypePreset} · ${savedShopPreset.printQuality}`}
+                  className="py-2 px-3 rounded-xl border border-amber-500/50 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-amber-900 dark:text-amber-200 font-bold text-xs shadow-xs flex items-center justify-center gap-1 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
+                >
+                  <Zap className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <span>Quick Print</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 disabled={isGenerating || totalRequestedPhotos === 0}
@@ -2105,6 +2319,32 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
             </div>
           </div>
         </div>
+
+        {printBridge?.available && (
+          <PrintStudioModal
+            isOpen={printModalOpen}
+            bridgeBaseUrl={printBridge.baseUrl}
+            printers={printBridge.printers}
+            defaultPrinter={printBridge.defaultPrinter}
+            savedPreset={savedShopPreset}
+            sheetPages={modalSheetPages}
+            paperShortName={paperDetails.shortName}
+            paperWidthMm={paperDetails.widthMm}
+            paperHeightMm={paperDetails.heightMm}
+            orientation={orientation}
+            initialColorMode={colorMode === "color" ? "color" : "grayscale"}
+            totalPhotosCount={totalRequestedPhotos}
+            photoSizeLabel={`${photoW}×${photoH} mm`}
+            isSubmitting={isSendingNativePrint}
+            errorMessage={nativePrintError}
+            onRefreshPrinters={handleRefreshPrinters}
+            onConfirmPrint={handleConfirmStudioPrint}
+            onBrowserPrintFallback={handleModalBrowserPrintFallback}
+            onClose={() => {
+              if (!isSendingNativePrint) setPrintModalOpen(false);
+            }}
+          />
+        )}
 
         {quickCropActive && (
           <AddPhotoQuickCropModal

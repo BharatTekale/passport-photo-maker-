@@ -195,3 +195,148 @@ test("2-step 1-click print preview, header re-entry, border options & multi-phot
   );
   expect(real).toEqual([]);
 });
+
+test("print studio modal: printer selection, glossy paper type, quality, shop default & quick print", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error") errors.push(msg.text());
+  });
+  page.on("pageerror", (err) => errors.push(String(err)));
+
+  const executedJobs: Array<Record<string, unknown>> = [];
+
+  await page.route("**/api/print/printers", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        supported: true,
+        platform: "win32",
+        defaultPrinter: "HP Smart Tank 520_540",
+        printers: [
+          {
+            name: "HP Smart Tank 520_540",
+            isDefault: true,
+            driverName: "HP Smart Tank 520-540 series",
+            portName: "USB001",
+            status: "Ready",
+            isOffline: false,
+            isPaperOut: false,
+            hasError: false,
+            isVirtual: false,
+            mediaTypes: [
+              { name: "psk:Plain", displayName: "Plain Paper" },
+              { name: "ns0000:HP_PHOTO", displayName: "HP Photo Papers" },
+              {
+                name: "ns0000:HP_GLOSSY",
+                displayName: "HP Glossy Brochure or Professional Paper",
+              },
+              {
+                name: "ns0000:HP_MATTE",
+                displayName: "HP Matte Brochure or Professional Paper",
+              },
+            ],
+            paperSizes: [
+              { name: "psk:ISOA6", displayName: "A6", widthMm: 105, heightMm: 148 },
+              { name: "psk:ISOA4", displayName: "A4", widthMm: 210, heightMm: 297 },
+            ],
+            qualities: [
+              { name: "psk:Draft", displayName: "Fast Draft" },
+              { name: "psk:Normal", displayName: "Normal" },
+              { name: "psk:High", displayName: "Best" },
+            ],
+            colorModes: [
+              { name: "psk:Color", displayName: "Color" },
+              { name: "psk:Grayscale", displayName: "Grayscale" },
+            ],
+          },
+        ],
+      }),
+    });
+  });
+
+  await page.route("**/api/print/execute", async (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    executedJobs.push(body);
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        ok: true,
+        printerName: String(body.printerName || "HP Smart Tank 520_540"),
+        pageCount: 1,
+        copies: Number(body.copies) || 1,
+        scale: 100,
+        applied: {
+          mediaType: "HP Glossy Brochure or Professional Paper",
+          quality: "Best",
+          colorMode: "Color",
+          paperSize: "A6",
+          orientation: "landscape",
+        },
+      }),
+    });
+  });
+
+  await page.goto("/?tool=passport");
+  await page.locator('input[type="file"]').first().setInputFiles("public/pwa-192x192.png");
+  const cta = page.getByRole("button", { name: /1-Click Print Preview/i }).first();
+  await expect(cta).toBeVisible({ timeout: 20_000 });
+  await cta.click();
+
+  await expect(page.getByText(/A6 Landscape/i)).toBeVisible({ timeout: 45_000 });
+
+  // Clicking Print Now opens the Print Studio modal instead of window.print()
+  await page.getByRole("button", { name: /^Print Now$/i }).click();
+  const modal = page.getByRole("dialog", { name: /Print Studio/i });
+  await expect(modal).toBeVisible({ timeout: 15_000 });
+
+  // Defaults: Glossy Photo, Best (Photo), 100% scale, Remember as My Shop Default checked
+  await expect(modal.getByRole("button", { name: "Glossy Photo" })).toHaveAttribute(
+    "aria-pressed",
+    "true"
+  );
+  await expect(modal.getByRole("button", { name: "Best (Photo)" })).toHaveAttribute(
+    "aria-pressed",
+    "true"
+  );
+  await expect(modal.locator("#print-studio-media-select")).toHaveValue("ns0000:HP_GLOSSY");
+  await expect(modal.getByRole("button", { name: /Driver Properties/i })).toBeVisible();
+
+  // Switch copies to 2 and submit
+  await modal.getByRole("button", { name: "Increase print copies" }).click();
+  await modal.getByRole("button", { name: /Print Now \(2× 100% Scale\)/i }).click();
+
+  await expect(modal).toBeHidden({ timeout: 10_000 });
+  await expect(page.getByTestId("print-success-toast")).toContainText(
+    "Sent to HP Smart Tank 520_540 (A6 • Glossy • Best • 2 copies)"
+  );
+
+  expect(executedJobs.length).toBe(1);
+  expect(executedJobs[0]).toMatchObject({
+    printerName: "HP Smart Tank 520_540",
+    paperSize: "a6",
+    orientation: "landscape",
+    paperType: "ns0000:HP_GLOSSY",
+    printQuality: "best",
+    colorMode: "color",
+    copies: 2,
+    scale: 100,
+  });
+
+  // Saved shop preset enables 1-click Quick Print button
+  const quickPrintBtn = page.getByRole("button", { name: /Quick Print/i });
+  await expect(quickPrintBtn).toBeVisible();
+  await quickPrintBtn.click();
+  await expect(page.getByTestId("print-success-toast")).toContainText(
+    "Sent to HP Smart Tank 520_540 (A6 • Glossy • Best)"
+  );
+  expect(executedJobs.length).toBe(2);
+
+  const real = errors.filter(
+    (e) => !/ResizeObserver|net::ERR_ABORTED|Failed to fetch|ERR_INTERNET_DISCONNECTED/i.test(e)
+  );
+  expect(real).toEqual([]);
+});
