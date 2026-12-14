@@ -106,9 +106,13 @@ export function StudioHeader({
                 title="All Tools Home"
                 className="flex items-center gap-2 cursor-pointer group rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
               >
-                <div className="bg-gradient-to-tr from-amber-500 to-amber-600 text-white p-1.5 rounded-lg shadow-xs shadow-amber-500/20 group-hover:brightness-105 transition-all">
-                  <Printer className="w-4 h-4 stroke-[2.25]" />
-                </div>
+                <img
+                  src="/icon.svg"
+                  alt=""
+                  width={28}
+                  height={28}
+                  className="w-7 h-7 rounded-lg shadow-xs shrink-0 object-contain group-hover:brightness-105 transition-all"
+                />
                 <h1 className="text-sm font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap group-hover:text-amber-700 dark:group-hover:text-amber-400 transition-colors">
                   Photo &amp; PDF Studio
                 </h1>

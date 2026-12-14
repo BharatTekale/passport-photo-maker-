@@ -73,13 +73,13 @@ test("2-step 1-click print preview, header re-entry, border options & multi-phot
     "false"
   );
 
-  // 1-Click CTA -> Step 2 A6 Landscape 4x2 with Smart Auto Studio Blue backdrop (orange icon frame triggers Blue)
+  // 1-Click CTA -> Step 2 A6 Landscape 4x2 with Smart Auto Studio Red backdrop (dark/blue icon frame triggers Red)
   await cta.click();
   await expect(page.getByText(/A6 Landscape/i)).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText(/Grid 4×2/i)).toBeVisible();
   await expect(page.getByText(/8 Photos/i)).toBeVisible();
   await expect(page.getByRole("button", { name: "Smart Auto background" })).toHaveText(
-    /Auto \(Blue\)/i
+    /Auto \(Red\)/i
   );
   // 192x192 low-res source triggers Tier 1 Auto-HD badge & >= 600x771 upscaling
   await expect(page.getByTestId("hd-enhanced-badge")).toHaveText(/HD Enhanced/i);
@@ -99,13 +99,13 @@ test("2-step 1-click print preview, header re-entry, border options & multi-phot
       { c: col, r: row }
     );
 
-  // Wait for async proof canvas draw (#1976D2 Studio Blue)
+  // Wait for async proof canvas draw (#D32F2F Studio Red)
   await expect
-    .poll(async () => (await sampleSheetCell(0, 0))?.b ?? 0, { timeout: 10_000 })
+    .poll(async () => (await sampleSheetCell(0, 0))?.r ?? 0, { timeout: 10_000 })
     .toBeGreaterThan(180);
   const firstCell = await sampleSheetCell(0, 0);
-  expect(firstCell!.r).toBeLessThan(80);
-  expect(firstCell!.b).toBeGreaterThan(180);
+  expect(firstCell!.r).toBeGreaterThan(180);
+  expect(firstCell!.b).toBeLessThan(80);
 
   // Border group supports Off / 1px / 2px
   const borderGroup = page.getByRole("group", { name: "Photo outline border" });
@@ -120,15 +120,15 @@ test("2-step 1-click print preview, header re-entry, border options & multi-phot
   await expect(page.getByRole("spinbutton", { name: "Custom paper height mm" })).toBeVisible();
   await page.getByRole("button", { name: "A6", exact: true }).click();
 
-  // Header Step 2 re-entry must preserve flattened Studio Blue backdrop
+  // Header Step 2 re-entry must preserve flattened Studio Red backdrop
   await page.getByRole("button", { name: /Back to Crop/i }).click();
   await page.getByRole("button", { name: /2\. Print Preview/i }).click();
   await expect(page.getByText(/A6 Landscape/i)).toBeVisible({ timeout: 20_000 });
   await expect
-    .poll(async () => (await sampleSheetCell(0, 0))?.b ?? 0, { timeout: 10_000 })
+    .poll(async () => (await sampleSheetCell(0, 0))?.r ?? 0, { timeout: 10_000 })
     .toBeGreaterThan(180);
   const afterHeaderReentry = await sampleSheetCell(0, 0);
-  expect(afterHeaderReentry!.r).toBeLessThan(80);
+  expect(afterHeaderReentry!.b).toBeLessThan(80);
 
   // 1-Click Multi-Photo -> Quick Crop modal -> Add to Sheet -> 4+4 even split
   await page
@@ -147,14 +147,14 @@ test("2-step 1-click print preview, header re-entry, border options & multi-phot
   await updateReturnBtn.click();
   await expect(page.getByText(/8 Photos \(2 sets\)/i)).toBeVisible({ timeout: 15_000 });
 
-  // Per-photo BG swap on Photo B -> White, while Photo A stays Studio Blue
+  // Per-photo BG swap on Photo B -> White, while Photo A stays Studio Red
   await page.getByRole("button", { name: "Photo B White background" }).click();
   await expect
     .poll(async () => (await sampleSheetCell(0, 1))?.g ?? 0, { timeout: 10_000 })
     .toBeGreaterThan(230);
-  const row1Blue = await sampleSheetCell(0, 0);
-  expect(row1Blue!.b).toBeGreaterThan(180);
-  expect(row1Blue!.r).toBeLessThan(80);
+  const row1Red = await sampleSheetCell(0, 0);
+  expect(row1Red!.r).toBeGreaterThan(180);
+  expect(row1Red!.b).toBeLessThan(80);
 
   // Decrement Photo B then click Even Split -> restores 4+4
   await page.getByRole("button", { name: "Decrease Photo B copies" }).click();

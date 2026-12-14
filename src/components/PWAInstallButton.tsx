@@ -51,8 +51,14 @@ export const PWAInstallButton: React.FC = () => {
         >
           <div className="w-full max-w-md rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 p-6 shadow-xl space-y-4">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Monitor className="w-5 h-5 text-amber-600" />
+              <div className="flex items-center gap-2.5">
+                <img
+                  src="/icon.svg"
+                  alt=""
+                  width={28}
+                  height={28}
+                  className="w-7 h-7 rounded-lg shrink-0 object-contain"
+                />
                 <h3 className="text-sm font-bold text-slate-900 dark:text-zinc-100">
                   {isIOS ? "Install on iPhone / iPad" : "Install Offline Studio App"}
                 </h3>
