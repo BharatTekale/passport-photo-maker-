@@ -35,11 +35,13 @@ import {
   ZoomIn,
   ZoomOut,
   Loader2,
-  ArrowRight,
-  RotateCcw,
   Sparkles,
   Pencil,
 } from "lucide-react";
+import {
+  AddPhotoQuickCropModal,
+  type QuickCropAddPayload,
+} from "./AddPhotoQuickCropModal";
 import {
   compositeCutoutOnBackground,
   loadImageElement,
@@ -50,9 +52,7 @@ import {
   replaceStudioBackgroundWithCutout,
   resolveAutoBackgroundFromCutout,
 } from "../utils/autoBackground";
-import { detectPortraitFramingBox } from "../utils/neuralSegmentation";
 import { getStudioBgDisplayName } from "../utils/dressColor";
-import type { AutoHdTier } from "../utils/autoHdEnhance";
 import { DEFAULT_BG_COLOR, PRINT_BG_COLORS } from "../constants/passportStudio";
 
 interface PrintLayoutPreviewProps {
@@ -202,307 +202,6 @@ function drawImageCover(
   ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
 }
 
-/**
- * Lightweight quick-crop used by "+ Add Photo (Multi)". Shows the selected
- * photo inside the exact 35×45 mm passport frame and offers one action:
- * "Add to Sheet →" (auto BG removal + border + even sheet split happen on add).
- */
-function QuickCropModal({
-  sourceUrl,
-  photoWmm,
-  photoHmm,
-  bgColor,
-  bgAutoMode,
-  autoHdEnhance,
-  borderWidthPx,
-  onCancel,
-  onAdd,
-}: {
-  sourceUrl: string;
-  photoWmm: number;
-  photoHmm: number;
-  bgColor: string;
-  bgAutoMode: boolean;
-  autoHdEnhance: boolean;
-  borderWidthPx: number;
-  onCancel: () => void;
-  onAdd: (payload: {
-    dataUrl: string;
-    rawSourceUrl: string;
-    cutoutUrl?: string;
-    bgColor: string;
-    bgMode: "auto" | "manual";
-    hdTier?: AutoHdTier;
-  }) => void;
-}) {
-  const [zoom, setZoom] = useState(100);
-  const [offsetX, setOffsetX] = useState(0);
-  const [offsetY, setOffsetY] = useState(0);
-  const [isPreparing, setIsPreparing] = useState(false);
-  const frameRef = useRef<HTMLDivElement | null>(null);
-  const userAdjustedRef = useRef(false);
-  const dragRef = useRef<{
-    pointerId: number;
-    startX: number;
-    startY: number;
-    baseOffsetX: number;
-    baseOffsetY: number;
-  } | null>(null);
-
-  const clampOffset = (v: number) => Math.max(-120, Math.min(120, Math.round(v)));
-
-  // Auto-frame wide / full-body portraits around the person's head & upper shoulders.
-  useEffect(() => {
-    let cancelled = false;
-    userAdjustedRef.current = false;
-    const probe = new Image();
-    probe.onload = async () => {
-      if (cancelled || userAdjustedRef.current || !probe.naturalWidth || !probe.naturalHeight) return;
-      try {
-        const box = await detectPortraitFramingBox(probe);
-        if (cancelled || userAdjustedRef.current || !box) return;
-        const coverScale = Math.max(photoWmm / probe.naturalWidth, photoHmm / probe.naturalHeight);
-        // Overscan tight passport scans by >= 106% to automatically trim printed outer borders
-        const baseZoomPct = 106;
-        const baseDrawH = probe.naturalHeight * coverScale;
-        const targetDrawH =
-          box.headHeightRatio >= 0.52
-            ? baseDrawH * (baseZoomPct / 100)
-            : (0.38 * photoHmm) / Math.max(0.08, box.headHeightRatio);
-        const idealZoom = Math.min(
-          225,
-          Math.max(baseZoomPct, Math.round((targetDrawH / baseDrawH) * 100))
-        );
-        const drawW = probe.naturalWidth * coverScale * (idealZoom / 100);
-        const drawH = baseDrawH * (idealZoom / 100);
-        const panX = (0.5 - box.faceCenterX) * drawW;
-        const panY =
-          box.headHeightRatio >= 0.52
-            ? 0
-            : 0.12 * photoHmm - (photoHmm - drawH) * 0.42 - box.headTop * drawH;
-        setZoom(idealZoom);
-        setOffsetX(clampOffset(panX / (0.005 * Math.max(1, photoWmm))));
-        setOffsetY(clampOffset(panY / (0.005 * Math.max(1, photoHmm))));
-      } catch {
-        // Keep default framing if neural face detection is unavailable offline.
-      }
-    };
-    probe.src = sourceUrl;
-    return () => {
-      cancelled = true;
-    };
-  }, [sourceUrl, photoWmm, photoHmm]);
-
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    userAdjustedRef.current = true;
-    dragRef.current = {
-      pointerId: e.pointerId,
-      startX: e.clientX,
-      startY: e.clientY,
-      baseOffsetX: offsetX,
-      baseOffsetY: offsetY,
-    };
-    try {
-      frameRef.current?.setPointerCapture(e.pointerId);
-    } catch {
-      // ignore if unsupported
-    }
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    const frame = frameRef.current;
-    if (!drag || drag.pointerId !== e.pointerId || !frame) return;
-    const dxPct = ((e.clientX - drag.startX) / Math.max(1, frame.clientWidth)) * 200;
-    const dyPct = ((e.clientY - drag.startY) / Math.max(1, frame.clientHeight)) * 200;
-    setOffsetX(clampOffset(drag.baseOffsetX + dxPct));
-    setOffsetY(clampOffset(drag.baseOffsetY + dyPct));
-  };
-
-  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (dragRef.current?.pointerId === e.pointerId) {
-      dragRef.current = null;
-    }
-  };
-
-  const handleAdd = async () => {
-    if (isPreparing) return;
-    setIsPreparing(true);
-    try {
-      const processed = await renderPhotoWithStudioBackground({
-        sourceUrl,
-        widthMm: photoWmm,
-        heightMm: photoHmm,
-        color: bgColor,
-        smartAuto: bgAutoMode,
-        autoHdEnhance,
-        zoom: zoom / 100,
-        offsetX,
-        offsetY,
-        verticalAnchor: 0.42,
-      });
-      onAdd({
-        dataUrl: processed?.dataUrl || sourceUrl,
-        rawSourceUrl: sourceUrl,
-        cutoutUrl: processed?.cutoutUrl,
-        bgColor: processed?.appliedColor || bgColor,
-        bgMode: bgAutoMode ? "auto" : "manual",
-        hdTier: processed?.hdTier,
-      });
-    } finally {
-      setIsPreparing(false);
-    }
-  };
-
-  const isFramedDefault = zoom === 100 && offsetX === 0 && offsetY === 0;
-
-  return (
-    <div
-      className="fixed inset-0 z-[120] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Quick crop photo for the print sheet"
-    >
-      <div className="w-full max-w-md bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl shadow-2xl overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-100 dark:border-zinc-800 flex items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">Quick Crop</h3>
-            <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
-              {photoWmm} × {photoHmm} mm frame · {bgAutoMode ? "Smart Auto BG" : "auto BG"}
-              {borderWidthPx > 0 ? ` & ${borderWidthPx}px black border` : ""}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onCancel}
-            aria-label="Close quick crop"
-            className="w-7 h-7 rounded-lg border border-slate-200 dark:border-zinc-700 text-slate-500 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 flex items-center justify-center cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="p-4 space-y-3">
-          <div className="flex items-center justify-center">
-            <div
-              ref={frameRef}
-              onPointerDown={handlePointerDown}
-              onPointerMove={handlePointerMove}
-              onPointerUp={handlePointerUp}
-              onPointerCancel={handlePointerUp}
-              className="relative rounded-lg overflow-hidden ring-1 ring-slate-300 dark:ring-zinc-700 cursor-grab active:cursor-grabbing touch-none"
-              style={{
-                width: 210,
-                height: Math.round((210 * photoHmm) / Math.max(1, photoWmm)),
-                backgroundColor: bgColor,
-              }}
-              title="Drag photo to adjust framing"
-            >
-              <img
-                src={sourceUrl}
-                alt="Quick crop preview"
-                draggable={false}
-                className="absolute inset-0 w-full h-full object-cover select-none pointer-events-none"
-                style={{
-                  objectPosition: "50% 42%",
-                  transform: `translate(${offsetX * 0.5}%, ${offsetY * 0.5}%) scale(${zoom / 100})`,
-                }}
-              />
-              <div className="absolute inset-0 pointer-events-none border-2 border-dashed border-white/60" />
-              <span className="absolute bottom-1 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-black/60 text-white text-[9px] font-mono tabular-nums whitespace-nowrap">
-                {photoWmm} × {photoHmm} mm · Drag to frame
-              </span>
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10.5px] font-semibold text-slate-600 dark:text-zinc-400">
-                Zoom ({zoom}%)
-              </span>
-              {!isFramedDefault && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setZoom(100);
-                    setOffsetX(0);
-                    setOffsetY(0);
-                  }}
-                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
-                >
-                  <RotateCcw className="w-3 h-3" />
-                  <span>Reset</span>
-                </button>
-              )}
-            </div>
-            <input
-              type="range"
-              aria-label="Quick crop zoom"
-              min={100}
-              max={280}
-              value={zoom}
-              onChange={(e) => {
-                userAdjustedRef.current = true;
-                setZoom(parseInt(e.target.value, 10));
-              }}
-              className="w-full h-1.5 bg-slate-200 dark:bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-amber-600"
-            />
-            <div className="grid grid-cols-2 gap-3">
-              <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-zinc-400">
-                Left / Right
-                <input
-                  type="range"
-                  min={-120}
-                  max={120}
-                  value={offsetX}
-                  onChange={(e) => {
-                    userAdjustedRef.current = true;
-                    setOffsetX(parseInt(e.target.value, 10));
-                  }}
-                  className="mt-1 w-full h-1.5 bg-slate-200 dark:bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-amber-600"
-                />
-              </label>
-              <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-zinc-400">
-                Up / Down
-                <input
-                  type="range"
-                  min={-120}
-                  max={120}
-                  value={offsetY}
-                  onChange={(e) => {
-                    userAdjustedRef.current = true;
-                    setOffsetY(parseInt(e.target.value, 10));
-                  }}
-                  className="mt-1 w-full h-1.5 bg-slate-200 dark:bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-amber-600"
-                />
-              </label>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleAdd}
-            disabled={isPreparing}
-            className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-70 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-          >
-            {isPreparing ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Removing background...</span>
-              </>
-            ) : (
-              <>
-                <span>Add to Sheet</span>
-                <ArrowRight className="w-4 h-4" />
-              </>
-            )}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 function computeSheetLayout(
   paperW: number,
@@ -1060,15 +759,12 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     setQuickCropActive(accepted[0]);
   };
 
-  /** Commit the Quick Crop modal result, auto-BG-remove + even-split the sheet. */
-  const handleQuickCropAdd = (payload: {
-    dataUrl: string;
-    rawSourceUrl: string;
-    cutoutUrl?: string;
-    bgColor: string;
-    bgMode: "auto" | "manual";
-    hdTier?: AutoHdTier;
-  }) => {
+  /**
+   * Commit the Quick Crop modal result: insert the freshly rendered photo, then
+   * respect the copies picker (Auto split / 2 / 4 / 6 / Max) without ever
+   * spilling past the sheet capacity.
+   */
+  const handleQuickCropAdd = (payload: QuickCropAddPayload) => {
     setIsAddingPhotos(true);
     try {
       onUpdateSheetPhotos((prev) => {
@@ -1098,7 +794,20 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
           copies: 1,
         };
 
-        return applyEvenSplit([...existing, newItem], maxAllowedPhotos);
+        if (payload.copiesChoice === "auto") {
+          return applyEvenSplit([...existing, newItem], maxAllowedPhotos);
+        }
+
+        // Keep at least one copy of every photo already on the sheet, then give
+        // the new photo the requested share and split the rest evenly.
+        const maxForNew = Math.max(1, maxAllowedPhotos - existing.length);
+        const requested =
+          payload.copiesChoice === "max"
+            ? maxForNew
+            : Math.min(maxForNew, Math.max(1, payload.copiesChoice));
+        const remaining = Math.max(existing.length, maxAllowedPhotos - requested);
+        const balancedExisting = applyEvenSplit(existing, remaining);
+        return [...balancedExisting, { ...newItem, copies: requested }];
       });
     } catch (err) {
       console.error("Failed adding sheet photo:", err);
@@ -2369,14 +2078,24 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
         </div>
 
         {quickCropActive && (
-          <QuickCropModal
+          <AddPhotoQuickCropModal
+            key={quickCropActive}
             sourceUrl={quickCropActive}
             photoWmm={photoW}
             photoHmm={photoH}
+            sizeLabel={selectedSize.id === "custom" ? "Custom" : selectedSize.name}
             bgColor={backgroundColor || DEFAULT_BG_COLOR}
-            bgAutoMode={bgAutoMode}
             autoHdEnhance={autoHdEnhance}
             borderWidthPx={borderWidthPx}
+            maxCopies={maxAllowedPhotos}
+            existingPhotoCount={resolvedPhotos.length}
+            queueRemaining={quickCropQueue.length}
+            onChangeBorder={(enabled) =>
+              onChangeConfig({
+                borderWidthPx: enabled ? 2 : 0,
+                borderColor: enabled ? "#000000" : borderColor,
+              })
+            }
             onCancel={handleQuickCropCancel}
             onAdd={handleQuickCropAdd}
           />

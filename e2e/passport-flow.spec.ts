@@ -136,6 +136,21 @@ test("2-step 1-click print preview, header re-entry, border options & multi-phot
     .setInputFiles("public/pwa-192x192.png");
   const dialog = page.getByRole("dialog", { name: /Quick crop photo/i });
   await expect(dialog).toBeVisible({ timeout: 10_000 });
+  // Large split-pane crop editor: locked frame toolbar + pipeline controls.
+  await expect(dialog.getByRole("button", { name: /Rotate \+90°/ })).toBeVisible();
+  await expect(dialog.getByRole("slider", { name: "Quick crop zoom" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: /Auto Split 4\+4/ })).toHaveAttribute(
+    "aria-pressed",
+    "true"
+  );
+  await expect(dialog.getByRole("switch", { name: "Auto HD Enhance" })).toHaveAttribute(
+    "aria-checked",
+    "true"
+  );
+  await expect(dialog.getByRole("switch", { name: "2px Black Border" })).toHaveAttribute(
+    "aria-checked",
+    "true"
+  );
   await dialog.getByRole("button", { name: /Add to Sheet/i }).click();
 
   await expect(page.getByText(/8 Photos \(2 sets\)/i)).toBeVisible({ timeout: 15_000 });
