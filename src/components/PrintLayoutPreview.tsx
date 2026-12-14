@@ -50,12 +50,14 @@ import {
   PRINT_QUALITY_PILLS,
   detectLocalPrintBridge,
   executeNativePrintJob,
+  isMobileBrowserDevice,
   loadShopPrintPreset,
   matchDriverMediaType,
   pickInitialPrinter,
   printSheetsViaBrowserFallback,
   saveShopPrintPreset,
   type LocalPrintBridgeDiscovery,
+  type PrintColorMode,
   type ShopPrintPreset,
 } from "../utils/localPrintBridge";
 import {
@@ -1395,13 +1397,13 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
       if (!printBridge) setPrintBridge(bridge);
       if (pages.length === 0) return;
 
-      if (bridge.available && bridge.printers.length > 0) {
+      if (!isMobileBrowserDevice() || (bridge.available && bridge.printers.length > 0)) {
         setModalSheetPages(pages);
         setPrintModalOpen(true);
         return;
       }
 
-      // Graceful browser fallback on Mobile / non-Windows / remote host without local bridge
+      // Graceful browser fallback on Mobile phones
       filePrintJobIntoReprintQueue(pages, colorMode !== "color");
       await printSheetsViaBrowserFallback({
         pages,
@@ -1568,12 +1570,21 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     }
   };
 
-  const handleModalBrowserPrintFallback = () => {
+  const handleModalBrowserPrintFallback = async (chosenColorMode: PrintColorMode) => {
     setPrintModalOpen(false);
-    const pages = modalSheetPages;
+    const desiredSheetMode: SheetColorMode =
+      chosenColorMode === "grayscale"
+        ? colorMode === "bw-sharp"
+          ? "bw-sharp"
+          : "bw"
+        : "color";
+    const pages =
+      desiredSheetMode !== colorMode || modalSheetPages.length === 0
+        ? await renderExportSheetPages(desiredSheetMode)
+        : modalSheetPages;
     if (pages.length === 0) return;
-    filePrintJobIntoReprintQueue(pages, colorMode !== "color");
-    void printSheetsViaBrowserFallback({
+    filePrintJobIntoReprintQueue(pages, desiredSheetMode !== "color");
+    await printSheetsViaBrowserFallback({
       pages,
       title: "Print Passport Photos",
       onError: setStatusNotice,
@@ -2320,31 +2331,30 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
           </div>
         </div>
 
-        {printBridge?.available && (
-          <PrintStudioModal
-            isOpen={printModalOpen}
-            bridgeBaseUrl={printBridge.baseUrl}
-            printers={printBridge.printers}
-            defaultPrinter={printBridge.defaultPrinter}
-            savedPreset={savedShopPreset}
-            sheetPages={modalSheetPages}
-            paperShortName={paperDetails.shortName}
-            paperWidthMm={paperDetails.widthMm}
-            paperHeightMm={paperDetails.heightMm}
-            orientation={orientation}
-            initialColorMode={colorMode === "color" ? "color" : "grayscale"}
-            totalPhotosCount={totalRequestedPhotos}
-            photoSizeLabel={`${photoW}×${photoH} mm`}
-            isSubmitting={isSendingNativePrint}
-            errorMessage={nativePrintError}
-            onRefreshPrinters={handleRefreshPrinters}
-            onConfirmPrint={handleConfirmStudioPrint}
-            onBrowserPrintFallback={handleModalBrowserPrintFallback}
-            onClose={() => {
-              if (!isSendingNativePrint) setPrintModalOpen(false);
-            }}
-          />
-        )}
+        <PrintStudioModal
+          isOpen={printModalOpen}
+          bridgeConnected={Boolean(printBridge?.available && printBridge.printers.length > 0)}
+          bridgeBaseUrl={printBridge?.baseUrl || ""}
+          printers={printBridge?.printers || []}
+          defaultPrinter={printBridge?.defaultPrinter || null}
+          savedPreset={savedShopPreset}
+          sheetPages={modalSheetPages}
+          paperShortName={paperDetails.shortName}
+          paperWidthMm={paperDetails.widthMm}
+          paperHeightMm={paperDetails.heightMm}
+          orientation={orientation}
+          initialColorMode={colorMode === "color" ? "color" : "grayscale"}
+          totalPhotosCount={totalRequestedPhotos}
+          photoSizeLabel={`${photoW}×${photoH} mm`}
+          isSubmitting={isSendingNativePrint}
+          errorMessage={nativePrintError}
+          onRefreshPrinters={handleRefreshPrinters}
+          onConfirmPrint={handleConfirmStudioPrint}
+          onBrowserPrintFallback={(mode) => void handleModalBrowserPrintFallback(mode)}
+          onClose={() => {
+            if (!isSendingNativePrint) setPrintModalOpen(false);
+          }}
+        />
 
         {quickCropActive && (
           <AddPhotoQuickCropModal

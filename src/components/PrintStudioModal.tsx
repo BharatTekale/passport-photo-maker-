@@ -19,6 +19,7 @@ import {
   ChevronRight,
   Sparkles,
   ExternalLink,
+  Download,
 } from "lucide-react";
 import {
   PAPER_TYPE_QUICK_PILLS,
@@ -28,6 +29,7 @@ import {
   type PrintQualityPresetKey,
   type ShopPrintPreset,
   type WindowsPrinterInfo,
+  generateWindowsPrintBridgeBat,
   inferPaperPresetFromMedia,
   matchDriverMediaType,
   openPrinterDriverProperties,
@@ -47,6 +49,7 @@ export interface PrintStudioSubmitPayload {
 
 interface PrintStudioModalProps {
   isOpen: boolean;
+  bridgeConnected: boolean;
   bridgeBaseUrl: string;
   printers: WindowsPrinterInfo[];
   defaultPrinter: string | null;
@@ -63,12 +66,13 @@ interface PrintStudioModalProps {
   errorMessage: string | null;
   onRefreshPrinters: () => Promise<void>;
   onConfirmPrint: (payload: PrintStudioSubmitPayload) => Promise<void>;
-  onBrowserPrintFallback: () => void;
+  onBrowserPrintFallback: (colorMode: PrintColorMode) => void;
   onClose: () => void;
 }
 
 export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
   isOpen,
+  bridgeConnected,
   bridgeBaseUrl,
   printers,
   defaultPrinter,
@@ -225,9 +229,24 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
   const qualityLabel =
     PRINT_QUALITY_PILLS.find((q) => q.id === printQuality)?.shortLabel || "Best";
 
+  const handleDownloadBridgeBat = () => {
+    const batContent = generateWindowsPrintBridgeBat();
+    const blob = new Blob([batContent], { type: "application/x-bat" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "PhotoPDF_Print_Bridge.bat";
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedPrinter || isSubmitting) return;
+    if (isSubmitting) return;
+    if (!bridgeConnected || !selectedPrinter) {
+      onBrowserPrintFallback(colorMode);
+      return;
+    }
     setLocalError(null);
     void onConfirmPrint({
       printerName: selectedPrinter.name,
@@ -370,7 +389,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                 >
                   1. Select PC Printer
                 </label>
-                {selectedPrinter && (
+                {bridgeConnected && selectedPrinter ? (
                   <span
                     className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
                       selectedPrinter.isOffline ||
@@ -391,47 +410,82 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                     />
                     {selectedPrinter.status}
                   </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-300/60 dark:border-amber-800/60">
+                    Bridge Not Connected
+                  </span>
                 )}
               </div>
 
-              <div className="flex items-center gap-2">
-                <select
-                  id="print-studio-printer-select"
-                  value={selectedPrinter?.name || ""}
-                  onChange={(e) => handlePrinterChange(e.target.value)}
-                  className="flex-1 min-w-0 h-9 px-3 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs sm:text-sm font-semibold text-slate-900 dark:text-zinc-100 outline-none focus:border-amber-500"
-                >
-                  {printers.map((p) => (
-                    <option key={p.name} value={p.name}>
-                      {p.name}
-                      {p.isDefault ? " (Default)" : ""}
-                      {p.isOffline ? " — Offline" : p.isPaperOut ? " — Out of Paper" : ""}
-                    </option>
-                  ))}
-                </select>
+              {bridgeConnected && printers.length > 0 ? (
+                <div className="flex items-center gap-2">
+                  <select
+                    id="print-studio-printer-select"
+                    value={selectedPrinter?.name || ""}
+                    onChange={(e) => handlePrinterChange(e.target.value)}
+                    className="flex-1 min-w-0 h-9 px-3 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs sm:text-sm font-semibold text-slate-900 dark:text-zinc-100 outline-none focus:border-amber-500"
+                  >
+                    {printers.map((p) => (
+                      <option key={p.name} value={p.name}>
+                        {p.name}
+                        {p.isDefault ? " (Default)" : ""}
+                        {p.isOffline ? " — Offline" : p.isPaperOut ? " — Out of Paper" : ""}
+                      </option>
+                    ))}
+                  </select>
 
-                <button
-                  type="button"
-                  onClick={() => void handleRefresh()}
-                  disabled={isRefreshing || isSubmitting}
-                  title="Refresh installed printers and tray status"
-                  aria-label="Refresh printers"
-                  className="h-9 w-9 shrink-0 rounded-xl border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-300 flex items-center justify-center cursor-pointer disabled:opacity-40"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleRefresh()}
+                    disabled={isRefreshing || isSubmitting}
+                    title="Refresh installed printers and tray status"
+                    aria-label="Refresh printers"
+                    className="h-9 w-9 shrink-0 rounded-xl border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-300 flex items-center justify-center cursor-pointer disabled:opacity-40"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => void handleOpenDriverPrefs()}
-                  disabled={!selectedPrinter || isOpeningDriver || isSubmitting}
-                  title="Open full Windows printer driver preferences (HP / Epson / Canon)"
-                  className="h-9 px-2.5 shrink-0 rounded-xl border border-amber-500/40 bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-950/50 text-amber-800 dark:text-amber-300 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40 whitespace-nowrap"
-                >
-                  <Settings className="w-3.5 h-3.5 shrink-0" />
-                  <span>Driver Properties</span>
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenDriverPrefs()}
+                    disabled={!selectedPrinter || isOpeningDriver || isSubmitting}
+                    title="Open full Windows printer driver preferences (HP / Epson / Canon)"
+                    className="h-9 px-2.5 shrink-0 rounded-xl border border-amber-500/40 bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-950/50 text-amber-800 dark:text-amber-300 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                  >
+                    <Settings className="w-3.5 h-3.5 shrink-0" />
+                    <span>Driver Properties</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-amber-300/70 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/25 p-3 space-y-2">
+                  <p className="text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
+                    To auto-detect your HP / Epson / Canon printer and apply{" "}
+                    <strong>Glossy / Photo</strong> driver profiles directly from this browser,
+                    run the 1-click <strong>Windows Print Bridge</strong> on your PC (Port{" "}
+                    <span className="font-mono">3100</span>), or click{" "}
+                    <strong>Print via Browser</strong> below.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleDownloadBridgeBat}
+                      className="h-8 px-3 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                    >
+                      <Download className="w-3.5 h-3.5 shrink-0" />
+                      <span>Download Windows Print Bridge (.bat)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleRefresh()}
+                      disabled={isRefreshing || isSubmitting}
+                      className="h-8 px-2.5 rounded-lg border border-amber-500/40 bg-white dark:bg-zinc-900 hover:bg-amber-100/70 dark:hover:bg-zinc-800 text-amber-900 dark:text-amber-200 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${isRefreshing ? "animate-spin" : ""}`} />
+                      <span>{isRefreshing ? "Checking..." : "Retry Connection"}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* 2. Paper Type (Required: Glossy / Matte / Plain + Driver Media Dropdown) */}
@@ -641,7 +695,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
               <button
                 type="button"
                 disabled={isSubmitting}
-                onClick={onBrowserPrintFallback}
+                onClick={() => onBrowserPrintFallback(colorMode)}
                 className="text-xs font-semibold text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200 inline-flex items-center justify-center gap-1.5 py-2 px-2 cursor-pointer disabled:opacity-40"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
@@ -650,7 +704,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
 
               <button
                 type="submit"
-                disabled={!selectedPrinter || isSubmitting}
+                disabled={isSubmitting}
                 className="py-2.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white text-sm font-bold shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50"
               >
                 {isSubmitting ? (
@@ -658,12 +712,17 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                     <Loader2 className="w-4 h-4 animate-spin" />
                     <span>Sending to Printer...</span>
                   </>
-                ) : (
+                ) : bridgeConnected && selectedPrinter ? (
                   <>
                     <Printer className="w-4 h-4" />
                     <span>
                       Print Now ({copies > 1 ? `${copies}× ` : ""}100% Scale)
                     </span>
+                  </>
+                ) : (
+                  <>
+                    <Printer className="w-4 h-4" />
+                    <span>Print via Browser (100% Scale)</span>
                   </>
                 )}
               </button>

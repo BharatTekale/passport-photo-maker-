@@ -340,3 +340,49 @@ test("print studio modal: printer selection, glossy paper type, quality, shop de
   );
   expect(real).toEqual([]);
 });
+
+test("print studio modal shows Paper Type & .bat Print Bridge download even when local bridge is offline", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error") errors.push(msg.text());
+  });
+  page.on("pageerror", (err) => errors.push(String(err)));
+
+  await page.route("**/api/print/printers", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        supported: false,
+        platform: "linux",
+        defaultPrinter: null,
+        printers: [],
+      }),
+    });
+  });
+
+  await page.goto("/?tool=passport");
+  await page.locator('input[type="file"]').first().setInputFiles("public/pwa-192x192.png");
+  const cta = page.getByRole("button", { name: /1-Click Print Preview/i }).first();
+  await expect(cta).toBeVisible({ timeout: 20_000 });
+  await cta.click();
+  await expect(page.getByText(/A6 Landscape/i)).toBeVisible({ timeout: 45_000 });
+
+  await page.getByRole("button", { name: /^Print Now$/i }).click();
+  const modal = page.getByRole("dialog", { name: /Print Studio/i });
+  await expect(modal).toBeVisible({ timeout: 15_000 });
+
+  await expect(modal.getByRole("button", { name: /Download Windows Print Bridge/i })).toBeVisible();
+  await expect(modal.getByRole("button", { name: "Glossy Photo" })).toBeVisible();
+  await expect(modal.getByRole("button", { name: "Matte Photo" })).toBeVisible();
+  await expect(modal.getByRole("button", { name: "Plain Paper" })).toBeVisible();
+  await expect(modal.locator("#print-studio-media-select")).toBeVisible();
+  await expect(modal.getByRole("button", { name: /Print via Browser/i })).toBeVisible();
+
+  const real = errors.filter(
+    (e) => !/ResizeObserver|net::ERR_ABORTED|Failed to fetch|ERR_INTERNET_DISCONNECTED/i.test(e)
+  );
+  expect(real).toEqual([]);
+});
