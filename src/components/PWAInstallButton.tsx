@@ -131,76 +131,191 @@ export const OfflineIndicator: React.FC = () => {
 
 export const PWAUpdatePrompt: React.FC = () => {
   const [needRefresh, setNeedRefresh] = useState(false);
+  const [isUpdating, setIsUpdating] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
   const updateSwRef = useRef<((reloadPage?: boolean) => Promise<void>) | null>(null);
+  const lastVersionCheckedRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
-    try {
-      const updateSW = registerSW({
-        immediate: true,
-        onNeedRefresh() {
-          setNeedRefresh(true);
-        },
-      });
-      updateSwRef.current = updateSW;
-    } catch {
-      // Ignore in environments where service worker registration is unavailable
-    }
-  }, []);
-
-  // Keep long-running studio sessions fresh: re-check for a deploy every 15
-  // minutes, when the tab regains focus, and when the device comes back online.
-  useEffect(() => {
-    if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
+    if (typeof window === "undefined") return;
     let cancelled = false;
-    const checkForUpdate = async () => {
+    const swSupported = "serviceWorker" in navigator;
+    const hadController = swSupported && Boolean(navigator.serviceWorker.controller);
+
+    const markUpdateAvailable = (newVersionTag?: string) => {
+      if (cancelled) return;
+      if (newVersionTag && newVersionTag !== lastVersionCheckedRef.current) {
+        lastVersionCheckedRef.current = newVersionTag;
+        setDismissed(false);
+      }
+      setNeedRefresh(true);
+    };
+
+    const watchRegistration = (reg: ServiceWorkerRegistration | undefined) => {
+      if (!reg || cancelled) return;
+      if (reg.waiting) {
+        markUpdateAvailable("sw-waiting");
+      }
+      reg.addEventListener("updatefound", () => {
+        const installing = reg.installing;
+        if (!installing) return;
+        installing.addEventListener("statechange", () => {
+          if (installing.state === "installed" && navigator.serviceWorker.controller) {
+            markUpdateAvailable("sw-installed");
+          }
+        });
+      });
+    };
+
+    if (swSupported) {
       try {
-        const registration = await navigator.serviceWorker.getRegistration();
-        if (!cancelled && registration) await registration.update();
+        const updateSW = registerSW({
+          immediate: true,
+          onNeedRefresh() {
+            markUpdateAvailable("sw-need-refresh");
+          },
+          onRegisteredSW(_swUrl, reg) {
+            watchRegistration(reg);
+          },
+        });
+        updateSwRef.current = updateSW;
       } catch {
-        // Best effort only — offline or unsupported environments
+        // Ignore in environments where service worker registration is unavailable
+      }
+    }
+
+    const onControllerChange = () => {
+      if (hadController) {
+        markUpdateAvailable("sw-controllerchange");
       }
     };
+    if (swSupported) {
+      navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
+    }
+
+    const checkForUpdate = async () => {
+      if (cancelled || !navigator.onLine) return;
+      // 1. Check Service Worker update (cache-busted sw.js via server no-cache)
+      if (swSupported) {
+        try {
+          const registration = await navigator.serviceWorker.getRegistration();
+          if (registration) {
+            if (registration.waiting) {
+              markUpdateAvailable("sw-waiting");
+            }
+            await registration.update();
+            if (!cancelled && registration.waiting) {
+              markUpdateAvailable("sw-waiting");
+            }
+          }
+        } catch {
+          // Best effort only — offline or unsupported environments
+        }
+      }
+
+      // 2. Also verify running JS buildId against live /api/version so even an older
+      //    skipWaiting SW or cached PWA shell immediately prompts the user to update.
+      try {
+        const currentBuildId = typeof __APP_BUILD_ID__ === "string" ? __APP_BUILD_ID__ : "dev";
+        if (currentBuildId && currentBuildId !== "dev") {
+          const res = await fetch("/api/version", { cache: "no-store" });
+          if (res.ok) {
+            const data = (await res.json()) as { buildId?: string | null };
+            if (data?.buildId && data.buildId !== currentBuildId) {
+              markUpdateAvailable(data.buildId);
+            }
+          }
+        }
+      } catch {
+        // Offline or network hiccup — skip silently
+      }
+    };
+
     const handleVisible = () => {
       if (document.visibilityState === "visible") void checkForUpdate();
     };
-    const intervalId = window.setInterval(() => void checkForUpdate(), 15 * 60 * 1000);
+    const handleFocus = () => {
+      void checkForUpdate();
+    };
+
+    const intervalId = window.setInterval(() => void checkForUpdate(), 3 * 60 * 1000);
     document.addEventListener("visibilitychange", handleVisible);
-    window.addEventListener("online", handleVisible);
+    window.addEventListener("focus", handleFocus);
+    window.addEventListener("online", handleFocus);
     void checkForUpdate();
+
     return () => {
       cancelled = true;
       window.clearInterval(intervalId);
       document.removeEventListener("visibilitychange", handleVisible);
-      window.removeEventListener("online", handleVisible);
+      window.removeEventListener("focus", handleFocus);
+      window.removeEventListener("online", handleFocus);
+      if (swSupported) {
+        navigator.serviceWorker.removeEventListener("controllerchange", onControllerChange);
+      }
     };
   }, []);
 
-  if (!needRefresh) return null;
+  if (!needRefresh || dismissed) return null;
+
+  const handleApplyUpdate = async () => {
+    setIsUpdating(true);
+    let reloaded = false;
+    const safeReload = () => {
+      if (reloaded) return;
+      reloaded = true;
+      window.location.reload();
+    };
+
+    // Fallback reload if controllerchange doesn't fire (e.g. already activated SW)
+    const fallbackTimer = window.setTimeout(safeReload, 700);
+    try {
+      if ("serviceWorker" in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg?.waiting) {
+          navigator.serviceWorker.addEventListener("controllerchange", safeReload, { once: true });
+          reg.waiting.postMessage({ type: "SKIP_WAITING" });
+        }
+      }
+      await updateSwRef.current?.(true);
+    } catch {
+      window.clearTimeout(fallbackTimer);
+      safeReload();
+    }
+  };
 
   return (
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-40 md:bottom-24 right-3 md:right-4 z-50 flex items-center gap-2.5 rounded-xl bg-slate-900 dark:bg-zinc-900 px-3.5 py-2.5 text-xs text-white shadow-xl border border-slate-700 dark:border-zinc-700"
+      data-testid="pwa-update-banner"
+      className="fixed top-[64px] right-3 sm:right-5 z-[110] max-w-[calc(100vw-24px)] sm:max-w-sm flex items-center gap-3 rounded-2xl bg-slate-950/95 dark:bg-zinc-900/95 backdrop-blur-md px-4 py-3 text-xs text-white shadow-2xl border-2 border-orange-500/80 ring-4 ring-orange-500/15"
     >
-      <RefreshCw className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-      <span className="font-semibold">New update ready</span>
+      <div className="w-8 h-8 rounded-xl bg-orange-500/20 border border-orange-400/40 flex items-center justify-center shrink-0">
+        <RefreshCw className={`w-4 h-4 text-orange-400 ${isUpdating ? "animate-spin" : ""}`} />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="font-extrabold text-[12.5px] text-white leading-tight">
+          New App Update Available
+        </div>
+        <div className="text-[10.5px] text-slate-300 dark:text-zinc-400 mt-0.5 leading-snug">
+          Click Update Now to load the latest tools &amp; fixes.
+        </div>
+      </div>
       <button
         type="button"
-        onClick={() => {
-          setNeedRefresh(false);
-          updateSwRef.current?.(true);
-        }}
-        className="px-2.5 py-1 rounded-lg bg-amber-700 hover:bg-amber-700 text-white text-[11px] font-bold cursor-pointer transition-colors"
+        disabled={isUpdating}
+        onClick={() => void handleApplyUpdate()}
+        className="px-3 py-1.5 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-[11px] font-extrabold shadow-sm cursor-pointer transition-colors shrink-0 disabled:opacity-60"
       >
-        Refresh
+        {isUpdating ? "Updating..." : "Update Now"}
       </button>
       <button
         type="button"
-        onClick={() => setNeedRefresh(false)}
+        disabled={isUpdating}
+        onClick={() => setDismissed(true)}
         aria-label="Dismiss update notification"
-        className="p-1 rounded-md text-slate-400 hover:text-white cursor-pointer"
+        className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
       >
         <X className="w-3.5 h-3.5" />
       </button>

@@ -68,3 +68,19 @@ test("offline shell is served from cache after warm-up", async ({ page, context 
     await context.setOffline(false);
   }
 });
+
+test("shows prominent update banner immediately when server has a newer build", async ({ page }) => {
+  await page.route("**/api/version", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ buildId: "newer-deploy-9999" }),
+    });
+  });
+
+  await page.goto("/");
+  const banner = page.getByTestId("pwa-update-banner");
+  await expect(banner).toBeVisible({ timeout: 10_000 });
+  await expect(banner).toContainText("New App Update Available");
+  await expect(banner.getByRole("button", { name: "Update Now" })).toBeVisible();
+});

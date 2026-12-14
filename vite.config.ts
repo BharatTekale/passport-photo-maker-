@@ -1,5 +1,6 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import { execSync } from 'node:child_process';
 import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
@@ -10,11 +11,39 @@ import {VitePWA} from 'vite-plugin-pwa';
 const ICON_VERSION = 'v=2';
 const icon = (file: string) => `/${file}?${ICON_VERSION}`;
 
-export default defineConfig(() => {
+function resolveBuildId(): string {
+  const commit = (process.env.RENDER_GIT_COMMIT || '').slice(0, 7);
+  let gitRev = commit;
+  if (!gitRev) {
+    try {
+      gitRev = execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] })
+        .toString()
+        .trim();
+    } catch {
+      gitRev = 'build';
+    }
+  }
+  return `${gitRev}-${Date.now().toString(36)}`;
+}
+
+export default defineConfig(({ command }) => {
+  const buildId = command === 'build' ? resolveBuildId() : 'dev';
   return {
+    define: {
+      __APP_BUILD_ID__: JSON.stringify(buildId),
+    },
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'inject-app-build-meta',
+        transformIndexHtml(html) {
+          return html.replace(
+            '</head>',
+            `  <meta name="app-build" content="${buildId}" />\n  </head>`
+          );
+        },
+      },
       VitePWA({
         registerType: 'prompt',
         includeAssets: ['favicon.ico', 'icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
@@ -80,9 +109,11 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          // Activate a freshly deployed service worker immediately so the next
-          // reload always serves the latest build (no more stale cached UI).
-          skipWaiting: true,
+          // Do NOT call self.skipWaiting() automatically during install — keep
+          // registerType: 'prompt' working so PWAUpdatePrompt detects waiting SWs
+          // and shows the "New Update Available" prompt to the user cleanly.
+          skipWaiting: false,
+          clientsClaim: true,
           globPatterns: ['**/*.{js,mjs,css,html,ico,png,jpg,jpeg,webp,svg,woff,woff2,ttf,wasm}'],
           globIgnores: ['mediapipe/**', 'assets/aistudio/**'],
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,

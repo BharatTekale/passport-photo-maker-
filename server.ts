@@ -6,6 +6,7 @@
 import express, { Request, Response, NextFunction } from "express";
 import type { OutgoingHttpHeader, OutgoingHttpHeaders } from "http";
 import crypto from "crypto";
+import fs from "fs";
 import http from "http";
 import path from "path";
 import zlib from "zlib";
@@ -682,6 +683,25 @@ app.get("/api/health", (_req: Request, res: Response) => {
     compression: "br,gzip",
     timestamp: new Date().toISOString(),
   });
+});
+
+let cachedProdBuildId: string | null | undefined;
+function getProdBuildId(): string | null {
+  if (process.env.NODE_ENV !== "production") return null;
+  if (cachedProdBuildId !== undefined) return cachedProdBuildId;
+  try {
+    const html = fs.readFileSync(path.join(process.cwd(), "dist", "index.html"), "utf8");
+    const m = html.match(/<meta\s+name="app-build"\s+content="([^"]+)"/i);
+    cachedProdBuildId = m ? m[1] : null;
+  } catch {
+    cachedProdBuildId = null;
+  }
+  return cachedProdBuildId;
+}
+
+app.get("/api/version", (_req: Request, res: Response) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ buildId: getProdBuildId() });
 });
 
 // Apply per-IP rate limiting to all AI image routes
