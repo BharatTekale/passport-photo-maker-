@@ -145,7 +145,7 @@ interface ComputedGridLayout {
 type SheetColorMode = "color" | "bw" | "bw-sharp";
 type SheetOrientation = "portrait" | "landscape";
 type SheetVerticalAlign = "top" | "center";
-type PreviewZoomMode = "fit" | 75 | 100 | 125;
+type PreviewZoomMode = "fit" | 75 | 100 | 125 | 150 | 200;
 
 const SHEET_COMPACT_LABELS: Record<string, string> = {
   a4: "A4",
@@ -1108,7 +1108,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
       return null;
     }
 
-    const dpi = isHighResExport ? 300 : 240;
+    const dpi = isHighResExport ? 300 : 260;
     const pxPerMm = dpi / 25.4;
 
     const canvasWidth = Math.round(paperDetails.widthMm * pxPerMm);
@@ -1608,7 +1608,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
   );
 
   const cyclePreviewZoom = (dir: -1 | 1) => {
-    const steps: PreviewZoomMode[] = ["fit", 75, 100, 125];
+    const steps: PreviewZoomMode[] = ["fit", 75, 100, 125, 150, 200];
     const idx = steps.indexOf(previewZoom);
     const nextIdx = Math.max(0, Math.min(steps.length - 1, idx + dir));
     setPreviewZoom(steps[nextIdx]);
@@ -2023,13 +2023,25 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
               <button
                 type="button"
                 onClick={() => cyclePreviewZoom(1)}
-                disabled={previewZoom === 125}
+                disabled={previewZoom === 200}
                 className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-300 disabled:opacity-30 cursor-pointer"
                 data-tip="Zoom In"
                 data-tip-align="right"
                 aria-label="Zoom in preview"
               >
                 <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewZoom(200)}
+                className={`hidden sm:inline-flex px-1.5 py-0.5 rounded text-[10.5px] font-semibold cursor-pointer ${
+                  previewZoom === 200
+                    ? "bg-amber-600 text-white"
+                    : "text-slate-600 dark:text-zinc-300 hover:bg-slate-200/70 dark:hover:bg-zinc-800"
+                }`}
+                data-tip="Zoom Sheet to 200%"
+              >
+                200%
               </button>
             </div>
 

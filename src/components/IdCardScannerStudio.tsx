@@ -130,7 +130,7 @@ interface BatchCardPair {
 type DocPageSizeId = "a4" | "legal" | "letter" | "a5" | "receipt" | "id-card" | "auto" | "custom";
 type PageOrientation = "portrait" | "landscape";
 type PrintPaperTarget = "match" | "a4" | "legal" | "letter" | "a5";
-type PreviewZoomMode = "fit" | 75 | 100 | 125;
+type PreviewZoomMode = "fit" | 75 | 100 | 125 | 150 | 200;
 
 interface ScannedDocPage {
   id: string;
@@ -547,6 +547,16 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
   const [printForceBw, setPrintForceBw] = useState<boolean>(false);
   const [printZoom, setPrintZoom] = useState<PreviewZoomMode>("fit");
   const [printSheetIdx, setPrintSheetIdx] = useState<number>(0);
+  const [idSheetZoom, setIdSheetZoom] = useState<"fit" | number>("fit");
+  const [docEditorZoom, setDocEditorZoom] = useState<"fit" | number>("fit");
+  const [idCardInspectorSide, setIdCardInspectorSide] = useState<"front" | "back" | "both" | null>(
+    null
+  );
+  const [idCardInspectorZoom, setIdCardInspectorZoom] = useState<number>(1.5);
+  const [idCardInspectorUrls, setIdCardInspectorUrls] = useState<{
+    front?: string;
+    back?: string;
+  } | null>(null);
   const printStudio = useSimplePrintStudio();
   const docPrintCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const docPagesRef = useRef<ScannedDocPage[]>(docPages);
@@ -1232,7 +1242,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
     const canvas = sheetPreviewCanvasRef.current;
     if (!canvas) return;
     const timer = window.setTimeout(() => {
-      renderIdCardSheet(canvas, 120);
+      renderIdCardSheet(canvas, 260);
     }, 35);
     return () => window.clearTimeout(timer);
   }, [studioMode, renderIdCardSheet]);
@@ -1829,15 +1839,15 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
     setActiveDocIdx(activeDocIdx + 1);
   };
 
-  // Live preview of flattened active scanned document page in Editor view
+  // Live preview of flattened active scanned document page in Editor view (high-DPI for clear reading)
   useEffect(() => {
     if (studioMode !== "doc-scanner" || docViewMode !== "editor" || !activeDocPage) {
       if (!activeDocPage) setDocPreviewUrl(null);
       return;
     }
     const timer = window.setTimeout(() => {
-      const { canvas } = renderFlattenedDocPage(activeDocPage, 105);
-      setDocPreviewUrl(canvas.toDataURL("image/jpeg", 0.88));
+      const { canvas } = renderFlattenedDocPage(activeDocPage, 220);
+      setDocPreviewUrl(canvas.toDataURL("image/png"));
     }, 45);
     return () => window.clearTimeout(timer);
   }, [studioMode, docViewMode, activeDocPage]);
@@ -2004,7 +2014,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
     const canvas = docPrintCanvasRef.current;
     if (!group || !canvas) return;
     const timer = window.setTimeout(() => {
-      renderDocPrintSheetCanvas(group, 175, canvas);
+      renderDocPrintSheetCanvas(group, 260, canvas);
     }, 35);
     return () => window.clearTimeout(timer);
   }, [studioMode, docViewMode, printSheetGroups, safePrintSheetIdx, renderDocPrintSheetCanvas]);
@@ -2465,8 +2475,35 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
     }
   };
 
+  const openIdCardClarityZoom = (side: "front" | "back" | "both") => {
+    if (!frontCard && !backCard) return;
+    const pxPerMm = 300 / 25.4;
+    const wPx = Math.round(activeCardDims.wMm * pxPerMm);
+    const hPx = Math.round(activeCardDims.hMm * pxPerMm);
+    const urls: { front?: string; back?: string } = {};
+    if (frontCard) {
+      urls.front = warpAndEnhanceDocument(frontCard.img, frontCard.corners, wPx, hPx, {
+        rotation: frontCard.rotation,
+        filter: frontCard.filter,
+        brightness: frontCard.brightness,
+        contrast: frontCard.contrast,
+      }).toDataURL("image/png");
+    }
+    if (backCard) {
+      urls.back = warpAndEnhanceDocument(backCard.img, backCard.corners, wPx, hPx, {
+        rotation: backCard.rotation,
+        filter: backCard.filter,
+        brightness: backCard.brightness,
+        contrast: backCard.contrast,
+      }).toDataURL("image/png");
+    }
+    setIdCardInspectorUrls(urls);
+    setIdCardInspectorZoom(side === "both" ? 1.25 : 1.75);
+    setIdCardInspectorSide(side === "both" ? "both" : side === "front" && urls.front ? "front" : urls.back ? "back" : "both");
+  };
+
   const cyclePrintZoom = (dir: -1 | 1) => {
-    const steps: PreviewZoomMode[] = ["fit", 75, 100, 125];
+    const steps: PreviewZoomMode[] = ["fit", 75, 100, 125, 150, 200];
     const idx = steps.indexOf(printZoom);
     setPrintZoom(steps[Math.max(0, Math.min(steps.length - 1, idx + dir))]);
   };
@@ -2588,18 +2625,32 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                             {side} Side
                           </span>
                           {card && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (side === "front") setFrontCard(null);
-                                else setBackCard(null);
-                              }}
-                              aria-label={`Remove ${side} photo`}
-                              className="text-red-500 hover:text-red-600 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openIdCardClarityZoom(side);
+                                }}
+                                aria-label={`Zoom ${side} ID card`}
+                                title={`Zoom ${side} side for clarity check`}
+                                className="text-amber-600 dark:text-amber-400 hover:opacity-80 cursor-pointer"
+                              >
+                                <ZoomIn className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (side === "front") setFrontCard(null);
+                                  else setBackCard(null);
+                                }}
+                                aria-label={`Remove ${side} photo`}
+                                className="text-red-500 hover:text-red-600 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           )}
                         </div>
                         <div className="flex items-center gap-1">
@@ -3101,10 +3152,71 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
               <span className="font-bold text-slate-900 dark:text-zinc-100 truncate">
                 Live A4 Print Sheet (210×297mm)
               </span>
-              <div className="flex items-center gap-1.5 sm:gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
                 <span className="hidden sm:inline font-mono tabular-nums text-[11px] text-slate-500 dark:text-zinc-400">
-                  Card: {activeCardDims.wMm.toFixed(1)} × {activeCardDims.hMm.toFixed(1)} mm · 300 DPI
+                  Card: {activeCardDims.wMm.toFixed(1)} × {activeCardDims.hMm.toFixed(1)} mm · 260 DPI
                 </span>
+                {(frontCard || backCard) && (
+                  <button
+                    type="button"
+                    onClick={() => openIdCardClarityZoom("both")}
+                    title="Zoom Front & Back ID cards (300 DPI)"
+                    className="px-2 py-1 rounded-lg border border-amber-500/40 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer hover:bg-amber-100 dark:hover:bg-amber-950/50"
+                  >
+                    <ZoomIn className="w-3 h-3" />
+                    <span>Zoom F/B</span>
+                  </button>
+                )}
+                <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 text-[11px] font-mono tabular-nums">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setIdSheetZoom((z) => {
+                        const cur = z === "fit" ? 1.0 : z;
+                        return Math.max(0.5, Math.round((cur - 0.25) * 100) / 100);
+                      })
+                    }
+                    className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 cursor-pointer"
+                    aria-label="Zoom out A4 ID sheet"
+                    title="Zoom Out A4 Sheet"
+                  >
+                    <ZoomOut className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIdSheetZoom("fit")}
+                    className="px-1.5 py-0.5 text-[10.5px] font-semibold cursor-pointer"
+                    title="Fit A4 Sheet"
+                  >
+                    {idSheetZoom === "fit" ? "Fit" : `${Math.round(idSheetZoom * 100)}%`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setIdSheetZoom((z) => {
+                        const cur = z === "fit" ? 1.0 : z;
+                        return Math.min(3.0, Math.round((cur + 0.25) * 100) / 100);
+                      })
+                    }
+                    className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 cursor-pointer"
+                    aria-label="Zoom in A4 ID sheet"
+                    title="Zoom In A4 Sheet"
+                  >
+                    <ZoomIn className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIdSheetZoom(2.0)}
+                    className={`hidden sm:inline-flex px-1.5 py-0.5 rounded text-[10.5px] font-semibold cursor-pointer ${
+                      idSheetZoom === 2.0
+                        ? "bg-amber-600 text-white"
+                        : "text-slate-600 dark:text-zinc-300 hover:bg-slate-200/70 dark:hover:bg-zinc-800"
+                    }`}
+                    title="Zoom A4 Sheet to 200%"
+                  >
+                    200%
+                  </button>
+                </div>
                 <PrinterCalibrationControl compact align="right" />
                 <button
                   type="button"
@@ -3121,12 +3233,38 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
               </div>
             </div>
 
-            <div className="flex-1 min-h-0 md:min-h-[360px] flex items-center justify-center p-4 sm:p-6 bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] overflow-auto">
-              <div className="bg-white shadow-[0_18px_45px_-12px_rgba(15,23,42,0.28)] border border-slate-200 rounded-sm overflow-hidden max-h-full">
-                <canvas
-                  ref={sheetPreviewCanvasRef}
-                  className="max-h-full md:max-h-[calc(100dvh-225px)] min-h-0 md:min-h-[320px] w-auto h-full block"
-                />
+            <div
+              className="flex-1 min-h-0 md:min-h-[360px] p-4 sm:p-6 bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] overflow-auto"
+              onWheel={(e) => {
+                if (e.ctrlKey || e.metaKey) {
+                  e.preventDefault();
+                  const delta = e.deltaY < 0 ? 0.2 : -0.2;
+                  setIdSheetZoom((z) => {
+                    const cur = z === "fit" ? 1.0 : z;
+                    return Math.max(0.5, Math.min(3.0, Math.round((cur + delta) * 100) / 100));
+                  });
+                }
+              }}
+            >
+              <div className="w-max min-w-full min-h-full flex items-center justify-center">
+                <div className="bg-white shadow-[0_18px_45px_-12px_rgba(15,23,42,0.28)] border border-slate-200 rounded-sm overflow-hidden">
+                  <canvas
+                    ref={sheetPreviewCanvasRef}
+                    style={
+                      idSheetZoom === "fit"
+                        ? undefined
+                        : {
+                            width: `${Math.round(210 * (96 / 25.4) * idSheetZoom)}px`,
+                            height: "auto",
+                          }
+                    }
+                    className={
+                      idSheetZoom === "fit"
+                        ? "max-h-full md:max-h-[calc(100dvh-225px)] min-h-0 md:min-h-[320px] w-auto h-full block"
+                        : "block bg-white max-w-none"
+                    }
+                  />
+                </div>
               </div>
             </div>
           </div>
@@ -3295,7 +3433,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                 </button>
                 <button
                   type="button"
-                  disabled={printZoom === 125}
+                  disabled={printZoom === 200}
                   onClick={() => cyclePrintZoom(1)}
                   className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 disabled:opacity-30 cursor-pointer"
                   aria-label="Zoom in"
@@ -3303,6 +3441,18 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                   data-tip-align="right"
                 >
                   <ZoomIn className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPrintZoom(200)}
+                  className={`hidden sm:inline-flex px-1.5 py-0.5 rounded text-[10.5px] font-semibold cursor-pointer ${
+                    printZoom === 200
+                      ? "bg-amber-600 text-white"
+                      : "text-slate-600 dark:text-zinc-300 hover:bg-slate-200/70 dark:hover:bg-zinc-800"
+                  }`}
+                  title="Zoom Print Preview to 200%"
+                >
+                  200%
                 </button>
               </div>
             </div>
@@ -4060,6 +4210,58 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
               </div>
 
               <div className="flex items-center gap-2">
+                {rightPaneTab === "preview" && docPreviewUrl && (
+                  <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 text-[11px] font-mono tabular-nums">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDocEditorZoom((z) => {
+                          const cur = z === "fit" ? 1.0 : z;
+                          return Math.max(0.5, Math.round((cur - 0.25) * 100) / 100);
+                        })
+                      }
+                      aria-label="Zoom out scan preview"
+                      title="Zoom Out Scan Preview"
+                      className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 cursor-pointer"
+                    >
+                      <ZoomOut className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDocEditorZoom("fit")}
+                      className="px-1.5 py-0.5 text-[10.5px] font-semibold cursor-pointer"
+                      title="Fit Scan Preview"
+                    >
+                      {docEditorZoom === "fit" ? "Fit" : `${Math.round(docEditorZoom * 100)}%`}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDocEditorZoom((z) => {
+                          const cur = z === "fit" ? 1.0 : z;
+                          return Math.min(3.0, Math.round((cur + 0.25) * 100) / 100);
+                        })
+                      }
+                      aria-label="Zoom in scan preview"
+                      title="Zoom In Scan Preview"
+                      className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 cursor-pointer"
+                    >
+                      <ZoomIn className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDocEditorZoom(2.0)}
+                      className={`hidden sm:inline-flex px-1.5 py-0.5 rounded text-[10.5px] font-semibold cursor-pointer ${
+                        docEditorZoom === 2.0
+                          ? "bg-amber-600 text-white"
+                          : "text-slate-600 dark:text-zinc-300 hover:bg-slate-200/70 dark:hover:bg-zinc-800"
+                      }`}
+                      title="Zoom Scan Preview to 200%"
+                    >
+                      200%
+                    </button>
+                  </div>
+                )}
                 <span className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-zinc-400">
                   {activeDocDims.wMm.toFixed(0)} × {activeDocDims.hMm.toFixed(0)} mm
                 </span>
@@ -4234,7 +4436,20 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                 )}
               </div>
             ) : (
-              <div className="flex-1 min-h-0 md:min-h-[360px] flex items-center justify-center p-5 bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] overflow-auto">
+              <div
+                className="flex-1 min-h-0 md:min-h-[360px] p-5 bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] overflow-auto"
+                onWheel={(e) => {
+                  if (e.ctrlKey || e.metaKey) {
+                    e.preventDefault();
+                    const delta = e.deltaY < 0 ? 0.2 : -0.2;
+                    setDocEditorZoom((z) => {
+                      const cur = z === "fit" ? 1.0 : z;
+                      return Math.max(0.5, Math.min(3.0, Math.round((cur + delta) * 100) / 100));
+                    });
+                  }
+                }}
+              >
+                <div className="w-max min-w-full min-h-full flex items-center justify-center">
                 {docPreviewUrl ? (
                   <div
                     className="bg-white shadow-[0_20px_50px_-14px_rgba(15,23,42,0.3)] dark:shadow-[0_24px_60px_-14px_rgba(0,0,0,0.9)] border border-slate-200 dark:border-zinc-700 rounded-sm overflow-hidden"
@@ -4243,7 +4458,19 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                     <img
                       src={docPreviewUrl}
                       alt="Flattened document scan preview"
-                      className="max-h-full md:max-h-[calc(100dvh-250px)] min-h-0 md:min-h-[280px] max-w-full w-auto block"
+                      style={
+                        docEditorZoom === "fit"
+                          ? undefined
+                          : {
+                              width: `${Math.round(activeDocDims.wMm * (96 / 25.4) * docEditorZoom)}px`,
+                              height: "auto",
+                            }
+                      }
+                      className={
+                        docEditorZoom === "fit"
+                          ? "max-h-full md:max-h-[calc(100dvh-250px)] min-h-0 md:min-h-[280px] max-w-full w-auto block"
+                          : "block max-w-none"
+                      }
                     />
                   </div>
                 ) : (
@@ -4259,6 +4486,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                     </p>
                   </div>
                 )}
+                </div>
               </div>
             )}
           </div>
@@ -4338,6 +4566,111 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
       )}
 
       <PrintStudioModal {...printStudio.modalProps} />
+
+      {/* ID CARD FRONT & BACK CLARITY ZOOM MODAL (300 DPI) */}
+      {idCardInspectorSide && idCardInspectorUrls && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="ID Card Clarity Zoom"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIdCardInspectorSide(null);
+          }}
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
+        >
+          <div className="w-full max-w-5xl max-h-[92dvh] flex flex-col rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 shadow-2xl overflow-hidden">
+            <div className="px-4 py-2.5 border-b border-slate-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50 dark:bg-zinc-950 shrink-0">
+              <div className="flex items-center gap-2">
+                <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-zinc-100">
+                  ID Card Clarity Zoom (300 DPI)
+                </span>
+                <div className="inline-flex rounded-lg bg-slate-200/70 dark:bg-zinc-800 p-0.5 text-[11px] font-semibold">
+                  {(
+                    [
+                      { id: "both", label: "Front + Back", enabled: Boolean(idCardInspectorUrls.front && idCardInspectorUrls.back) },
+                      { id: "front", label: "Front", enabled: Boolean(idCardInspectorUrls.front) },
+                      { id: "back", label: "Back", enabled: Boolean(idCardInspectorUrls.back) },
+                    ] as const
+                  )
+                    .filter((t) => t.enabled)
+                    .map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setIdCardInspectorSide(tab.id)}
+                        className={`px-2.5 py-1 rounded-md cursor-pointer transition-colors ${
+                          idCardInspectorSide === tab.id
+                            ? "bg-white dark:bg-zinc-900 text-amber-600 dark:text-amber-400 shadow-xs"
+                            : "text-slate-600 dark:text-zinc-400"
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                {([1, 1.5, 2, 3] as const).map((z) => (
+                  <button
+                    key={z}
+                    type="button"
+                    onClick={() => setIdCardInspectorZoom(z)}
+                    className={`px-2 py-1 rounded-md text-[11px] font-mono font-bold cursor-pointer ${
+                      idCardInspectorZoom === z
+                        ? "bg-amber-600 text-white"
+                        : "bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-700"
+                    }`}
+                  >
+                    {Math.round(z * 100)}%
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setIdCardInspectorSide(null)}
+                  aria-label="Close ID card clarity zoom"
+                  className="ml-1 w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-200 dark:hover:bg-zinc-800 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-auto p-5 bg-slate-100 dark:bg-zinc-950">
+              <div className="w-max min-w-full flex flex-wrap items-start justify-center gap-6">
+                {(idCardInspectorSide === "both" || idCardInspectorSide === "front") &&
+                  idCardInspectorUrls.front && (
+                    <div className="flex flex-col items-center gap-1.5">
+                      <span className="text-[11px] font-bold text-slate-600 dark:text-zinc-400">
+                        Front Side · {Math.round(idCardInspectorZoom * 100)}%
+                      </span>
+                      <img
+                        src={idCardInspectorUrls.front}
+                        alt="Front ID Card Zoom"
+                        style={{ width: `${Math.round(420 * idCardInspectorZoom)}px` }}
+                        className="rounded-lg bg-white shadow-xl ring-1 ring-slate-300 dark:ring-zinc-700 block"
+                      />
+                    </div>
+                  )}
+                {(idCardInspectorSide === "both" || idCardInspectorSide === "back") &&
+                  idCardInspectorUrls.back && (
+                    <div className="flex flex-col items-center gap-1.5">
+                      <span className="text-[11px] font-bold text-slate-600 dark:text-zinc-400">
+                        Back Side · {Math.round(idCardInspectorZoom * 100)}%
+                      </span>
+                      <img
+                        src={idCardInspectorUrls.back}
+                        alt="Back ID Card Zoom"
+                        style={{ width: `${Math.round(420 * idCardInspectorZoom)}px` }}
+                        className="rounded-lg bg-white shadow-xl ring-1 ring-slate-300 dark:ring-zinc-700 block"
+                      />
+                    </div>
+                  )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

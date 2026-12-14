@@ -9,10 +9,12 @@ import {
   Check,
   Crop,
   Loader2,
+  Lock,
   Move,
   RotateCcw,
   RotateCw,
   Sparkles,
+  Unlock,
   X,
   ZoomIn,
   ZoomOut,
@@ -84,8 +86,20 @@ const HANDLE_CURSORS: Record<ResizeHandle, string> = {
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, Number.isFinite(value) ? value : min));
 
-/** Keep an aspect-locked crop rectangle fully inside the source image. */
-function clampCropRect(rect: CropRect, imgW: number, imgH: number): CropRect {
+/** Keep a crop rectangle fully inside the source image (aspect-locked or free). */
+function clampCropRect(
+  rect: CropRect,
+  imgW: number,
+  imgH: number,
+  lockAspect = true
+): CropRect {
+  if (!lockAspect) {
+    const w = clamp(rect.w, Math.min(imgW, 48), imgW);
+    const h = clamp(rect.h, Math.min(imgH, 48), imgH);
+    const x = clamp(rect.x, 0, Math.max(0, imgW - w));
+    const y = clamp(rect.y, 0, Math.max(0, imgH - h));
+    return { x, y, w, h };
+  }
   const aspect = Math.max(0.05, rect.w / Math.max(1, rect.h));
   let w = clamp(rect.w, Math.min(imgW, 64), imgW);
   let h = w / aspect;
@@ -118,7 +132,7 @@ function handleAnchorPoints(rect: CropRect): Record<ResizeHandle, { x: number; y
 }
 
 /**
- * Resize an aspect-locked crop rectangle from one of its 8 handles.
+ * Resize a crop rectangle from one of its 8 handles (aspect-locked or free).
  * `dx`/`dy` are pointer deltas already converted to image pixels.
  */
 function resizeCropFromHandle(
@@ -127,11 +141,39 @@ function resizeCropFromHandle(
   dx: number,
   dy: number,
   imgW: number,
-  imgH: number
+  imgH: number,
+  lockAspect = true
 ): CropRect {
-  const aspect = start.w / Math.max(1, start.h);
   const right = start.x + start.w;
   const bottom = start.y + start.h;
+
+  if (!lockAspect) {
+    let x = start.x;
+    let y = start.y;
+    let w = start.w;
+    let h = start.h;
+    const minSide = 48;
+
+    if (handle.includes("e")) {
+      w = clamp(start.w + dx, minSide, imgW - start.x);
+    }
+    if (handle.includes("w")) {
+      const nx = clamp(start.x + dx, 0, right - minSide);
+      w = right - nx;
+      x = nx;
+    }
+    if (handle.includes("s")) {
+      h = clamp(start.h + dy, minSide, imgH - start.y);
+    }
+    if (handle.includes("n")) {
+      const ny = clamp(start.y + dy, 0, bottom - minSide);
+      h = bottom - ny;
+      y = ny;
+    }
+    return clampCropRect({ x, y, w, h }, imgW, imgH, false);
+  }
+
+  const aspect = start.w / Math.max(1, start.h);
   const centerX = start.x + start.w / 2;
   const centerY = start.y + start.h / 2;
   let w = start.w;
@@ -184,7 +226,7 @@ function resizeCropFromHandle(
       break;
   }
 
-  return clampCropRect({ x, y, w, h }, imgW, imgH);
+  return clampCropRect({ x, y, w, h }, imgW, imgH, true);
 }
 
 /**
@@ -266,6 +308,7 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
   const [previewLoading, setPreviewLoading] = useState(true);
   const [rotation, setRotation] = useState<Rotation>(0);
   const [crop, setCrop] = useState<CropRect | null>(null);
+  const [lockAspect, setLockAspect] = useState<boolean>(false);
   const [mode, setMode] = useState<InteractionMode>("frame");
   const [hoverHandle, setHoverHandle] = useState<ResizeHandle | null>(null);
   const [stageSize, setStageSize] = useState({ w: 0, h: 0 });
@@ -327,11 +370,11 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
         top = (H - h) / 2;
       }
 
-      const rect = clampCropRect({ x: cx - w / 2, y: top, w, h }, W, H);
+      const rect = clampCropRect({ x: cx - w / 2, y: top, w, h }, W, H, lockAspect);
       baseCropWidthRef.current = rect.w;
       setCrop(rect);
     },
-    [photoAspect]
+    [photoAspect, lockAspect]
   );
 
   // Build the preview (honouring rotation) and auto-frame the face.
@@ -406,18 +449,20 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
     (nextZoom: number) => {
       if (!crop || !preview) return;
       const z = clamp(nextZoom, 50, 300);
-      const targetW = clamp((baseCropWidthRef.current * 100) / z, 64, preview.width);
-      const targetH = targetW / photoAspect;
+      const curAspect = lockAspect ? photoAspect : crop.w / Math.max(1, crop.h);
+      const targetW = clamp((baseCropWidthRef.current * 100) / z, 48, preview.width);
+      const targetH = targetW / curAspect;
       const cx = crop.x + crop.w / 2;
       const cy = crop.y + crop.h / 2;
       const next = clampCropRect(
         { x: cx - targetW / 2, y: cy - targetH / 2, w: targetW, h: targetH },
         preview.width,
-        preview.height
+        preview.height,
+        lockAspect
       );
       applyCrop(next, true);
     },
-    [crop, preview, photoAspect, applyCrop]
+    [crop, preview, photoAspect, lockAspect, applyCrop]
   );
 
   /** Zoom around the current crop centre (mouse wheel). */
@@ -426,12 +471,13 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
       if (!crop || !preview || baseCropWidthRef.current <= 0) return;
       const currentZoom = (baseCropWidthRef.current / crop.w) * 100;
       const nextZoom = clamp(currentZoom * Math.max(0.2, factor), 50, 300);
-      let targetW = clamp((baseCropWidthRef.current * 100) / nextZoom, 64, preview.width);
-      let targetH = targetW / photoAspect;
-      // Never let the crop grow beyond the source image; keep the locked ratio.
+      const curAspect = lockAspect ? photoAspect : crop.w / Math.max(1, crop.h);
+      let targetW = clamp((baseCropWidthRef.current * 100) / nextZoom, 48, preview.width);
+      let targetH = targetW / curAspect;
+      // Never let the crop grow beyond the source image; keep the current ratio.
       if (targetH > preview.height) {
         targetH = preview.height;
-        targetW = targetH * photoAspect;
+        targetW = targetH * curAspect;
       }
       const cx = clamp(crop.x + crop.w / 2, targetW / 2, preview.width - targetW / 2);
       const cy = clamp(crop.y + crop.h / 2, targetH / 2, preview.height - targetH / 2);
@@ -439,12 +485,13 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
         clampCropRect(
           { x: cx - targetW / 2, y: cy - targetH / 2, w: targetW, h: targetH },
           preview.width,
-          preview.height
+          preview.height,
+          lockAspect
         ),
         true
       );
     },
-    [crop, preview, photoAspect, applyCrop]
+    [crop, preview, photoAspect, lockAspect, applyCrop]
   );
 
   // Wheel zoom (native listener so preventDefault works).
@@ -634,7 +681,8 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
         clampCropRect(
           { x: imgX - crop.w / 2, y: imgY - crop.h / 2, w: crop.w, h: crop.h },
           preview.width,
-          preview.height
+          preview.height,
+          lockAspect
         ),
         true
       );
@@ -655,13 +703,22 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
         clampCropRect(
           { ...drag.startCrop, x: drag.startCrop.x + dx, y: drag.startCrop.y + dy },
           preview.width,
-          preview.height
+          preview.height,
+          lockAspect
         ),
         true
       );
     } else if (drag.handle) {
       applyCrop(
-        resizeCropFromHandle(drag.startCrop, drag.handle, dx, dy, preview.width, preview.height),
+        resizeCropFromHandle(
+          drag.startCrop,
+          drag.handle,
+          dx,
+          dy,
+          preview.width,
+          preview.height,
+          lockAspect
+        ),
         true
       );
     }
@@ -931,6 +988,41 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
                 >
                   <RotateCw className="h-3.5 w-3.5" />
                   Rotate +90°
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextLocked = !lockAspect;
+                    setLockAspect(nextLocked);
+                    if (nextLocked && crop && preview) {
+                      const cx = crop.x + crop.w / 2;
+                      const cy = crop.y + crop.h / 2;
+                      let w = crop.w;
+                      let h = w / photoAspect;
+                      if (h > preview.height) {
+                        h = preview.height;
+                        w = h * photoAspect;
+                      }
+                      applyCrop(
+                        clampCropRect(
+                          { x: cx - w / 2, y: cy - h / 2, w, h },
+                          preview.width,
+                          preview.height,
+                          true
+                        ),
+                        true
+                      );
+                    }
+                  }}
+                  aria-pressed={!lockAspect}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold cursor-pointer transition-colors ${
+                    !lockAspect
+                      ? "border-emerald-500/70 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                      : "border-amber-500/60 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                  }`}
+                >
+                  {!lockAspect ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+                  {!lockAspect ? "Free Crop" : `Lock ${photoWmm}×${photoHmm}mm`}
                 </button>
                 <button
                   type="button"

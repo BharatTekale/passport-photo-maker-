@@ -21,6 +21,9 @@ import {
   ChevronUp,
   ChevronDown,
   Share2,
+  ZoomIn,
+  ZoomOut,
+  Maximize2,
 } from "lucide-react";
 import { useRegisterStudioHistory } from "../utils/studioUndoBus";
 import { shareOrDownloadDataUrl } from "../utils/shareOutput";
@@ -120,6 +123,8 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
   const [historyIdx, setHistoryIdx] = useState<number>(-1);
   const [mobileToolsOpen, setMobileToolsOpen] = useState<boolean>(true);
   const [sentNotice, setSentNotice] = useState(false);
+  const [previewZoom, setPreviewZoom] = useState<"fit" | number>("fit");
+  const [resultNatDims, setResultNatDims] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -187,6 +192,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
         setResultImage(data.image);
         setResultText(data.text || null);
         setShowCompare(false);
+        setPreviewZoom("fit");
         setMobileToolsOpen(false);
         setHistory((prev) => [
           {
@@ -616,6 +622,63 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
 
           {resultImage && (
             <div className="flex flex-wrap items-center gap-1.5">
+              {/* Output Clarity Zoom Controls */}
+              <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 text-[11px] font-mono tabular-nums">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPreviewZoom((z) => {
+                      const cur = z === "fit" ? 1.0 : z;
+                      return Math.max(0.5, Math.round((cur - 0.25) * 100) / 100);
+                    })
+                  }
+                  aria-label="Zoom out AI preview"
+                  title="Zoom Out"
+                  className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 cursor-pointer"
+                >
+                  <ZoomOut className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewZoom("fit")}
+                  title="Fit Output in View"
+                  className={`px-1.5 py-0.5 rounded text-[10.5px] font-semibold cursor-pointer flex items-center gap-1 ${
+                    previewZoom === "fit"
+                      ? "bg-white dark:bg-zinc-800 text-slate-900 dark:text-zinc-100 shadow-xs"
+                      : "text-slate-600 dark:text-zinc-300"
+                  }`}
+                >
+                  <Maximize2 className="w-3 h-3" />
+                  <span>{previewZoom === "fit" ? "Fit" : `${Math.round(previewZoom * 100)}%`}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPreviewZoom((z) => {
+                      const cur = z === "fit" ? 1.0 : z;
+                      return Math.min(3.0, Math.round((cur + 0.25) * 100) / 100);
+                    })
+                  }
+                  aria-label="Zoom in AI preview"
+                  title="Zoom In"
+                  className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 cursor-pointer"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewZoom(2.0)}
+                  title="Zoom to 200%"
+                  className={`hidden sm:inline-flex px-1.5 py-0.5 rounded text-[10.5px] font-semibold cursor-pointer ${
+                    previewZoom === 2.0
+                      ? "bg-amber-600 text-white"
+                      : "text-slate-600 dark:text-zinc-300 hover:bg-slate-200/70 dark:hover:bg-zinc-800"
+                  }`}
+                >
+                  200%
+                </button>
+              </div>
+
               {mode === "edit" && sourceImage && (
                 <button
                   type="button"
@@ -692,7 +755,20 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
         </div>
 
         {/* Center Drafting-Mat Viewport */}
-        <div className="flex-1 min-h-0 md:min-h-[340px] flex flex-col items-center justify-center p-5 bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] relative overflow-hidden">
+        <div
+          className="flex-1 min-h-0 md:min-h-[340px] p-5 bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] relative overflow-auto"
+          onWheel={(e) => {
+            if (resultImage && (e.ctrlKey || e.metaKey)) {
+              e.preventDefault();
+              const delta = e.deltaY < 0 ? 0.2 : -0.2;
+              setPreviewZoom((z) => {
+                const cur = z === "fit" ? 1.0 : z;
+                return Math.max(0.5, Math.min(3.0, Math.round((cur + delta) * 100) / 100));
+              });
+            }
+          }}
+        >
+          <div className="w-max min-w-full min-h-full flex flex-col items-center justify-center">
           {isLoading ? (
             <div className="flex flex-col items-center justify-center text-center py-12">
               <div className="w-11 h-11 border-4 border-amber-500/20 border-t-amber-600 rounded-full animate-spin mb-3" />
@@ -706,13 +782,33 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
               </p>
             </div>
           ) : resultImage ? (
-            <div className="relative max-w-full max-h-full flex items-center justify-center">
+            <div className="relative flex items-center justify-center">
               {showCompare && sourceImage ? (
-                <div className="relative max-h-full md:max-h-[calc(100dvh-195px)] rounded-xl overflow-hidden shadow-[0_20px_50px_-14px_rgba(15,23,42,0.3)] dark:shadow-[0_24px_60px_-14px_rgba(0,0,0,0.9)] select-none">
+                <div className="relative rounded-xl overflow-hidden shadow-[0_20px_50px_-14px_rgba(15,23,42,0.3)] dark:shadow-[0_24px_60px_-14px_rgba(0,0,0,0.9)] select-none">
                   <img
                     src={resultImage}
                     alt="Edited result"
-                    className="max-h-full md:max-h-[calc(100dvh-195px)] max-w-full block object-contain"
+                    onLoad={(e) =>
+                      setResultNatDims({
+                        w: e.currentTarget.naturalWidth,
+                        h: e.currentTarget.naturalHeight,
+                      })
+                    }
+                    style={
+                      previewZoom === "fit"
+                        ? undefined
+                        : {
+                            width: `${Math.round(
+                              Math.min(1200, Math.max(380, resultNatDims.w || 560)) * previewZoom
+                            )}px`,
+                            height: "auto",
+                          }
+                    }
+                    className={
+                      previewZoom === "fit"
+                        ? "max-h-full md:max-h-[calc(100dvh-195px)] max-w-full block object-contain"
+                        : "block max-w-none"
+                    }
                   />
                   <img
                     src={sourceImage}
@@ -748,7 +844,27 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                 <img
                   src={resultImage}
                   alt="Generated studio output"
-                  className="max-h-full md:max-h-[calc(100dvh-195px)] max-w-full rounded-xl shadow-[0_20px_50px_-14px_rgba(15,23,42,0.3)] dark:shadow-[0_24px_60px_-14px_rgba(0,0,0,0.9)] object-contain"
+                  onLoad={(e) =>
+                    setResultNatDims({
+                      w: e.currentTarget.naturalWidth,
+                      h: e.currentTarget.naturalHeight,
+                    })
+                  }
+                  style={
+                    previewZoom === "fit"
+                      ? undefined
+                      : {
+                          width: `${Math.round(
+                            Math.min(1200, Math.max(380, resultNatDims.w || 560)) * previewZoom
+                          )}px`,
+                          height: "auto",
+                        }
+                  }
+                  className={
+                    previewZoom === "fit"
+                      ? "max-h-full md:max-h-[calc(100dvh-195px)] max-w-full rounded-xl shadow-[0_20px_50px_-14px_rgba(15,23,42,0.3)] dark:shadow-[0_24px_60px_-14px_rgba(0,0,0,0.9)] object-contain"
+                      : "rounded-xl shadow-[0_20px_50px_-14px_rgba(15,23,42,0.3)] dark:shadow-[0_24px_60px_-14px_rgba(0,0,0,0.9)] max-w-none block"
+                  }
                 />
               )}
             </div>
@@ -767,6 +883,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
               </p>
             </div>
           )}
+          </div>
         </div>
 
         {/* Optional Result Caption + Compact History Strip */}
@@ -792,6 +909,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                         setHistoryIdx(idx);
                         setResultImage(item.image);
                         setShowCompare(false);
+                        setPreviewZoom("fit");
                       }}
                       title={item.prompt}
                       className={`relative shrink-0 w-10 h-10 rounded-lg overflow-hidden border-2 cursor-pointer transition-all ${

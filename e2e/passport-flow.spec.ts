@@ -141,7 +141,11 @@ test("2-step 1-click print preview, header re-entry, border options & multi-phot
     .setInputFiles("public/pwa-192x192.png");
   const dialog = page.getByRole("dialog", { name: /Quick crop photo/i });
   await expect(dialog).toBeVisible({ timeout: 10_000 });
-  // Large split-pane crop editor: locked frame toolbar + pipeline controls.
+  // Large split-pane crop editor: Free Crop default + frame toolbar + pipeline controls.
+  await expect(dialog.getByRole("button", { name: "Free Crop" })).toHaveAttribute(
+    "aria-pressed",
+    "true"
+  );
   await expect(dialog.getByRole("button", { name: /Rotate \+90°/ })).toBeVisible();
   await expect(dialog.getByRole("slider", { name: "Quick crop zoom" })).toBeVisible();
   await expect(dialog.getByRole("button", { name: /Auto Split 4\+4/ })).toHaveAttribute(
