@@ -87,6 +87,7 @@ import {
   clearWorkspaceDraft,
   saveReprintJob,
 } from "../utils/draftStorage";
+import { buildSheetPdfBlob } from "../utils/printSheetPdf";
 import { usePrinterCalibration } from "../utils/printerCalibration";
 import { PrinterCalibrationControl } from "./PrinterCalibrationControl";
 import { useStudioShortcuts } from "../utils/useStudioShortcuts";
@@ -1488,6 +1489,28 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
       "Print ID Card A4 Sheet",
       (msg) => setStatusNotice(msg)
     );
+
+    // Direct prints enter the local reprint queue just like PDF downloads.
+    const filename = "ID_Card_CR80_A4_300DPI.pdf";
+    void buildSheetPdfBlob([
+      { dataUrl: imgUrl, widthMm: 210, heightMm: 297 },
+    ])
+      .then((blob) =>
+        saveReprintJob({
+          category: "pvc-sheet",
+          title:
+            customerBatch.length > 0
+              ? `ID Card Sheet (${customerBatch.length} batch cards)`
+              : `ID Card A4 Sheet (${activeCardDims.wMm}×${activeCardDims.hMm}mm)`,
+          subtitle: `A4 300 DPI · ${sheetLayout}`,
+          filename,
+          mimeType: "application/pdf",
+          blob,
+        })
+      )
+      .catch(() => {
+        // Reprint filing is non-fatal; printing continues normally.
+      });
   };
 
   const handleSendIdSheetToPdfStudio = async () => {
@@ -2111,6 +2134,25 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
         `Print Scanned Documents (${renderedSheets.length} Sheets)`,
         (msg) => setStatusNotice(msg)
       );
+
+      const filename = `Scanned_Documents_${renderedSheets.length}_Sheets_Print.pdf`;
+      void buildSheetPdfBlob(renderedSheets)
+        .then((blob) =>
+          saveReprintJob({
+            category: "scanned-pdf",
+            title: `Scanned Document Print (${renderedSheets.length} ${
+              renderedSheets.length === 1 ? "sheet" : "sheets"
+            })`,
+            subtitle:
+              printPagesPerSheet === 2 ? "2-Up Print Layout" : "Multi-Document Scan",
+            filename,
+            mimeType: "application/pdf",
+            blob,
+          })
+        )
+        .catch(() => {
+          // Reprint filing is non-fatal; printing continues normally.
+        });
     } finally {
       setIsExporting(false);
     }

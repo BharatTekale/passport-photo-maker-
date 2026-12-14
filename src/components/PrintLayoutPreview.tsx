@@ -18,6 +18,7 @@ import { usePrinterCalibration } from "../utils/printerCalibration";
 import { PrinterCalibrationControl } from "./PrinterCalibrationControl";
 import { useStudioShortcuts } from "../utils/useStudioShortcuts";
 import { saveReprintJob } from "../utils/draftStorage";
+import { buildSheetPdfBlob } from "../utils/printSheetPdf";
 import { useRegisterStudioHistory } from "../utils/studioUndoBus";
 import {
   Printer,
@@ -1295,6 +1296,34 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
 
       const safeW = Number(paperDetails.widthMm) || 148;
       const safeH = Number(paperDetails.heightMm) || 105;
+
+      // Keep a local copy of every direct print so it can be reprinted in 1 click
+      // from the home dashboard and the top-bar Reprints queue.
+      const pagesTag = totalSheets > 1 ? `_${totalSheets}sheets` : "";
+      const toneSuffix = colorMode !== "color" ? "_BW" : "";
+      const printFilename = `PassportSheet_${sheetSize.id.toUpperCase()}_${totalRequestedPhotos}photos${pagesTag}${toneSuffix}_PrintReady.pdf`;
+      void buildSheetPdfBlob(
+        pageUrls.map((dataUrl) => ({
+          dataUrl,
+          widthMm: safeW,
+          heightMm: safeH,
+        }))
+      )
+        .then((blob) =>
+          saveReprintJob({
+            category: "passport-sheet",
+            title: `Passport Sheet (${totalRequestedPhotos} photos)`,
+            subtitle: `${paperDetails.shortName} · ${totalSheets} ${
+              totalSheets === 1 ? "page" : "pages"
+            }`,
+            filename: printFilename,
+            mimeType: "application/pdf",
+            blob,
+          })
+        )
+        .catch(() => {
+          // Reprint filing is non-fatal; the printer dialog still proceeds.
+        });
 
       const iframe = document.createElement("iframe");
       iframe.setAttribute("aria-hidden", "true");

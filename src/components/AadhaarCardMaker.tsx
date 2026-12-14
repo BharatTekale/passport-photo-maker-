@@ -48,6 +48,7 @@ import {
   clearWorkspaceDraft,
   saveReprintJob,
 } from "../utils/draftStorage";
+import { buildSheetPdfBlob } from "../utils/printSheetPdf";
 
 export interface SignatureFieldRect {
   id: string;
@@ -2052,6 +2053,30 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
       iframe.contentWindow.focus();
       iframe.contentWindow.print();
       fallbackTimer = window.setTimeout(cleanup, 60000);
+
+      // File direct prints into the local 1-click reprint queue as well.
+      const safePaper = selectedPaper.shortLabel.replace(/[^a-zA-Z0-9]+/g, "_");
+      const printFilename = `Aadhaar_PVC_${maskAadhaar ? "Masked_" : ""}${safePaper}_PrintReady.pdf`;
+      void buildSheetPdfBlob(renderedPages)
+        .then((blob) =>
+          saveReprintJob({
+            category: "pvc-sheet",
+            title: `Aadhaar PVC ${maskAadhaar ? "(Masked) " : ""}${
+              savedBatchPairs.length > 0
+                ? `Batch (${savedBatchPairs.length})`
+                : "Card"
+            }`,
+            subtitle: `${selectedPaper.shortLabel} · ${printPlan.pages.length} page${
+              printPlan.pages.length > 1 ? "s" : ""
+            }`,
+            filename: printFilename,
+            mimeType: "application/pdf",
+            blob,
+          })
+        )
+        .catch(() => {
+          // Reprint filing is non-fatal; printing continues normally.
+        });
     } catch (err) {
       console.error("Direct print failed:", err);
       setExportError("Direct print could not open the browser printer dialog. Use Download Print PDF instead.");

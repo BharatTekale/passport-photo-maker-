@@ -23,24 +23,15 @@ import {
   clearAllWorkspaceDrafts,
   REPRINT_SYNC_EVENT,
 } from "../utils/draftStorage";
+import {
+  downloadReprintJob,
+  formatReprintAgo,
+  formatReprintBytes,
+  printReprintJob,
+} from "../utils/reprintActions";
 
 interface QuickReprintPopoverProps {
   onWipedAllData?: () => void;
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
-function formatAgo(ts: number): string {
-  const diffMin = Math.max(0, Math.round((Date.now() - ts) / 60000));
-  if (diffMin < 1) return "Just now";
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const hrs = Math.floor(diffMin / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  return `${Math.floor(hrs / 24)}d ago`;
 }
 
 export const QuickReprintPopover: React.FC<QuickReprintPopoverProps> = ({
@@ -80,67 +71,6 @@ export const QuickReprintPopover: React.FC<QuickReprintPopoverProps> = ({
     document.addEventListener("pointerdown", onOutside);
     return () => document.removeEventListener("pointerdown", onOutside);
   }, [open]);
-
-  const handleDownloadJob = (job: LocalReprintJob) => {
-    const url = URL.createObjectURL(job.blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = job.filename;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
-  };
-
-  const handlePrintJob = (job: LocalReprintJob) => {
-    const url = URL.createObjectURL(job.blob);
-    const iframe = document.createElement("iframe");
-    iframe.setAttribute("aria-hidden", "true");
-    iframe.style.position = "fixed";
-    iframe.style.left = "-9999px";
-    iframe.style.top = "-9999px";
-    iframe.style.width = "210mm";
-    iframe.style.height = "297mm";
-    iframe.style.opacity = "0";
-    iframe.style.pointerEvents = "none";
-    iframe.style.border = "0";
-
-    let cleaned = false;
-    let fallbackTimer = 0;
-    let postPrintTimer = 0;
-
-    const cleanup = () => {
-      if (cleaned) return;
-      cleaned = true;
-      window.clearTimeout(fallbackTimer);
-      window.clearTimeout(postPrintTimer);
-      if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-      URL.revokeObjectURL(url);
-    };
-
-    iframe.onload = () => {
-      window.clearTimeout(fallbackTimer);
-      try {
-        iframe.contentWindow?.focus();
-        iframe.contentWindow?.print();
-      } catch {
-        handleDownloadJob(job);
-      }
-      postPrintTimer = window.setTimeout(cleanup, 60_000);
-    };
-
-    iframe.onerror = () => {
-      handleDownloadJob(job);
-      cleanup();
-    };
-
-    // Safety fallback if browser blocks embedded PDF iframe without firing onload/onerror
-    fallbackTimer = window.setTimeout(() => {
-      handleDownloadJob(job);
-      cleanup();
-    }, 10_000);
-
-    iframe.src = url;
-    document.body.appendChild(iframe);
-  };
 
   const handleDeleteJob = async (id: string) => {
     await deleteReprintJob(id);
@@ -236,14 +166,14 @@ export const QuickReprintPopover: React.FC<QuickReprintPopoverProps> = ({
                         {job.title}
                       </p>
                       <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
-                        {job.subtitle} · {formatBytes(job.sizeBytes)} · {formatAgo(job.createdAt)}
+                        {job.subtitle} · {formatReprintBytes(job.sizeBytes)} · {formatReprintAgo(job.createdAt)}
                       </p>
                     </div>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
-                      onClick={() => handlePrintJob(job)}
+                      onClick={() => printReprintJob(job)}
                       className="px-2 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
                       title={`Direct Print ${job.filename}`}
                     >
@@ -252,7 +182,7 @@ export const QuickReprintPopover: React.FC<QuickReprintPopoverProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleDownloadJob(job)}
+                      onClick={() => downloadReprintJob(job)}
                       className="px-2 py-1 rounded-md bg-amber-700 hover:bg-amber-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
                       title={`Download ${job.filename}`}
                     >

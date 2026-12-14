@@ -4,7 +4,7 @@ import { registerSW } from "virtual:pwa-register";
 import { usePWAInstall } from "../hooks/usePWAInstall";
 import { useOnlineStatus } from "../hooks/useOnlineStatus";
 
-export const PWAInstallButton: React.FC = () => {
+export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
 
@@ -34,12 +34,19 @@ export const PWAInstallButton: React.FC = () => {
       <button
         type="button"
         onClick={handleClick}
-        className="inline-flex items-center gap-1.5 rounded-lg bg-amber-700 hover:bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-        data-tip="Install Offline App"
+        aria-label={isInstallable ? "Install offline studio app" : "How to install offline studio app"}
+        className={`inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 font-semibold transition-colors ${
+          compact
+            ? "h-9 w-9 rounded-full border border-slate-200 bg-slate-50 text-slate-600 hover:border-orange-300 hover:bg-white hover:text-orange-700 dark:border-zinc-800 dark:bg-zinc-950/80 dark:text-zinc-300 dark:hover:border-orange-700 dark:hover:text-orange-300"
+            : "rounded-lg bg-amber-700 px-3 py-1.5 text-xs text-white hover:bg-amber-600"
+        }`}
+        data-tip={isInstallable ? "Install Offline App" : "How to Install Offline App"}
         data-tip-align="right"
       >
-        {isInstallable ? <Download className="w-3.5 h-3.5" /> : <Monitor className="w-3.5 h-3.5" />}
-        <span>{isInstallable ? "Install App" : isIOS ? "Install iOS" : "Install App"}</span>
+        {isInstallable ? <Download className="w-4 h-4" /> : <Monitor className="w-4 h-4" />}
+        {!compact && (
+          <span>{isInstallable ? "Install App" : isIOS ? "Install iOS" : "Install App"}</span>
+        )}
       </button>
 
       {showGuide && (

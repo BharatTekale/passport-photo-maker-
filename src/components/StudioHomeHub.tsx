@@ -1,28 +1,38 @@
-import React, { useState, useMemo, useRef, useEffect } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
-  Search,
-  Upload,
+  Check,
+  ChevronRight,
   Combine,
-  Scissors,
-  Minimize2,
+  CreditCard,
+  FileSignature,
+  FileText,
+  History,
   Images,
   LayoutGrid,
   Lock,
-  FileSignature,
-  ScanLine,
-  X,
+  Minimize2,
+  Plus,
   Printer,
-  Wand2,
-  CreditCard,
-  Image as ImageIcon,
-  FileText,
+  ScanLine,
+  Scissors,
   ShieldCheck,
-  HardDrive,
-  SlidersHorizontal,
-  FilePenLine,
+  Sparkles,
+  Upload,
+  Wand2,
 } from "lucide-react";
 import type { PdfToolkitTool } from "./PdfToolkit";
+import {
+  LocalReprintJob,
+  listReprintJobs,
+  REPRINT_SYNC_EVENT,
+} from "../utils/draftStorage";
+import {
+  formatReprintAgo,
+  formatReprintBytes,
+  printReprintJob,
+} from "../utils/reprintActions";
+import { renderPdfFirstPageThumbnail } from "../utils/pdfThumbnail";
 
 import passportCardImg from "../assets/images/card_passport_photo_1795577076785.webp";
 import pdfSuiteCardImg from "../assets/images/card_pdf_suite_1795577075873.webp";
@@ -43,219 +53,163 @@ interface StudioHomeHubProps {
   onQuickDropPdf: (file: File) => void;
 }
 
-type ToolCategory = "all" | "photo" | "pdf" | "id-scan";
-
 interface PrimaryToolCardDef {
   id: string;
-  category: Exclude<ToolCategory, "all">;
   title: string;
-  hindiTitle: string;
-  specLabel: string;
   description: string;
-  highlights: string;
-  keywords: string;
+  specLabel: string;
   target: StudioLaunchTarget;
   imageSrc: string;
   imageAlt: string;
   icon: React.ComponentType<{ className?: string }>;
+  featured?: boolean;
 }
 
 const PRIMARY_TOOL_CARDS: PrimaryToolCardDef[] = [
   {
     id: "passport",
-    category: "photo",
     title: "Passport Photo Maker",
-    hindiTitle: "पासपोर्ट फोटो व प्रिंट शीट",
-    specLabel: "35×45 mm · 300 DPI",
     description:
-      "Auto BG removal, 14 backdrops, Name/DOP strip & exact A6/A4 print sheets.",
-    highlights: "A6/A4 Sheet · 20–50 KB",
-    keywords:
-      "passport visa photo print sheet dop ssc upsc neet background remove crop 35x45 studio suit",
+      "Crop, auto-remove background and print crisp 300 DPI passport sheets.",
+    specLabel: "35×45 mm · 300 DPI",
     target: { app: "passport" },
     imageSrc: passportCardImg,
     imageAlt:
-      "Printed glossy 35x45mm passport photo sheet on a clean studio desk beside steel ruler and scissors",
+      "Printed glossy 35x45mm passport photo sheet on a studio desk beside a steel ruler",
     icon: Printer,
+    featured: true,
   },
   {
     id: "pdf",
-    category: "pdf",
     title: "Complete PDF Suite",
-    hindiTitle: "PDF एडिट, मर्ज, स्प्लिट, साइन व लॉक",
-    specLabel: "7-in-1 · Edit & OCR",
     description:
-      "Edit text & whiteout, merge, split, compress to Govt KB, Hindi/English OCR, lock & verify e-Aadhaar.",
-    highlights: "Edit · Merge · 200 KB · Sign",
-    keywords:
-      "pdf edit text whiteout form fill merge split compress kb epfo tender income tax unlock aadhaar lock password sign rotate organize ocr word",
+      "Edit, merge, split, compress, sign and lock PDFs fully offline.",
+    specLabel: "7-in-1 PDF studio",
     target: { app: "pdf", pdfTab: "toolkit", pdfTool: "edit" },
     imageSrc: pdfSuiteCardImg,
     imageAlt:
-      "Stacked white A4 office documents beside a red archival folder, brass security padlock, and fountain pen",
+      "Stacked white A4 office documents beside a folder, padlock and fountain pen",
     icon: FileSignature,
   },
   {
     id: "id-scan",
-    category: "id-scan",
     title: "ID Card & Doc Scanner",
-    hindiTitle: "आधार / पैन CR80 व डॉक्यूमेंट स्कैनर",
-    specLabel: "CR80 · 85.6×54 mm",
     description:
-      "4-corner auto edge flatten for Aadhaar, PAN & PVC batch sheets plus multi-page A4 document scans.",
-    highlights: "CR80 PVC · Mask · A4 Scan",
-    keywords:
-      "aadhaar pan voter id driving license card cr80 pvc front back a4 print scanner document bill mask",
+      "Aadhaar / PAN CR80 PVC sheets plus 4-corner multi-page scans.",
+    specLabel: "CR80 · 85.6×54 mm",
     target: { app: "id-scan", scanMode: "id-card" },
     imageSrc: idScannerCardImg,
     imageAlt:
-      "Front and back PVC smart ID cards aligned on an A4 millimeter cutting mat beside a smartphone scanner",
+      "Front and back PVC ID cards aligned on a millimetre cutting mat beside a phone scanner",
     icon: CreditCard,
   },
   {
     id: "compress",
-    category: "photo",
     title: "Image Compressor",
-    hindiTitle: "फोटो साइज MB से KB करें",
-    specLabel: "MB → Exact KB",
     description:
-      "Shrink heavy photos to exact 20 KB, 50 KB or 200 KB targets with split-view check & batch ZIP.",
-    highlights: "Exact KB · Batch ZIP · EXIF",
-    keywords:
-      "image compress reduce size mb to kb 20kb 50kb 100kb photo resize batch exif squoosh",
+      "Shrink photos to exact Government KB limits with a live quality check.",
+    specLabel: "MB → exact KB",
     target: { app: "compress" },
     imageSrc: imageCompressCardImg,
     imageAlt:
-      "Crisp printed landscape photo beside a precision camera aperture ring and high-speed storage card",
+      "Printed landscape photo beside a precision camera aperture ring and storage card",
     icon: Minimize2,
   },
   {
     id: "image-studio",
-    category: "photo",
     title: "AI Image Studio",
-    hindiTitle: "फोटो लाइटिंग व स्टूडियो सुधार",
-    specLabel: "Studio Retouch",
     description:
-      "Balance portrait lighting, clean uneven shadows, sharpen clarity & hand off straight to Passport Studio.",
-    highlights: "Lighting · Retouch · Handoff",
-    keywords:
-      "ai image studio photo enhance lighting retouch edit portrait clarity softbox",
+      "Studio-grade lighting, retouch and portrait clean-up in seconds.",
+    specLabel: "Retouch · Relight",
     target: { app: "image-studio" },
     imageSrc: aiStudioCardImg,
     imageAlt:
-      "Portrait photography desk with mirrorless camera, warm softbox key light, and framed studio portrait",
+      "Portrait photography desk with mirrorless camera, warm softbox light and framed portrait",
     icon: Wand2,
   },
 ];
 
 interface QuickTaskDef {
   id: string;
-  category: Exclude<ToolCategory, "all">;
   label: string;
   sub: string;
-  keywords: string;
   icon: React.ComponentType<{ className?: string }>;
   target: StudioLaunchTarget;
+  fast?: boolean;
 }
 
 const QUICK_OFFICE_TASKS: QuickTaskDef[] = [
   {
-    id: "q-edit-pdf",
-    category: "pdf",
-    label: "Edit Any PDF",
-    sub: "Text, whiteout, highlight & forms",
-    keywords: "edit pdf text rewrite whiteout redact highlight form tick image",
-    icon: FilePenLine,
-    target: { app: "pdf", pdfTab: "toolkit", pdfTool: "edit" },
+    id: "q-id-cr80",
+    label: "Aadhaar / PAN CR80",
+    sub: "Front + back PVC sheet",
+    icon: CreditCard,
+    target: { app: "id-scan", scanMode: "id-card" },
+    fast: true,
   },
   {
     id: "q-merge",
-    category: "pdf",
     label: "Merge PDFs",
-    sub: "Combine multiple files into 1 PDF",
-    keywords: "merge combine join pdf",
+    sub: "Combine files into one",
     icon: Combine,
     target: { app: "pdf", pdfTab: "toolkit", pdfTool: "merge" },
   },
   {
-    id: "q-split",
-    category: "pdf",
-    label: "Split / Extract Pages",
-    sub: "Exact page ranges or ZIP burst",
-    keywords: "split extract range pages pdf",
-    icon: Scissors,
-    target: { app: "pdf", pdfTab: "toolkit", pdfTool: "split" },
-  },
-  {
     id: "q-compress-pdf",
-    category: "pdf",
     label: "Compress PDF to KB",
-    sub: "100 KB / 200 KB / 1 MB limits",
-    keywords: "compress shrink pdf kb mb epfo scholarship tender",
+    sub: "100 KB / 200 KB / 1 MB",
     icon: Minimize2,
     target: { app: "pdf", pdfTab: "toolkit", pdfTool: "compress" },
   },
   {
-    id: "q-img-pdf",
-    category: "pdf",
-    label: "Images ↔ A4 PDF",
-    sub: "Bills to PDF or PDF to JPG",
-    keywords: "images jpg png to pdf convert extract",
-    icon: Images,
-    target: { app: "pdf", pdfTab: "toolkit", pdfTool: "convert" },
-  },
-  {
-    id: "q-organize",
-    category: "pdf",
-    label: "Rotate & Reorder",
-    sub: "Fix upside-down scans & delete",
-    keywords: "organize rotate delete reorder pages pdf",
-    icon: LayoutGrid,
-    target: { app: "pdf", pdfTab: "toolkit", pdfTool: "organize" },
-  },
-  {
-    id: "q-lock-unlock",
-    category: "pdf",
-    label: "Lock / Unlock PDF",
-    sub: "AES-256 or unlock Aadhaar PDF",
-    keywords: "password lock protect unlock decrypt aadhaar bank salary slip pdf",
-    icon: Lock,
-    target: { app: "pdf", pdfTab: "toolkit", pdfTool: "security" },
-  },
-  {
     id: "q-sign-verify",
-    category: "pdf",
     label: "Sign & Verify e-Aadhaar",
-    sub: "Green-tick verify & PVC crop",
-    keywords: "sign verify signature green tick aadhaar pvc annotate stamp",
+    sub: "Green-tick verify & PVC",
     icon: FileSignature,
     target: { app: "pdf", pdfTab: "sign" },
   },
   {
-    id: "q-id-cr80",
-    category: "id-scan",
-    label: "Aadhaar / PAN CR80",
-    sub: "Front + Back PVC sheet & masking",
-    keywords: "aadhaar pan voter driving license pvc cr80 front back mask id card",
-    icon: CreditCard,
-    target: { app: "id-scan", scanMode: "id-card" },
-  },
-  {
     id: "q-doc-scanner",
-    category: "id-scan",
     label: "Document Scanner",
-    sub: "4-corner flatten bills to A4 PDF",
-    keywords: "document scanner mobile camera bill form perspective flatten a4",
+    sub: "Flatten bills to A4 PDF",
     icon: ScanLine,
     target: { app: "id-scan", scanMode: "doc-scanner" },
   },
-];
-
-const CATEGORY_TABS: Array<{ id: ToolCategory; label: string }> = [
-  { id: "all", label: "All Tools" },
-  { id: "photo", label: "Photos & Print" },
-  { id: "pdf", label: "PDF Suite" },
-  { id: "id-scan", label: "ID & Scanner" },
+  {
+    id: "q-edit-pdf",
+    label: "Edit Any PDF",
+    sub: "Text, whiteout & forms",
+    icon: FileSignature,
+    target: { app: "pdf", pdfTab: "toolkit", pdfTool: "edit" },
+  },
+  {
+    id: "q-split",
+    label: "Split / Extract Pages",
+    sub: "Exact ranges or ZIP burst",
+    icon: Scissors,
+    target: { app: "pdf", pdfTab: "toolkit", pdfTool: "split" },
+  },
+  {
+    id: "q-img-pdf",
+    label: "Images to A4 PDF",
+    sub: "Bills & photos to PDF",
+    icon: Images,
+    target: { app: "pdf", pdfTab: "toolkit", pdfTool: "convert" },
+  },
+  {
+    id: "q-lock-unlock",
+    label: "Lock / Unlock PDF",
+    sub: "AES-256 & Aadhaar unlock",
+    icon: Lock,
+    target: { app: "pdf", pdfTab: "toolkit", pdfTool: "security" },
+  },
+  {
+    id: "q-organize",
+    label: "Rotate & Reorder",
+    sub: "Fix scans & delete pages",
+    icon: LayoutGrid,
+    target: { app: "pdf", pdfTab: "toolkit", pdfTool: "organize" },
+  },
 ];
 
 interface WorkspaceCardProps {
@@ -271,10 +225,14 @@ const WorkspaceCard: React.FC<WorkspaceCardProps> = ({ card, onLaunch }) => {
     <button
       type="button"
       onClick={() => onLaunch(card.target)}
-      className="group text-left bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 hover:border-amber-500/80 dark:hover:border-amber-500/80 rounded-xl overflow-hidden transition-all duration-150 hover:-translate-y-0.5 flex flex-col cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+      aria-label={`Open ${card.title}`}
+      className={`group flex w-full cursor-pointer flex-col overflow-hidden rounded-2xl border bg-white text-left transition-all duration-200 hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 dark:bg-zinc-900 ${
+        card.featured
+          ? "border-orange-400/90 ring-1 ring-orange-500/25 shadow-[0_22px_55px_-28px_rgba(234,88,12,0.75)] dark:border-orange-500/70 dark:ring-orange-500/20 dark:shadow-[0_22px_55px_-28px_rgba(249,115,22,0.5)]"
+          : "border-slate-200/90 shadow-[0_10px_30px_-24px_rgba(15,23,42,0.5)] hover:border-orange-300/90 dark:border-zinc-800 dark:hover:border-orange-500/50"
+      }`}
     >
-      {/* Compact Real Studio Photography Header */}
-      <div className="relative w-full h-28 overflow-hidden border-b border-slate-100 dark:border-zinc-800 bg-slate-100 dark:bg-zinc-950 shrink-0">
+      <div className="relative h-36 w-full shrink-0 overflow-hidden bg-zinc-900 xl:h-[148px]">
         {!imgFailed ? (
           <img
             src={card.imageSrc}
@@ -282,58 +240,52 @@ const WorkspaceCard: React.FC<WorkspaceCardProps> = ({ card, onLaunch }) => {
             referrerPolicy="no-referrer"
             loading="eager"
             onError={() => setImgFailed(true)}
-            className="w-full h-full object-cover object-center group-hover:scale-[1.04] transition-transform duration-300 ease-out"
+            className="h-full w-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-[1.055]"
           />
         ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-slate-100 to-slate-200/80 dark:from-zinc-900 dark:to-zinc-950 text-slate-500 dark:text-zinc-400">
-            <Icon className="w-6 h-6 text-amber-600 dark:text-amber-400" />
+          <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-zinc-800 to-zinc-950 text-zinc-300">
+            <Icon className="h-6 w-6 text-orange-400" />
             <span className="text-[11px] font-semibold">{card.title}</span>
           </div>
         )}
 
-        {/* Measured Bottom Contrast Scrim */}
+        {/* Rich dark scrim keeps overlaid labels legible on every artwork. */}
         <div
           aria-hidden="true"
-          className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-slate-950/80 via-slate-950/35 to-transparent pointer-events-none"
+          className="absolute inset-0 bg-gradient-to-t from-zinc-950/85 via-zinc-950/15 to-transparent"
         />
 
-        {/* Workspace Emblem + Technical Spec */}
-        <div className="absolute inset-x-2.5 bottom-2 flex items-center gap-2 pointer-events-none">
-          <div className="w-6 h-6 rounded-md bg-white/95 dark:bg-zinc-900/95 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-            <Icon className="w-3.5 h-3.5 stroke-[2.2]" />
-          </div>
-          <span className="text-[11px] font-mono font-semibold tabular-nums text-white tracking-tight truncate">
+        {card.featured && (
+          <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-orange-600 px-2.5 py-1 text-[9.5px] font-extrabold uppercase tracking-[0.08em] text-white shadow-lg shadow-orange-950/30">
+            <Sparkles className="h-3 w-3" />
+            MOST USED • 1-CLICK
+          </span>
+        )}
+
+        <div className="pointer-events-none absolute inset-x-3 bottom-2.5 flex items-center gap-2 text-white">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/20 bg-white/15 backdrop-blur-md">
+            <Icon className="h-3.5 w-3.5" />
+          </span>
+          <span className="truncate font-mono text-[10.5px] font-semibold tracking-tight text-white/90">
             {card.specLabel}
           </span>
         </div>
       </div>
 
-      {/* Compact Card Body */}
-      <div className="p-3 flex-1 flex flex-col justify-between gap-2.5">
-        <div className="space-y-1">
-          <div className="flex items-start justify-between gap-1.5">
-            <div className="min-w-0">
-              <h4 className="text-[13px] font-bold text-slate-900 dark:text-white leading-tight truncate group-hover:text-amber-700 dark:group-hover:text-amber-400 transition-colors">
-                {card.title}
-              </h4>
-              <p className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 truncate mt-0.5">
-                {card.hindiTitle}
-              </p>
-            </div>
-            <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-amber-600 dark:group-hover:text-amber-400 group-hover:translate-x-0.5 transition-all shrink-0 mt-0.5" />
-          </div>
-          <p className="text-[11px] text-slate-600 dark:text-zinc-400 leading-snug line-clamp-2">
-            {card.description}
-          </p>
-        </div>
+      <div className="flex flex-1 flex-col p-4">
+        <h3 className="text-[14.5px] font-extrabold leading-tight tracking-tight text-slate-900 transition-colors group-hover:text-orange-700 dark:text-white dark:group-hover:text-orange-300">
+          {card.title}
+        </h3>
+        <p className="mt-1.5 line-clamp-2 min-h-[34px] text-[11.5px] leading-relaxed text-slate-500 dark:text-zinc-400">
+          {card.description}
+        </p>
 
-        {/* Unboxed Metadata Footer */}
-        <div className="pt-2 border-t border-slate-100 dark:border-zinc-800 flex items-center justify-between gap-2">
-          <span className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-zinc-400 truncate">
-            {card.highlights}
+        <div className="mt-auto flex items-center justify-between gap-2 pt-3.5">
+          <span className="text-[11.5px] font-bold text-orange-700 dark:text-orange-300">
+            Open Workspace
           </span>
-          <span className="text-[11px] font-bold text-amber-700 dark:text-amber-400 whitespace-nowrap shrink-0">
-            Open
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-orange-50 text-orange-700 transition-all duration-200 group-hover:bg-orange-600 group-hover:text-white dark:bg-orange-950/50 dark:text-orange-300 dark:group-hover:bg-orange-500 dark:group-hover:text-white">
+            <ArrowRight className="h-3.5 w-3.5" />
           </span>
         </div>
       </div>
@@ -341,22 +293,161 @@ const WorkspaceCard: React.FC<WorkspaceCardProps> = ({ card, onLaunch }) => {
   );
 };
 
+function recentJobCategoryLabel(job: LocalReprintJob): string {
+  if (job.category === "passport-sheet") return "Passport sheet";
+  if (job.category === "pvc-sheet") return "PVC / ID sheet";
+  return "Scanned PDF";
+}
+
+const RecentJobCard: React.FC<{
+  job: LocalReprintJob;
+  onReprint: (job: LocalReprintJob) => void;
+}> = ({ job, onReprint }) => {
+  const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
+  const isImage = job.mimeType.startsWith("image/");
+  const isPdf = job.mimeType === "application/pdf";
+
+  useEffect(() => {
+    let cancelled = false;
+
+    if (isImage) {
+      const url = URL.createObjectURL(job.blob);
+      setThumbnailUrl(url);
+      return () => {
+        cancelled = true;
+        URL.revokeObjectURL(url);
+      };
+    }
+
+    if (isPdf) {
+      setThumbnailUrl(null);
+      void renderPdfFirstPageThumbnail(job.blob)
+        .then((url) => {
+          if (!cancelled && url) setThumbnailUrl(url);
+        })
+        .catch(() => {
+          // Keep the labelled paper fallback if this PDF cannot be previewed.
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    setThumbnailUrl(null);
+    return () => {
+      cancelled = true;
+    };
+  }, [isImage, isPdf, job.id, job.blob]);
+
+  return (
+    <article className="group flex min-w-0 gap-3 rounded-2xl border border-slate-200/90 bg-white p-3.5 transition-colors hover:border-orange-300/80 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-orange-500/40">
+      <div className="relative flex h-[62px] w-[54px] shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200/80 bg-slate-50 dark:border-zinc-700/80 dark:bg-zinc-950">
+        {thumbnailUrl ? (
+          <img
+            src={thumbnailUrl}
+            alt=""
+            className={
+              isPdf
+                ? "h-full w-full bg-white object-contain p-0.5"
+                : "h-full w-full object-cover"
+            }
+          />
+        ) : (
+          <>
+            <div className="absolute inset-0 bg-gradient-to-br from-orange-500/15 via-transparent to-amber-300/10 dark:from-orange-500/20 dark:to-amber-400/10" />
+            <FileText className="relative h-5 w-5 text-orange-600 dark:text-orange-400" />
+          </>
+        )}
+        {isPdf && (
+          <span className="absolute bottom-1 right-1 rounded bg-orange-600 px-1 py-px text-[7px] font-extrabold tracking-wide text-white">
+            PDF
+          </span>
+        )}
+      </div>
+
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start justify-between gap-2">
+          <h3
+            className="truncate text-[12px] font-bold text-slate-900 dark:text-zinc-100"
+            title={job.title}
+          >
+            {job.title}
+          </h3>
+          <span className="inline-flex shrink-0 items-center gap-1 text-[9.5px] font-bold text-emerald-700 dark:text-emerald-400">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+            Print-ready
+          </span>
+        </div>
+
+        <p className="mt-1 truncate text-[10.5px] text-slate-500 dark:text-zinc-400">
+          {formatReprintAgo(job.createdAt)} · {formatReprintBytes(job.sizeBytes)} ·{" "}
+          {recentJobCategoryLabel(job)}
+        </p>
+
+        <div className="mt-2.5 flex items-center justify-between gap-2">
+          <span className="truncate font-mono text-[9px] text-slate-400 dark:text-zinc-500">
+            {job.filename}
+          </span>
+          <button
+            type="button"
+            onClick={() => onReprint(job)}
+            title={`Reprint ${job.filename}`}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-orange-600 px-2 py-1 text-[10px] font-bold text-white transition-colors hover:bg-orange-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+          >
+            <Printer className="h-3 w-3" />
+            Reprint
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+};
+
+const QUICK_STATS = [
+  "No uploads",
+  "No watermarks",
+  "Works offline",
+];
+
 export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
   onLaunch,
   onQuickDropImage,
   onQuickDropPdf,
 }) => {
-  const [searchQuery, setSearchQuery] = useState("");
-  const [activeCategory, setActiveCategory] = useState<ToolCategory>("all");
   const [isDraggingQuick, setIsDraggingQuick] = useState(false);
   const [dropNotice, setDropNotice] = useState<string | null>(null);
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const [recentJobs, setRecentJobs] = useState<LocalReprintJob[]>([]);
+  const [recentLoaded, setRecentLoaded] = useState(false);
+  const [, setMinuteTick] = useState(0);
+  const dragDepthRef = useRef(0);
 
-  // Quick "/" keyboard focus for power users
+  const handleUniversalFile = useCallback(
+    (file: File | null | undefined) => {
+      if (!file) return;
+      setDropNotice(null);
+      const isPdf =
+        file.type === "application/pdf" ||
+        file.name.toLowerCase().endsWith(".pdf");
+      const isImage =
+        file.type.startsWith("image/") ||
+        /\.(jpe?g|png|webp|bmp|gif|heic|heif)$/i.test(file.name);
+
+      if (isPdf) {
+        onQuickDropPdf(file);
+      } else if (isImage) {
+        onQuickDropImage(file);
+      } else {
+        setDropNotice("Please choose an image (JPG, PNG, WebP) or a PDF document.");
+      }
+    },
+    [onQuickDropImage, onQuickDropPdf]
+  );
+
+  // Global Home paste: a copied photo opens Crop & Ready, a copied PDF opens
+  // the Complete PDF Suite. Typing fields keep their normal paste behaviour.
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
-      const target = e.target as HTMLElement | null;
+    const onPaste = (event: ClipboardEvent) => {
+      const target = event.target as HTMLElement | null;
       if (
         target &&
         (target.tagName === "INPUT" ||
@@ -366,110 +457,145 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
       ) {
         return;
       }
-      e.preventDefault();
-      searchInputRef.current?.focus();
+
+      const clipboard = event.clipboardData;
+      if (!clipboard) return;
+
+      let file =
+        Array.from(clipboard.files).find(
+          (candidate) =>
+            candidate.type.startsWith("image/") ||
+            candidate.type === "application/pdf" ||
+            /\.(jpe?g|png|webp|pdf)$/i.test(candidate.name)
+        ) || null;
+
+      if (!file) {
+        for (const item of Array.from(clipboard.items)) {
+          if (item.kind !== "file") continue;
+          if (!item.type.startsWith("image/") && item.type !== "application/pdf") {
+            continue;
+          }
+          const candidate = item.getAsFile();
+          if (candidate) {
+            file = candidate;
+            break;
+          }
+        }
+      }
+
+      if (!file) return;
+      event.preventDefault();
+      handleUniversalFile(file);
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [handleUniversalFile]);
+
+  const refreshRecentJobs = useCallback(async () => {
+    const jobs = await listReprintJobs();
+    setRecentJobs(jobs.slice(0, 4));
+    setRecentLoaded(true);
   }, []);
 
-  const normalizedQuery = searchQuery.trim().toLowerCase();
+  useEffect(() => {
+    void refreshRecentJobs();
+    window.addEventListener(REPRINT_SYNC_EVENT, refreshRecentJobs);
+    return () =>
+      window.removeEventListener(REPRINT_SYNC_EVENT, refreshRecentJobs);
+  }, [refreshRecentJobs]);
 
-  const filteredCards = useMemo(() => {
-    return PRIMARY_TOOL_CARDS.filter((c) => {
-      const matchesCat = activeCategory === "all" || c.category === activeCategory;
-      if (!matchesCat) return false;
-      if (!normalizedQuery) return true;
-      return (
-        c.title.toLowerCase().includes(normalizedQuery) ||
-        c.hindiTitle.toLowerCase().includes(normalizedQuery) ||
-        c.description.toLowerCase().includes(normalizedQuery) ||
-        c.highlights.toLowerCase().includes(normalizedQuery) ||
-        c.keywords.includes(normalizedQuery)
-      );
-    });
-  }, [activeCategory, normalizedQuery]);
-
-  const filteredShortcuts = useMemo(() => {
-    return QUICK_OFFICE_TASKS.filter((t) => {
-      const matchesCat = activeCategory === "all" || t.category === activeCategory;
-      if (!matchesCat) return false;
-      if (!normalizedQuery) return true;
-      return (
-        t.label.toLowerCase().includes(normalizedQuery) ||
-        t.sub.toLowerCase().includes(normalizedQuery) ||
-        t.keywords.includes(normalizedQuery)
-      );
-    });
-  }, [activeCategory, normalizedQuery]);
-
-  const handleUniversalFile = (file: File | null | undefined) => {
-    if (!file) return;
-    setDropNotice(null);
-    if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
-      onQuickDropPdf(file);
-    } else if (file.type.startsWith("image/")) {
-      onQuickDropImage(file);
-    } else {
-      setDropNotice("Please choose an image (JPG, PNG, WebP) or a PDF document.");
-    }
-  };
-
-  const resetFilters = () => {
-    setSearchQuery("");
-    setActiveCategory("all");
-  };
+  useEffect(() => {
+    const timer = window.setInterval(() => setMinuteTick((tick) => tick + 1), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   return (
-    <div className="w-full max-w-[1400px] mx-auto space-y-4">
-      {/* 1. COMPACT COMMAND BAR: TITLE + INLINE QUICK DROP + SEARCH & TABS */}
-      <section className="space-y-2.5 pb-3.5 border-b border-slate-200 dark:border-zinc-800">
-        {/* Row 1: Studio Title on Left, Compact Instant File Drop Bar on Right */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+    <div className="mx-auto w-full max-w-[1400px] space-y-8 pb-1 sm:space-y-9">
+      {/* HERO: studio identity + universal photo/PDF intake */}
+      <section className="relative overflow-hidden rounded-3xl border border-orange-200/80 bg-gradient-to-br from-orange-50 via-white to-amber-50/40 shadow-[0_24px_80px_-55px_rgba(194,65,12,0.7)] dark:border-orange-950/70 dark:from-zinc-900 dark:via-zinc-900 dark:to-orange-950/25 dark:shadow-[0_28px_90px_-50px_rgba(0,0,0,0.9)]">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-24 -top-28 h-80 w-80 rounded-full bg-orange-300/20 blur-3xl dark:bg-orange-600/10"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-32 left-1/3 h-72 w-72 rounded-full bg-amber-200/25 blur-3xl dark:bg-amber-500/5"
+        />
+
+        <div className="relative grid items-center gap-6 px-5 py-6 sm:px-8 sm:py-8 lg:grid-cols-[minmax(0,1.08fr)_minmax(340px,0.92fr)] lg:gap-10 lg:px-10 lg:py-9">
           <div className="min-w-0">
-            <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">
-              Photo, PDF &amp; ID Print Studio
-            </h2>
-            <p className="text-[11px] sm:text-xs font-medium text-amber-700 dark:text-amber-400 mt-0.5">
-              100% On-Device Private · Zero Watermarks · 300 DPI Print &amp; Govt KB Ready
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-orange-200/90 bg-white/80 px-3 py-1 text-[10px] font-bold text-orange-700 shadow-xs backdrop-blur-sm dark:border-orange-900/70 dark:bg-zinc-950/50 dark:text-orange-300">
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+              100% On-Device Private • 300 DPI Print &amp; Govt KB Ready
+            </div>
+
+            <h1 className="mt-3.5 max-w-[720px] text-[30px] font-black leading-[1.05] tracking-[-0.035em] text-slate-950 sm:text-[38px] xl:text-[44px] dark:text-white">
+              Sunil Xerox{" "}
+              <span className="block text-slate-800 dark:text-zinc-100">
+                — Photo, PDF &amp; ID Print Studio
+              </span>
+            </h1>
+
+            <p className="mt-3 max-w-xl text-[12.5px] leading-relaxed text-slate-600 sm:text-[13.5px] dark:text-zinc-400">
+              Finished passport sheets, clean PDFs and print-ready PVC cards —
+              without uploading a single customer file.
             </p>
+
+            <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+              {QUICK_STATS.map((stat) => (
+                <span
+                  key={stat}
+                  className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400"
+                >
+                  <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                  {stat}
+                </span>
+              ))}
+            </div>
           </div>
 
-          {/* Sleek Compact Universal File Drop Strip */}
           <div
+            onDragEnter={(e) => {
+              e.preventDefault();
+              dragDepthRef.current += 1;
+              setIsDraggingQuick(true);
+            }}
             onDragOver={(e) => {
               e.preventDefault();
               setIsDraggingQuick(true);
             }}
-            onDragLeave={() => setIsDraggingQuick(false)}
+            onDragLeave={(e) => {
+              e.preventDefault();
+              dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+              if (dragDepthRef.current === 0) setIsDraggingQuick(false);
+            }}
             onDrop={(e) => {
               e.preventDefault();
+              dragDepthRef.current = 0;
               setIsDraggingQuick(false);
               handleUniversalFile(e.dataTransfer.files?.[0]);
             }}
-            className={`rounded-xl border border-dashed px-3 py-2 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 transition-colors ${
+            className={`relative rounded-2xl border-2 border-dashed p-5 text-center transition-all sm:p-6 ${
               isDraggingQuick
-                ? "border-amber-500 bg-amber-50/70 dark:bg-amber-950/30"
-                : "border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-900/70 hover:border-amber-500/70"
+                ? "border-orange-500 bg-orange-100/80 shadow-[0_0_0_4px_rgba(249,115,22,0.12)] dark:border-orange-400 dark:bg-orange-950/35"
+                : "border-orange-300/90 bg-white/70 hover:border-orange-400 hover:bg-white dark:border-orange-800/80 dark:bg-zinc-950/35 dark:hover:border-orange-600 dark:hover:bg-zinc-950/55"
             }`}
           >
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="w-7 h-7 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                <Upload className="w-3.5 h-3.5" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-slate-800 dark:text-zinc-100 leading-tight whitespace-nowrap">
-                  Drop Photo or PDF
-                </div>
-                <div className="text-[10px] text-slate-500 dark:text-zinc-400 leading-tight hidden sm:block whitespace-nowrap">
-                  Auto-routes to Passport or PDF Sign
-                </div>
-              </div>
+            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-orange-100 text-orange-700 shadow-inner dark:bg-orange-950/70 dark:text-orange-300">
+              <Upload className="h-5 w-5" />
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              <label className="py-1.5 px-3 rounded-lg bg-amber-700 hover:bg-amber-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0">
-                <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+            <p className="mt-3 text-[13px] font-extrabold text-slate-900 sm:text-[14px] dark:text-zinc-100">
+              Drop Photo / PDF or Paste (Ctrl+V)
+            </p>
+            <p className="mt-1 text-[10.5px] text-slate-500 dark:text-zinc-400">
+              JPG, PNG, WebP or PDF · auto-routes to the right studio
+            </p>
+
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              <label className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-orange-600 px-4 py-2 text-xs font-bold text-white shadow-sm shadow-orange-900/15 transition-colors hover:bg-orange-500 focus-within:ring-2 focus-within:ring-orange-500 focus-within:ring-offset-2 dark:focus-within:ring-offset-zinc-900">
+                <Plus className="h-3.5 w-3.5 shrink-0" />
                 <span>Open Photo</span>
                 <input
                   type="file"
@@ -481,8 +607,9 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
                   className="hidden"
                 />
               </label>
-              <label className="py-1.5 px-3 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 hover:bg-slate-100 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-900 dark:text-zinc-100 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0">
-                <FileText className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+
+              <label className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-zinc-900 px-4 py-2 text-xs font-bold text-white shadow-sm transition-colors hover:bg-zinc-800 focus-within:ring-2 focus-within:ring-zinc-500 focus-within:ring-offset-2 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:focus-within:ring-offset-zinc-900">
+                <FileText className="h-3.5 w-3.5 shrink-0 text-orange-300" />
                 <span>Open PDF</span>
                 <input
                   type="file"
@@ -495,202 +622,144 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
                 />
               </label>
             </div>
-          </div>
-        </div>
 
-        {dropNotice && (
-          <p className="text-xs font-medium text-red-600 dark:text-red-400">
-            {dropNotice}
-          </p>
-        )}
+            <p className="mt-2.5 text-[9px] font-medium tracking-wide text-slate-400 dark:text-zinc-500">
+              Clipboard image opens at 1. Crop &amp; Ready
+            </p>
 
-        {/* Row 2: Live Search + Category Filter Tabs on a Single Compact Line */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="relative flex-1 max-w-md">
-            <label className="sr-only" htmlFor="studio-tool-search">
-              Search studio tools
-            </label>
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              ref={searchInputRef}
-              id="studio-tool-search"
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search tools: Aadhaar, 200 KB, Merge, OCR, Passport..."
-              className="w-full pl-8 pr-14 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 transition-all"
-            />
-            {searchQuery ? (
-              <button
-                type="button"
-                onClick={() => setSearchQuery("")}
-                aria-label="Clear search"
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            ) : (
-              <span
-                aria-hidden="true"
-                className="hidden sm:inline-block absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono text-slate-500 dark:text-zinc-400 pointer-events-none"
-              >
-                Press /
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 overflow-x-auto">
-            <div
-              role="tablist"
-              aria-label="Filter tools by category"
-              className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800"
-            >
-              {CATEGORY_TABS.map((tab) => {
-                const active = activeCategory === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setActiveCategory(tab.id)}
-                    className={`px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                      active
-                        ? "bg-white dark:bg-zinc-800 text-slate-900 dark:text-white shadow-xs"
-                        : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </div>
-            {(activeCategory !== "all" || normalizedQuery) && (
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="text-xs font-semibold text-amber-700 dark:text-amber-400 hover:underline px-1.5 py-1 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                Reset
-              </button>
+            {dropNotice && (
+              <p className="mt-2 text-[10.5px] font-semibold text-red-600 dark:text-red-400">
+                {dropNotice}
+              </p>
             )}
           </div>
         </div>
       </section>
 
-      {/* 2. ALL 5 CORE STUDIO WORKSPACES — SINGLE 5-COLUMN DESKTOP ROW */}
-      <section className="space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-baseline gap-2 min-w-0">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white whitespace-nowrap">
-              Core Studio Workspaces
-            </h3>
-            <span className="text-[11px] text-slate-500 dark:text-zinc-400 truncate hidden sm:inline">
-              All 5 main workspaces in one view
-            </span>
+      {/* FIVE PRIMARY WORKSPACES */}
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-orange-700 dark:text-orange-400">
+              Studio workspaces
+            </p>
+            <h2 className="mt-1 text-xl font-extrabold tracking-tight text-slate-950 sm:text-[22px] dark:text-white">
+              Everything you print, in one place
+            </h2>
           </div>
-          <span className="text-[11px] text-slate-500 dark:text-zinc-400 font-mono tabular-nums whitespace-nowrap shrink-0">
-            {filteredCards.length} of {PRIMARY_TOOL_CARDS.length}
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-semibold text-slate-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+            5 workspaces · all offline
           </span>
         </div>
 
-        {filteredCards.length === 0 ? (
-          <div className="p-6 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-center space-y-2">
-            <p className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
-              No main workspaces match &ldquo;{searchQuery}&rdquo;
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
+          {PRIMARY_TOOL_CARDS.map((card) => (
+            <WorkspaceCard key={card.id} card={card} onLaunch={onLaunch} />
+          ))}
+        </div>
+      </section>
+
+      {/* DIRECT OFFICE TASKS: 5 x 2 */}
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-orange-700 dark:text-orange-400">
+              Counter shortcuts
             </p>
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="px-3.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer transition-colors"
-            >
-              Show All Workspaces
-            </button>
+            <h2 className="mt-1 text-xl font-extrabold tracking-tight text-slate-950 sm:text-[22px] dark:text-white">
+              Direct 1-click office tasks
+            </h2>
+          </div>
+          <span className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">
+            Jump straight into the exact tool
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
+          {QUICK_OFFICE_TASKS.map((task) => {
+            const Icon = task.icon;
+            return (
+              <button
+                key={task.id}
+                type="button"
+                onClick={() => onLaunch(task.target)}
+                className={`group flex min-w-0 items-center gap-2.5 rounded-xl border p-3 text-left transition-all hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 ${
+                  task.fast
+                    ? "border-orange-400/90 bg-orange-50/75 shadow-[0_10px_28px_-22px_rgba(234,88,12,0.8)] hover:border-orange-500 dark:border-orange-600/70 dark:bg-orange-950/25 dark:hover:border-orange-400"
+                    : "border-slate-200/90 bg-white hover:border-orange-300/90 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-orange-500/40"
+                }`}
+              >
+                <span
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                    task.fast
+                      ? "bg-orange-600 text-white"
+                      : "bg-slate-100 text-orange-700 group-hover:bg-orange-600 group-hover:text-white dark:bg-zinc-800 dark:text-orange-300 dark:group-hover:bg-orange-500"
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                </span>
+
+                <span className="min-w-0 flex-1">
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="truncate text-[11.5px] font-bold leading-tight text-slate-900 dark:text-zinc-100">
+                      {task.label}
+                    </span>
+                    {task.fast && (
+                      <span className="shrink-0 rounded-full bg-orange-600 px-1.5 py-0.5 text-[8px] font-extrabold uppercase tracking-wide text-white">
+                        Fast
+                      </span>
+                    )}
+                  </span>
+                  <span className="mt-0.5 block truncate text-[9.5px] leading-tight text-slate-500 dark:text-zinc-400">
+                    {task.sub}
+                  </span>
+                </span>
+
+                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-300 transition-transform group-hover:translate-x-0.5 group-hover:text-orange-600 dark:text-zinc-600 dark:group-hover:text-orange-400" />
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* RECENT JOBS: live from IndexedDB, latest four only */}
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-orange-700 dark:text-orange-400">
+              Saved on this computer
+            </p>
+            <h2 className="mt-1 flex items-center gap-2 text-xl font-extrabold tracking-tight text-slate-950 sm:text-[22px] dark:text-white">
+              <History className="h-4.5 w-4.5 text-orange-600 dark:text-orange-400" />
+              Recent Jobs &amp; Quick Reprints
+            </h2>
+          </div>
+          <span className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">
+            Last 4 print / PDF exports
+          </span>
+        </div>
+
+        {!recentLoaded ? (
+          <div className="h-[86px] rounded-2xl border border-slate-200/70 bg-white/40 dark:border-zinc-800 dark:bg-zinc-900/30" />
+        ) : recentJobs.length === 0 ? (
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white/60 px-5 py-7 text-center dark:border-zinc-700 dark:bg-zinc-900/40">
+            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-400 dark:bg-zinc-800 dark:text-zinc-500">
+              <History className="h-4.5 w-4.5" />
+            </span>
+            <p className="mt-2.5 max-w-xl text-[12px] font-semibold text-slate-600 dark:text-zinc-300">
+              No recent prints yet — your printed sheets and ID cards will appear
+              here for 1-click reprint
+            </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
-            {filteredCards.map((card) => (
-              <WorkspaceCard key={card.id} card={card} onLaunch={onLaunch} />
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+            {recentJobs.map((job) => (
+              <RecentJobCard key={job.id} job={job} onReprint={printReprintJob} />
             ))}
           </div>
         )}
       </section>
-
-      {/* 3. DIRECT 1-CLICK OFFICE TASKS — BALANCED 5×2 COMPACT GRID */}
-      {filteredShortcuts.length > 0 && (
-        <section className="space-y-2.5 pt-3 border-t border-slate-200 dark:border-zinc-800">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-baseline gap-2 min-w-0">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white whitespace-nowrap">
-                Direct 1-Click Office Tasks
-              </h3>
-              <span className="text-[11px] text-slate-500 dark:text-zinc-400 truncate hidden sm:inline">
-                Jump straight to exact PDF, Aadhaar &amp; scanner tools
-              </span>
-            </div>
-            <span className="text-[11px] text-slate-500 dark:text-zinc-400 font-mono tabular-nums whitespace-nowrap shrink-0">
-              {filteredShortcuts.length} tools
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
-            {filteredShortcuts.map((task) => {
-              const Icon = task.icon;
-              return (
-                <button
-                  key={task.id}
-                  type="button"
-                  onClick={() => onLaunch(task.target)}
-                  className="group px-3 py-2.5 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:border-amber-500/80 dark:hover:border-amber-500/80 text-left flex items-center gap-2.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-                >
-                  <div className="p-1.5 rounded-lg bg-slate-100 dark:bg-zinc-800 text-amber-600 dark:text-amber-400 group-hover:bg-amber-600 group-hover:text-white transition-colors shrink-0">
-                    <Icon className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-bold text-slate-900 dark:text-zinc-100 truncate leading-tight">
-                      {task.label}
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-0.5 leading-tight">
-                      {task.sub}
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {/* 4. SLIM SINGLE-ROW PRIVACY & SPEC FOOTER */}
-      <footer className="pt-2.5 border-t border-slate-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 text-[11px] text-slate-500 dark:text-zinc-400">
-        <div className="flex items-center gap-1.5">
-          <ShieldCheck className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-          <span>
-            <strong className="font-semibold text-slate-700 dark:text-zinc-200">
-              100% Browser-Local Privacy:
-            </strong>{" "}
-            Files never leave your device
-          </span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <SlidersHorizontal className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-          <span>
-            <strong className="font-semibold text-slate-700 dark:text-zinc-200">
-              Exact 300 DPI &amp; Govt KB:
-            </strong>{" "}
-            35×45 mm, CR80 PVC &amp; 20–200 KB uploads
-          </span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <HardDrive className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-          <span>
-            <strong className="font-semibold text-slate-700 dark:text-zinc-200">
-              Offline Ready:
-            </strong>{" "}
-            Zero watermarks &amp; unlimited daily tasks
-          </span>
-        </div>
-      </footer>
     </div>
   );
 };
