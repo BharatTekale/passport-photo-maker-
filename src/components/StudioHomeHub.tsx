@@ -9,7 +9,6 @@ import {
   FileText,
   History,
   Images,
-  LayoutGrid,
   Lock,
   Minimize2,
   Plus,
@@ -83,8 +82,8 @@ const PRIMARY_TOOL_CARDS: PrimaryToolCardDef[] = [
     id: "pdf",
     title: "Complete PDF Suite",
     description:
-      "Edit, merge, split, compress, sign and lock PDFs fully offline.",
-    specLabel: "7-in-1 PDF studio",
+      "Sign & verify e-Aadhaar PDFs, plus edit, merge, split, compress & lock PDFs offline.",
+    specLabel: "e-Aadhaar Sign · 7-in-1",
     target: { app: "pdf", pdfTab: "toolkit", pdfTool: "edit" },
     imageSrc: pdfSuiteCardImg,
     imageAlt:
@@ -140,12 +139,34 @@ interface QuickTaskDef {
 
 const QUICK_OFFICE_TASKS: QuickTaskDef[] = [
   {
+    id: "q-passport",
+    label: "Passport Photo Maker",
+    sub: "35×45 mm · Free crop & sheet",
+    icon: Printer,
+    target: { app: "passport" },
+    fast: true,
+  },
+  {
+    id: "q-sign-verify",
+    label: "Sign & Verify e-Aadhaar",
+    sub: "Green-tick verify & PVC",
+    icon: FileSignature,
+    target: { app: "pdf", pdfTab: "sign" },
+    fast: true,
+  },
+  {
     id: "q-id-cr80",
     label: "Aadhaar / PAN CR80",
     sub: "Front + back PVC sheet",
     icon: CreditCard,
     target: { app: "id-scan", scanMode: "id-card" },
-    fast: true,
+  },
+  {
+    id: "q-doc-scanner",
+    label: "Document Scanner",
+    sub: "Flatten bills to A4 PDF",
+    icon: ScanLine,
+    target: { app: "id-scan", scanMode: "doc-scanner" },
   },
   {
     id: "q-merge",
@@ -160,20 +181,6 @@ const QUICK_OFFICE_TASKS: QuickTaskDef[] = [
     sub: "100 KB / 200 KB / 1 MB",
     icon: Minimize2,
     target: { app: "pdf", pdfTab: "toolkit", pdfTool: "compress" },
-  },
-  {
-    id: "q-sign-verify",
-    label: "Sign & Verify e-Aadhaar",
-    sub: "Green-tick verify & PVC",
-    icon: FileSignature,
-    target: { app: "pdf", pdfTab: "sign" },
-  },
-  {
-    id: "q-doc-scanner",
-    label: "Document Scanner",
-    sub: "Flatten bills to A4 PDF",
-    icon: ScanLine,
-    target: { app: "id-scan", scanMode: "doc-scanner" },
   },
   {
     id: "q-edit-pdf",
@@ -202,13 +209,6 @@ const QUICK_OFFICE_TASKS: QuickTaskDef[] = [
     sub: "AES-256 & Aadhaar unlock",
     icon: Lock,
     target: { app: "pdf", pdfTab: "toolkit", pdfTool: "security" },
-  },
-  {
-    id: "q-organize",
-    label: "Rotate & Reorder",
-    sub: "Fix scans & delete pages",
-    icon: LayoutGrid,
-    target: { app: "pdf", pdfTab: "toolkit", pdfTool: "organize" },
   },
 ];
 

@@ -15,6 +15,11 @@ test("passport flow: upload opens the crop studio without console errors", async
 
   // The editor switches to the crop step and renders the uploaded photo.
   await expect(page.getByText(/1-Click Print Preview/i).first()).toBeVisible({ timeout: 20_000 });
+  // Upload starts unlocked in Free Crop on desktop too
+  await expect(page.getByRole("button", { name: "Free Crop" }).first()).toHaveAttribute(
+    "aria-pressed",
+    "true"
+  );
   expect(await page.locator("canvas").count()).toBeGreaterThanOrEqual(1);
   // DPI readout proves the image actually decoded and was measured.
   await expect(page.getByText(/DPI/i).first()).toBeVisible();

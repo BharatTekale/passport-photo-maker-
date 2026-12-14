@@ -147,6 +147,7 @@ export const UNIVERSAL_FALLBACK_PAPER_SOURCES: WindowsPrinterPaperSourceOption[]
 ];
 
 let cachedDiscovery: { timestamp: number; data: LocalPrintBridgeDiscovery } | null = null;
+let inFlightDiscovery: Promise<LocalPrintBridgeDiscovery> | null = null;
 const DISCOVERY_TTL_MS = 20_000;
 
 export function loadShopPrintPreset(): ShopPrintPreset | null {
@@ -439,24 +440,33 @@ export async function detectLocalPrintBridge(
     return cachedDiscovery.data;
   }
 
-  // 1. Check same-origin backend first (works on localhost:3000, localhost:3100, etc.)
-  const sameOrigin = await fetchPrintersFromBase("", 4500);
-  if (sameOrigin?.supported && Array.isArray(sameOrigin.printers) && sameOrigin.printers.length > 0) {
-    const data: LocalPrintBridgeDiscovery = {
-      available: true,
-      baseUrl: "",
-      defaultPrinter: sameOrigin.defaultPrinter,
-      printers: sameOrigin.printers,
-    };
-    cachedDiscovery = { timestamp: Date.now(), data };
-    return data;
+  if (!forceRefresh && inFlightDiscovery) {
+    return inFlightDiscovery;
   }
 
-  // 2. On Windows desktop (whether remote Render site or another local port), probe port 3100 / 3000
-  if (isWindowsDesktopBrowser()) {
-    const candidates = ["http://127.0.0.1:3100", "http://127.0.0.1:3000"];
-    for (const candidate of candidates) {
-      const probe = await fetchPrintersFromBase(candidate, 950);
+  const run = (async (): Promise<LocalPrintBridgeDiscovery> => {
+    // 1. Check same-origin backend first (works on localhost:3000, localhost:3100, etc.)
+    const sameOrigin = await fetchPrintersFromBase("", 7500);
+    if (
+      sameOrigin?.supported &&
+      Array.isArray(sameOrigin.printers) &&
+      sameOrigin.printers.length > 0
+    ) {
+      const data: LocalPrintBridgeDiscovery = {
+        available: true,
+        baseUrl: "",
+        defaultPrinter: sameOrigin.defaultPrinter,
+        printers: sameOrigin.printers,
+      };
+      cachedDiscovery = { timestamp: Date.now(), data };
+      return data;
+    }
+
+    // 2. On Windows desktop (remote Render site or another local port), probe the .bat Print Bridge on port 3100
+    const currentPort = typeof window !== "undefined" ? window.location.port : "";
+    if (isWindowsDesktopBrowser() && currentPort !== "3100") {
+      const candidate = "http://127.0.0.1:3100";
+      const probe = await fetchPrintersFromBase(candidate, 1200);
       if (probe?.supported && Array.isArray(probe.printers) && probe.printers.length > 0) {
         const data: LocalPrintBridgeDiscovery = {
           available: true,
@@ -468,17 +478,26 @@ export async function detectLocalPrintBridge(
         return data;
       }
     }
-  }
 
-  const unavailable: LocalPrintBridgeDiscovery = {
-    available: false,
-    baseUrl: "",
-    defaultPrinter: null,
-    printers: [],
-    reason: sameOrigin?.reason || "Local Windows Print Bridge not available.",
-  };
-  cachedDiscovery = { timestamp: Date.now(), data: unavailable };
-  return unavailable;
+    const unavailable: LocalPrintBridgeDiscovery = {
+      available: false,
+      baseUrl: "",
+      defaultPrinter: null,
+      printers: [],
+      reason: sameOrigin?.reason || "Local Windows Print Bridge not available.",
+    };
+    cachedDiscovery = { timestamp: Date.now(), data: unavailable };
+    return unavailable;
+  })();
+
+  inFlightDiscovery = run;
+  try {
+    return await run;
+  } finally {
+    if (inFlightDiscovery === run) {
+      inFlightDiscovery = null;
+    }
+  }
 }
 
 export async function openPrinterDriverProperties(

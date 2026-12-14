@@ -142,6 +142,7 @@ export function CropControlsPanel({
                           <div className="grid grid-cols-2 gap-1.5">
                             <button
                               type="button"
+                              aria-pressed={fullCropLockAspect}
                               onClick={() => setFullCropLockAspect(true)}
                               className={`py-1.5 px-2 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
                                 fullCropLockAspect
@@ -157,6 +158,7 @@ export function CropControlsPanel({
                             </button>
                             <button
                               type="button"
+                              aria-pressed={!fullCropLockAspect}
                               onClick={() => setFullCropLockAspect(false)}
                               className={`py-1.5 px-2 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
                                 !fullCropLockAspect

@@ -993,11 +993,12 @@ export const FullImageCropStage = forwardRef<FullImageCropStageHandle, FullImage
           <div className="flex items-center gap-1.5 flex-wrap">
             <button
               type="button"
+              aria-pressed={!lockAspect}
               onClick={() => onLockAspectChange(!lockAspect)}
               className={`h-7 px-2.5 rounded-lg border font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
                 lockAspect
                   ? "border-amber-500/70 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300"
-                  : "border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800 text-slate-700 dark:text-zinc-200"
+                  : "border-emerald-500/70 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300"
               }`}
               data-tip={lockAspect ? "Unlock Free Rectangle Crop" : "Lock Passport Ratio"}
               data-tip-pos="top"

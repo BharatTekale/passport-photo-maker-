@@ -70,12 +70,9 @@ import {
 export function usePassportStudioController() {
   const { theme, toggleTheme } = useTheme();
 
-  // Mobile starts in Free Crop (unlocked rectangle) because customers hold the
-  // phone and need the whole photo visible; desktop keeps the biometric 35x45 lock.
-  const defaultFullCropLockAspect = () => {
-    if (typeof window === "undefined") return true;
-    return !window.matchMedia("(max-width: 767px)").matches;
-  };
+  // Always start uploads in Free Crop (unlocked rectangle) so any photo framing works
+  // immediately; users can click the size-ratio Lock button anytime.
+  const defaultFullCropLockAspect = () => false;
 
   // Primary State (supports PWA App Shortcuts via ?tool=passport|id-scan|pdf|compress|image-studio)
   const [activeApp, setActiveApp] = useState<

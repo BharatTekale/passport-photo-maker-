@@ -1047,6 +1047,10 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
   const [printPreviewUrls, setPrintPreviewUrls] = useState<string[]>([]);
   const [cardsVersion, setCardsVersion] = useState<number>(0);
   const [showAdvancedPrint, setShowAdvancedPrint] = useState<boolean>(false);
+  const [previewZoom, setPreviewZoom] = useState<"fit" | number>("fit");
+  const [cardInspectorSide, setCardInspectorSide] = useState<"front" | "back" | "both" | null>(null);
+  const [cardInspectorZoom, setCardInspectorZoom] = useState<number>(1.5);
+  const [cardInspectorUrls, setCardInspectorUrls] = useState<{ front: string; back: string } | null>(null);
   const printStudio = useSimplePrintStudio();
 
   const cropUndoStackRef = useRef(cropUndoStack);
@@ -1549,8 +1553,8 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
         if (cancelled) return;
 
         const unscaled = page.getViewport({ scale: 1.0 });
-        const maxSideScale = 3400 / Math.max(unscaled.width, unscaled.height, 1);
-        const targetScale = Math.min(3.5, Math.max(1.8, 2200 / Math.max(1, unscaled.width)), maxSideScale);
+        const maxSideScale = 4500 / Math.max(unscaled.width, unscaled.height, 1);
+        const targetScale = Math.min(4.8, Math.max(2.4, 2850 / Math.max(1, unscaled.width)), maxSideScale);
         const viewport = page.getViewport({ scale: targetScale });
 
         const offscreen = document.createElement("canvas");
@@ -1627,7 +1631,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
     const src = sourceCanvasRef.current;
     const canvas = pageCanvasRef.current;
     if (!src || !canvas) return;
-    const targetW = Math.min(src.width, 1650);
+    const targetW = Math.min(src.width, 2800);
     const targetH = Math.max(120, Math.round(targetW * (src.height / Math.max(1, src.width))));
     canvas.width = targetW;
     canvas.height = targetH;
@@ -1640,13 +1644,13 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
     ctx.drawImage(src, 0, 0, targetW, targetH);
   }, [sourceReady, isRendering]);
 
-  // Paint crisp 300-DPI Front & Back CR80 previews (1011 × 638 px) in real time
+  // Paint crisp 350-DPI Front & Back CR80 previews (1180 × 744 px) in real time
   useEffect(() => {
     const src = sourceCanvasRef.current;
     if (!src) return;
 
-    const CR80_W = 1011;
-    const CR80_H = 638;
+    const CR80_W = 1180;
+    const CR80_H = 744;
 
     const drawCard = (
       target: HTMLCanvasElement | null,
@@ -1762,8 +1766,8 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
     const back = backCanvasRef.current;
     if (!front || !back || isRendering) return;
 
-    // Render crisp preview (~5.5 px/mm ≈ 140 DPI screen preview, instant <15ms)
-    const previewPxPerMm = selectedPaper.isDirectTray ? 9.5 : 5.2;
+    // Render crisp high-DPI preview (~267–300 DPI so zoomed font/color/QR inspection stays razor sharp)
+    const previewPxPerMm = selectedPaper.isDirectTray ? 11.811 : 10.5;
     const urls = printPlan.pages.map((page) =>
       renderPrintPageToCanvas(
         page,
@@ -1932,6 +1936,18 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
     link.download = `Aadhaar_PVC_${side.toUpperCase()}_CR80_300DPI.png`;
     link.href = canvas.toDataURL("image/png");
     link.click();
+  };
+
+  const openCardClarityZoom = (side: "front" | "back" | "both") => {
+    const f = frontCanvasRef.current;
+    const b = backCanvasRef.current;
+    if (!f || !b) return;
+    setCardInspectorUrls({
+      front: f.toDataURL("image/png"),
+      back: b.toDataURL("image/png"),
+    });
+    setCardInspectorZoom(side === "both" ? 1.25 : 1.75);
+    setCardInspectorSide(side);
   };
 
   // Direct Print via Print Studio (exposes Paper Type, Paper Source, Driver Properties & 100% Scale)
@@ -2583,20 +2599,72 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                 </div>
               </div>
 
-              {/* Clean Unboxed Sheet Readout */}
-              <div className="hidden sm:flex items-center gap-2 text-[11px] text-slate-500 dark:text-zinc-400 whitespace-nowrap shrink-0 font-mono tabular-nums">
-                <span className="font-sans font-semibold text-slate-700 dark:text-zinc-200">
-                  {selectedPaper.shortLabel}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>
+              {/* Print Preview Canvas Zoom & Clarity Controls */}
+              <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                <span className="hidden lg:inline text-[11px] font-mono tabular-nums text-slate-500 dark:text-zinc-400 mr-1">
+                  {selectedPaper.shortLabel} ·{" "}
                   {printPlan.effectiveCardWMm.toFixed(0)}×{printPlan.effectiveCardHMm.toFixed(0)} mm (
                   {Math.round((printPlan.effectiveCardWMm / CARD_W_MM) * 100)}%)
                 </span>
-                <span aria-hidden="true">·</span>
-                <span className="font-sans">
-                  {colorMode === "color" ? "Color" : colorMode === "bw" ? "B&W" : "B&W Sharp"}
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setPreviewZoom("fit")}
+                  data-tip="Fit Sheet to Screen"
+                  className={`px-2 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
+                    previewZoom === "fit"
+                      ? "bg-emerald-600 text-white"
+                      : "text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800"
+                  }`}
+                >
+                  <Maximize2 className="w-3 h-3" />
+                  <span>Fit</span>
+                </button>
+                <div className="flex items-center rounded-md border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPreviewZoom((z) => {
+                        const cur = z === "fit" ? 1.0 : z;
+                        return Math.max(0.5, Math.round((cur - 0.25) * 100) / 100);
+                      })
+                    }
+                    aria-label="Zoom preview out"
+                    data-tip="Zoom Out Preview"
+                    className="p-1 text-slate-600 dark:text-zinc-300 hover:text-amber-500 cursor-pointer"
+                  >
+                    <ZoomOut className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="px-1.5 text-[11px] font-mono tabular-nums text-slate-700 dark:text-zinc-200 min-w-[44px] text-center">
+                    {previewZoom === "fit" ? "Fit" : `${Math.round(previewZoom * 100)}%`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPreviewZoom((z) => {
+                        const cur = z === "fit" ? 1.0 : z;
+                        return Math.min(3.0, Math.round((cur + 0.25) * 100) / 100);
+                      })
+                    }
+                    aria-label="Zoom preview in"
+                    data-tip="Zoom In Preview"
+                    data-tip-align="right"
+                    className="p-1 text-slate-600 dark:text-zinc-300 hover:text-amber-500 cursor-pointer"
+                  >
+                    <ZoomIn className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPreviewZoom(2.0)}
+                  title="Zoom 200% to check Aadhaar fonts & colors"
+                  className={`hidden sm:inline-flex px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                    previewZoom === 2.0
+                      ? "bg-amber-600 text-white"
+                      : "bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-200 hover:bg-amber-600 hover:text-white"
+                  }`}
+                >
+                  200%
+                </button>
               </div>
             </div>
           )}
@@ -2671,27 +2739,46 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
             </div>
           </div>
 
-          {/* CLEAN, UNOBSTRUCTED LIVE REAL-SCALE PRINT SHEET PREVIEW STAGE */}
+          {/* CLEAN, UNOBSTRUCTED LIVE REAL-SCALE PRINT SHEET PREVIEW STAGE (WITH ZOOM FOR CLARITY CHECK) */}
           {stageMode === "preview" && (
-            <div className="flex-1 min-h-0 overflow-auto p-5 sm:p-7 flex flex-col items-center">
-              <div className="w-full flex flex-wrap items-start justify-center gap-6 my-auto pb-4">
+            <div
+              className="flex-1 min-h-0 overflow-auto p-5 sm:p-7"
+              onWheel={(e) => {
+                if (e.ctrlKey || e.metaKey) {
+                  e.preventDefault();
+                  const delta = e.deltaY < 0 ? 0.2 : -0.2;
+                  setPreviewZoom((z) => {
+                    const cur = z === "fit" ? 1.0 : z;
+                    return Math.max(0.5, Math.min(3.0, Math.round((cur + delta) * 100) / 100));
+                  });
+                }
+              }}
+            >
+              <div className="w-max min-w-full min-h-full flex flex-wrap items-start justify-center gap-6 pb-4">
                 {printPlan.pages.map((pagePlan, idx) => {
                   const previewUrl = printPreviewUrls[idx];
                   const isLandscapeSheet = pagePlan.widthMm > pagePlan.heightMm;
+                  const zoomWidthPx =
+                    previewZoom === "fit"
+                      ? undefined
+                      : Math.round(pagePlan.widthMm * (96 / 25.4) * previewZoom);
                   return (
-                    <div key={pagePlan.pageIndex} className="flex flex-col items-center gap-2 max-w-full">
-                      <div className="flex items-center justify-between w-full text-[11px] font-mono tabular-nums text-slate-600 dark:text-zinc-400 px-0.5">
+                    <div key={pagePlan.pageIndex} className="flex flex-col items-center gap-2 shrink-0">
+                      <div className="flex items-center justify-between w-full text-[11px] font-mono tabular-nums text-slate-600 dark:text-zinc-400 px-0.5 gap-3">
                         <span className="font-sans font-semibold text-slate-700 dark:text-zinc-200">
                           {pagePlan.label}
                         </span>
                         <span>
                           {pagePlan.widthMm.toFixed(0)} × {pagePlan.heightMm.toFixed(0)} mm
+                          {previewZoom !== "fit" ? ` · ${Math.round(previewZoom * 100)}%` : ""}
                         </span>
                       </div>
                       <div
                         className="bg-white rounded-md shadow-2xl ring-1 ring-slate-300 dark:ring-zinc-700 overflow-hidden"
                         style={{
-                          width: selectedPaper.isDirectTray
+                          width: zoomWidthPx
+                            ? `${zoomWidthPx}px`
+                            : selectedPaper.isDirectTray
                             ? "min(440px, 85vw)"
                             : isLandscapeSheet
                             ? "min(720px, 85vw)"
@@ -2744,21 +2831,33 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
               </div>
             )}
 
-            {/* COMPACT SIDE-BY-SIDE LIVE FRONT & BACK PREVIEWS (Always mounted for instant 300-DPI export!) */}
+            {/* COMPACT SIDE-BY-SIDE LIVE FRONT & BACK PREVIEWS (Always mounted for instant 350-DPI export!) */}
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-slate-800 dark:text-zinc-100">
                   Live Card Preview
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setSwapSides((s) => !s)}
-                  title="Swap Front & Back sides"
-                  className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 hover:text-amber-600 dark:hover:text-amber-400 flex items-center gap-1 cursor-pointer transition-colors"
-                >
-                  <ArrowLeftRight className="w-3 h-3" />
-                  <span>Swap F/B</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isRendering || !!renderError}
+                    onClick={() => openCardClarityZoom("both")}
+                    title="Zoom Front & Back cards to inspect font, color & QR clarity"
+                    className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                  >
+                    <ZoomIn className="w-3 h-3" />
+                    <span>Zoom F/B</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSwapSides((s) => !s)}
+                    title="Swap Front & Back sides"
+                    className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 hover:text-amber-600 dark:hover:text-amber-400 flex items-center gap-1 cursor-pointer transition-colors"
+                  >
+                    <ArrowLeftRight className="w-3 h-3" />
+                    <span>Swap F/B</span>
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
@@ -2766,13 +2865,26 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                 <div className="space-y-1">
                   <div
                     onClick={() => setActiveSide(swapSides ? "back" : "front")}
-                    className={`rounded-lg overflow-hidden bg-white shadow-sm cursor-pointer transition-all ${
+                    className={`group relative rounded-lg overflow-hidden bg-white shadow-sm cursor-pointer transition-all ${
                       stageMode === "crop" && (swapSides ? activeSide === "back" : activeSide === "front")
                         ? "ring-2 ring-amber-500"
                         : "ring-1 ring-slate-200 dark:ring-zinc-700 hover:ring-amber-500/60"
                     }`}
                   >
                     <canvas ref={frontCanvasRef} className="w-full h-auto block aspect-[85.6/54]" />
+                    <button
+                      type="button"
+                      disabled={isRendering || !!renderError}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openCardClarityZoom("front");
+                      }}
+                      aria-label="Zoom Front card"
+                      title="Zoom Front card for clarity check"
+                      className="absolute top-1 right-1 p-1 rounded-md bg-slate-900/75 text-white opacity-90 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-amber-600 transition-opacity cursor-pointer disabled:hidden"
+                    >
+                      <ZoomIn className="w-3 h-3" />
+                    </button>
                   </div>
                   <div className="flex items-center justify-between px-0.5 text-[11px]">
                     <span className="font-semibold text-slate-700 dark:text-zinc-300">
@@ -2787,16 +2899,27 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                         {Math.abs(frontAspect - CR80_RATIO) <= 0.14 ? "✓" : "·"}
                       </span>
                     </span>
-                    <button
-                      type="button"
-                      disabled={isRendering || !!renderError}
-                      onClick={() => downloadCardPng("front")}
-                      title="Download Front PNG (300 DPI)"
-                      className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 hover:text-amber-600 dark:hover:text-amber-400 flex items-center gap-0.5 disabled:opacity-40 cursor-pointer"
-                    >
-                      <Download className="w-3 h-3" />
-                      <span>PNG</span>
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={isRendering || !!renderError}
+                        onClick={() => openCardClarityZoom("front")}
+                        title="Zoom Front card"
+                        className="text-[10.5px] font-medium text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-0.5 disabled:opacity-40 cursor-pointer"
+                      >
+                        <ZoomIn className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isRendering || !!renderError}
+                        onClick={() => downloadCardPng("front")}
+                        title="Download Front PNG (350 DPI)"
+                        className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 hover:text-amber-600 dark:hover:text-amber-400 flex items-center gap-0.5 disabled:opacity-40 cursor-pointer"
+                      >
+                        <Download className="w-3 h-3" />
+                        <span>PNG</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -2804,13 +2927,26 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                 <div className="space-y-1">
                   <div
                     onClick={() => setActiveSide(swapSides ? "front" : "back")}
-                    className={`rounded-lg overflow-hidden bg-white shadow-sm cursor-pointer transition-all ${
+                    className={`group relative rounded-lg overflow-hidden bg-white shadow-sm cursor-pointer transition-all ${
                       stageMode === "crop" && (swapSides ? activeSide === "front" : activeSide === "back")
                         ? "ring-2 ring-emerald-500"
                         : "ring-1 ring-slate-200 dark:ring-zinc-700 hover:ring-emerald-500/60"
                     }`}
                   >
                     <canvas ref={backCanvasRef} className="w-full h-auto block aspect-[85.6/54]" />
+                    <button
+                      type="button"
+                      disabled={isRendering || !!renderError}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openCardClarityZoom("back");
+                      }}
+                      aria-label="Zoom Back card"
+                      title="Zoom Back card for clarity check"
+                      className="absolute top-1 right-1 p-1 rounded-md bg-slate-900/75 text-white opacity-90 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-emerald-600 transition-opacity cursor-pointer disabled:hidden"
+                    >
+                      <ZoomIn className="w-3 h-3" />
+                    </button>
                   </div>
                   <div className="flex items-center justify-between px-0.5 text-[11px]">
                     <span className="font-semibold text-slate-700 dark:text-zinc-300">
@@ -2825,16 +2961,27 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                         {Math.abs(backAspect - CR80_RATIO) <= 0.14 ? "✓" : "·"}
                       </span>
                     </span>
-                    <button
-                      type="button"
-                      disabled={isRendering || !!renderError}
-                      onClick={() => downloadCardPng("back")}
-                      title="Download Back PNG (300 DPI)"
-                      className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 hover:text-emerald-600 dark:hover:text-emerald-400 flex items-center gap-0.5 disabled:opacity-40 cursor-pointer"
-                    >
-                      <Download className="w-3 h-3" />
-                      <span>PNG</span>
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={isRendering || !!renderError}
+                        onClick={() => openCardClarityZoom("back")}
+                        title="Zoom Back card"
+                        className="text-[10.5px] font-medium text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-0.5 disabled:opacity-40 cursor-pointer"
+                      >
+                        <ZoomIn className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isRendering || !!renderError}
+                        onClick={() => downloadCardPng("back")}
+                        title="Download Back PNG (350 DPI)"
+                        className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 hover:text-emerald-600 dark:hover:text-emerald-400 flex items-center gap-0.5 disabled:opacity-40 cursor-pointer"
+                      >
+                        <Download className="w-3 h-3" />
+                        <span>PNG</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -3456,6 +3603,107 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
       )}
 
       <PrintStudioModal {...printStudio.modalProps} />
+
+      {/* FRONT & BACK CLARITY ZOOM INSPECTOR MODAL */}
+      {cardInspectorSide && cardInspectorUrls && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Front and Back Card Clarity Zoom"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setCardInspectorSide(null);
+          }}
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
+        >
+          <div className="w-full max-w-5xl max-h-[92dvh] flex flex-col rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 shadow-2xl overflow-hidden">
+            <div className="px-4 py-2.5 border-b border-slate-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50 dark:bg-zinc-950 shrink-0">
+              <div className="flex items-center gap-2">
+                <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-zinc-100">
+                  Card Clarity Zoom (350 DPI)
+                </span>
+                <div className="inline-flex rounded-lg bg-slate-200/70 dark:bg-zinc-800 p-0.5 text-[11px] font-semibold">
+                  {(
+                    [
+                      { id: "both", label: "Front + Back" },
+                      { id: "front", label: "Front" },
+                      { id: "back", label: "Back" },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setCardInspectorSide(tab.id)}
+                      className={`px-2.5 py-1 rounded-md cursor-pointer transition-colors ${
+                        cardInspectorSide === tab.id
+                          ? "bg-white dark:bg-zinc-900 text-amber-600 dark:text-amber-400 shadow-xs"
+                          : "text-slate-600 dark:text-zinc-400"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                {([1, 1.5, 2, 3] as const).map((z) => (
+                  <button
+                    key={z}
+                    type="button"
+                    onClick={() => setCardInspectorZoom(z)}
+                    className={`px-2 py-1 rounded-md text-[11px] font-mono font-bold cursor-pointer ${
+                      cardInspectorZoom === z
+                        ? "bg-amber-600 text-white"
+                        : "bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-700"
+                    }`}
+                  >
+                    {Math.round(z * 100)}%
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setCardInspectorSide(null)}
+                  aria-label="Close clarity zoom"
+                  className="ml-1 w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-200 dark:hover:bg-zinc-800 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-auto p-5 bg-slate-100 dark:bg-zinc-950">
+              <div className="w-max min-w-full flex flex-wrap items-start justify-center gap-6">
+                {(cardInspectorSide === "both" || cardInspectorSide === "front") && (
+                  <div className="flex flex-col items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-slate-600 dark:text-zinc-400">
+                      Front Side · {Math.round(cardInspectorZoom * 100)}%
+                    </span>
+                    <img
+                      src={cardInspectorUrls.front}
+                      alt="Front e-Aadhaar Card Zoom"
+                      style={{ width: `${Math.round(420 * cardInspectorZoom)}px` }}
+                      className="rounded-lg bg-white shadow-xl ring-1 ring-slate-300 dark:ring-zinc-700 block"
+                    />
+                  </div>
+                )}
+                {(cardInspectorSide === "both" || cardInspectorSide === "back") && (
+                  <div className="flex flex-col items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-slate-600 dark:text-zinc-400">
+                      Back Side · {Math.round(cardInspectorZoom * 100)}%
+                    </span>
+                    <img
+                      src={cardInspectorUrls.back}
+                      alt="Back e-Aadhaar Card Zoom"
+                      style={{ width: `${Math.round(420 * cardInspectorZoom)}px` }}
+                      className="rounded-lg bg-white shadow-xl ring-1 ring-slate-300 dark:ring-zinc-700 block"
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
