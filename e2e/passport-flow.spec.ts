@@ -238,6 +238,11 @@ test("print studio modal: printer selection, glossy paper type, quality, shop de
                 displayName: "HP Matte Brochure or Professional Paper",
               },
             ],
+            paperSources: [
+              { name: "psk:AutoSelect", displayName: "Auto Select" },
+              { name: "ns0000:MAIN_TRAY", displayName: "Main Tray" },
+              { name: "ns0000:PHOTO_TRAY", displayName: "Photo Tray" },
+            ],
             paperSizes: [
               { name: "psk:ISOA6", displayName: "A6", widthMm: 105, heightMm: 148 },
               { name: "psk:ISOA4", displayName: "A4", widthMm: 210, heightMm: 297 },
@@ -303,6 +308,7 @@ test("print studio modal: printer selection, glossy paper type, quality, shop de
     "true"
   );
   await expect(modal.locator("#print-studio-media-select")).toHaveValue("ns0000:HP_GLOSSY");
+  await expect(modal.locator("#print-studio-source-select")).toHaveValue("ns0000:MAIN_TRAY");
   await expect(modal.getByRole("button", { name: /Driver Properties/i })).toBeVisible();
 
   // Switch copies to 2 and submit
@@ -320,6 +326,7 @@ test("print studio modal: printer selection, glossy paper type, quality, shop de
     paperSize: "a6",
     orientation: "landscape",
     paperType: "ns0000:HP_GLOSSY",
+    paperSource: "ns0000:MAIN_TRAY",
     printQuality: "best",
     colorMode: "color",
     copies: 2,
@@ -379,6 +386,10 @@ test("print studio modal shows Paper Type & .bat Print Bridge download even when
   await expect(modal.getByRole("button", { name: "Matte Photo" })).toBeVisible();
   await expect(modal.getByRole("button", { name: "Plain Paper" })).toBeVisible();
   await expect(modal.locator("#print-studio-media-select")).toBeVisible();
+  await expect(modal.locator("#print-studio-source-select")).toBeVisible();
+  await expect(
+    modal.locator('#print-studio-media-select option[value="HP Glossy Brochure"]')
+  ).toHaveCount(1);
   await expect(modal.getByRole("button", { name: /Print via Browser/i })).toBeVisible();
 
   const real = errors.filter(

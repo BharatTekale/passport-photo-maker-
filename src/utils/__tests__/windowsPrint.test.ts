@@ -3,14 +3,22 @@ import {
   resolveDriverColorMode,
   resolveDriverMediaType,
   resolveDriverPaperSize,
+  resolveDriverPaperSource,
   resolveDriverQuality,
   sanitizeCopies,
   type WindowsPaperSizeOption,
   type WindowsPrinterCapabilityOption,
+  type WindowsPrinterPaperSourceOption,
 } from "../../../server/windowsPrint";
 import {
+  UNIVERSAL_FALLBACK_MEDIA_TYPES,
+  UNIVERSAL_FALLBACK_PAPER_SOURCES,
+  hasDriverMediaSupport,
   inferPaperPresetFromMedia,
   matchDriverMediaType,
+  matchDriverPaperSizeLabel,
+  matchDriverPaperSource,
+  matchDriverQualityLabel,
   pickInitialPrinter,
   type WindowsPrinterInfo,
 } from "../localPrintBridge";
@@ -32,6 +40,19 @@ const HP_QUALITIES: WindowsPrinterCapabilityOption[] = [
 const HP_COLORS: WindowsPrinterCapabilityOption[] = [
   { name: "psk:Color", displayName: "Color" },
   { name: "psk:Grayscale", displayName: "Grayscale" },
+];
+
+const HP_SOURCES: WindowsPrinterPaperSourceOption[] = [
+  { name: "psk:AutoSelect", displayName: "Automatically Select", featureName: "psk:JobInputBin" },
+  { name: "ns0000:MAIN_TRAY", displayName: "Main Tray", featureName: "psk:JobInputBin" },
+  { name: "ns0000:PHOTO_TRAY", displayName: "Photo Tray", featureName: "psk:JobInputBin" },
+];
+
+const HP_LASER_MEDIA: WindowsPrinterCapabilityOption[] = [
+  { name: "ns0000:UNSPECIFIED", displayName: "Unspecified" },
+  { name: "ns0000:PLAIN", displayName: "Plain" },
+  { name: "ns0000:HEAVY_111_130", displayName: "Heavy 111-130g" },
+  { name: "ns0000:LABELS", displayName: "Labels" },
 ];
 
 const HP_SIZES: WindowsPaperSizeOption[] = [
@@ -88,6 +109,12 @@ describe("server/windowsPrint driver capability resolution", () => {
     expect(sanitizeCopies(Number.NaN)).toBe(1);
     expect(sanitizeCopies(5)).toBe(5);
     expect(sanitizeCopies(500)).toBe(99);
+  });
+
+  it("resolves driver paper sources (Main Tray, Photo Tray, AutoSelect)", () => {
+    expect(resolveDriverPaperSource(undefined, HP_SOURCES)?.name).toBe("psk:AutoSelect");
+    expect(resolveDriverPaperSource("Main Tray", HP_SOURCES)?.name).toBe("ns0000:MAIN_TRAY");
+    expect(resolveDriverPaperSource("Photo Tray", HP_SOURCES)?.name).toBe("ns0000:PHOTO_TRAY");
   });
 });
 
@@ -150,5 +177,19 @@ describe("client localPrintBridge helpers", () => {
     expect(pickInitialPrinter(printers, "HP Smart Tank 520_540", null)?.name).toBe(
       "HP Smart Tank 520_540"
     );
+  });
+
+  it("distinguishes inkjet glossy support from laser drivers and matches trays/sizes/qualities", () => {
+    expect(hasDriverMediaSupport("glossy", HP_INKJET_MEDIA)).toBe(true);
+    expect(hasDriverMediaSupport("glossy", HP_LASER_MEDIA)).toBe(false);
+    expect(hasDriverMediaSupport("plain", HP_LASER_MEDIA)).toBe(true);
+    expect(hasDriverMediaSupport("glossy", [])).toBe(true);
+
+    expect(matchDriverPaperSource(HP_SOURCES)).toBe("ns0000:MAIN_TRAY");
+    expect(matchDriverPaperSource(undefined)).toBe("MainTray");
+    expect(matchDriverPaperSizeLabel("A6", 148, 105, HP_SIZES)).toBe("A6");
+    expect(matchDriverQualityLabel("best", HP_QUALITIES)).toBe("Best");
+    expect(UNIVERSAL_FALLBACK_MEDIA_TYPES.some((m) => /HP Glossy/i.test(m.displayName))).toBe(true);
+    expect(UNIVERSAL_FALLBACK_PAPER_SOURCES.some((s) => /Main Tray/i.test(s.displayName))).toBe(true);
   });
 });

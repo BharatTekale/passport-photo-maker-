@@ -51,6 +51,7 @@ import {
   ClipboardCopy,
   Square,
   Share2,
+  X,
 } from "lucide-react";
 import {
   INDIAN_ID_CARD_TEMPLATES,
@@ -93,6 +94,8 @@ import { PrinterCalibrationControl } from "./PrinterCalibrationControl";
 import { useStudioShortcuts } from "../utils/useStudioShortcuts";
 import { CameraCapture } from "./CameraCapture";
 import { PrinterScannerModal } from "./PrinterScannerModal";
+import { PrintStudioModal } from "./PrintStudioModal";
+import { useSimplePrintStudio } from "../hooks/useSimplePrintStudio";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -325,118 +328,6 @@ function drawImageContain(
   ctx.drawImage(src, dx, dy, dw, dh);
 }
 
-function printHtmlImagesInIframe(
-  pages: Array<{ dataUrl: string; widthMm: number; heightMm: number }>,
-  title: string,
-  onError: (msg: string) => void
-) {
-  if (pages.length === 0) return;
-
-  const firstW = Number(pages[0].widthMm) || 210;
-  const firstH = Number(pages[0].heightMm) || 297;
-
-  const iframe = document.createElement("iframe");
-  iframe.setAttribute("aria-hidden", "true");
-  iframe.style.position = "fixed";
-  iframe.style.left = "-9999px";
-  iframe.style.top = "-9999px";
-  iframe.style.width = `${firstW}mm`;
-  iframe.style.height = `${firstH}mm`;
-  iframe.style.opacity = "0";
-  iframe.style.pointerEvents = "none";
-  iframe.style.border = "0";
-  document.body.appendChild(iframe);
-
-  const doc = iframe.contentWindow?.document;
-  if (!doc || !iframe.contentWindow) {
-    document.body.removeChild(iframe);
-    onError("Direct print is restricted by your browser. Download the Print-Ready PDF to print.");
-    return;
-  }
-
-  doc.head.replaceChildren();
-  doc.body.replaceChildren();
-
-  const titleEl = doc.createElement("title");
-  titleEl.textContent = title;
-  doc.head.appendChild(titleEl);
-
-  const styleEl = doc.createElement("style");
-  styleEl.textContent = `
-    @page { size: ${firstW}mm ${firstH}mm; margin: 0; }
-    html, body { margin: 0; padding: 0; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    .doc-print-page {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      page-break-after: always;
-      break-after: page;
-      overflow: hidden;
-      background: #fff;
-    }
-    .doc-print-page:last-child {
-      page-break-after: auto;
-      break-after: auto;
-    }
-    .doc-print-page img {
-      display: block;
-      width: 100%;
-      height: 100%;
-      object-fit: contain;
-    }
-  `;
-  doc.head.appendChild(styleEl);
-
-  const imgs: HTMLImageElement[] = [];
-  pages.forEach((pg, idx) => {
-    const wrapper = doc.createElement("div");
-    wrapper.className = "doc-print-page";
-    wrapper.style.width = `${pg.widthMm}mm`;
-    wrapper.style.height = `${pg.heightMm}mm`;
-
-    const img = doc.createElement("img");
-    img.alt = `Print Page ${idx + 1}`;
-    img.src = pg.dataUrl;
-    wrapper.appendChild(img);
-    doc.body.appendChild(wrapper);
-    imgs.push(img);
-  });
-
-  Promise.all(
-    imgs.map((img) =>
-      img.complete
-        ? Promise.resolve()
-        : new Promise<void>((res) => {
-            img.onload = () => res();
-            img.onerror = () => res();
-          })
-    )
-  ).then(() => {
-    let cleaned = false;
-    let fallbackTimer = 0;
-    const cleanup = () => {
-      if (cleaned) return;
-      cleaned = true;
-      window.clearTimeout(fallbackTimer);
-      window.setTimeout(() => {
-        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-      }, 500);
-    };
-
-    window.setTimeout(() => {
-      try {
-        iframe.contentWindow?.addEventListener("afterprint", cleanup, { once: true });
-        iframe.contentWindow?.focus();
-        iframe.contentWindow?.print();
-        fallbackTimer = window.setTimeout(cleanup, 60_000);
-      } catch {
-        onError("Could not launch printer dialog. Please download the PDF and print.");
-        cleanup();
-      }
-    }, 150);
-  });
-}
-
 interface QuadEditorProps {
   imageSrc: string;
   rotation: number;
@@ -656,6 +547,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
   const [printForceBw, setPrintForceBw] = useState<boolean>(false);
   const [printZoom, setPrintZoom] = useState<PreviewZoomMode>("fit");
   const [printSheetIdx, setPrintSheetIdx] = useState<number>(0);
+  const printStudio = useSimplePrintStudio();
   const docPrintCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const docPagesRef = useRef<ScannedDocPage[]>(docPages);
   const docUndoStackRef = useRef<ScannedDocPage[][]>(docUndoStack);
@@ -1484,33 +1376,38 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
     const hiCanvas = document.createElement("canvas");
     renderIdCardSheet(hiCanvas, 300);
     const imgUrl = hiCanvas.toDataURL("image/png");
-    printHtmlImagesInIframe(
-      [{ dataUrl: imgUrl, widthMm: 210, heightMm: 297 }],
-      "Print ID Card A4 Sheet",
-      (msg) => setStatusNotice(msg)
-    );
-
-    // Direct prints enter the local reprint queue just like PDF downloads.
     const filename = "ID_Card_CR80_A4_300DPI.pdf";
-    void buildSheetPdfBlob([
-      { dataUrl: imgUrl, widthMm: 210, heightMm: 297 },
-    ])
-      .then((blob) =>
-        saveReprintJob({
-          category: "pvc-sheet",
-          title:
-            customerBatch.length > 0
-              ? `ID Card Sheet (${customerBatch.length} batch cards)`
-              : `ID Card A4 Sheet (${activeCardDims.wMm}×${activeCardDims.hMm}mm)`,
-          subtitle: `A4 300 DPI · ${sheetLayout}`,
-          filename,
-          mimeType: "application/pdf",
-          blob,
-        })
-      )
-      .catch(() => {
-        // Reprint filing is non-fatal; printing continues normally.
-      });
+    void printStudio.openPrintStudio({
+      pages: [{ dataUrl: imgUrl, widthMm: 210, heightMm: 297 }],
+      paperId: "a4",
+      paperShortName: "A4",
+      paperWidthMm: 210,
+      paperHeightMm: 297,
+      orientation: "portrait",
+      totalPhotosCount: Math.max(1, customerBatch.length || 1),
+      photoSizeLabel: `${activeCardDims.wMm}×${activeCardDims.hMm} mm ID`,
+      title: "Print ID Card A4 Sheet",
+      onError: (msg) => setStatusNotice(msg),
+      onAfterPrint: (pages) => {
+        void buildSheetPdfBlob(pages)
+          .then((blob) =>
+            saveReprintJob({
+              category: "pvc-sheet",
+              title:
+                customerBatch.length > 0
+                  ? `ID Card Sheet (${customerBatch.length} batch cards)`
+                  : `ID Card A4 Sheet (${activeCardDims.wMm}×${activeCardDims.hMm}mm)`,
+              subtitle: `A4 300 DPI · ${sheetLayout}`,
+              filename,
+              mimeType: "application/pdf",
+              blob,
+            })
+          )
+          .catch(() => {
+            // Reprint filing is non-fatal; printing continues normally.
+          });
+      },
+    });
   };
 
   const handleSendIdSheetToPdfStudio = async () => {
@@ -2112,7 +2009,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
     return () => window.clearTimeout(timer);
   }, [studioMode, docViewMode, printSheetGroups, safePrintSheetIdx, renderDocPrintSheetCanvas]);
 
-  const handlePrintScannedDocuments = () => {
+  const handlePrintScannedDocuments = async () => {
     if (printSheetGroups.length === 0) return;
     setIsExporting(true);
     setStatusNotice(null);
@@ -2129,30 +2026,44 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
           });
         }
       }
-      printHtmlImagesInIframe(
-        renderedSheets,
-        `Print Scanned Documents (${renderedSheets.length} Sheets)`,
-        (msg) => setStatusNotice(msg)
-      );
-
+      const firstW = Number(renderedSheets[0]?.widthMm) || 210;
+      const firstH = Number(renderedSheets[0]?.heightMm) || 297;
+      const paperId = printPaperTarget === "match" ? "a4" : printPaperTarget;
+      const paperShortName = paperId.toUpperCase();
       const filename = `Scanned_Documents_${renderedSheets.length}_Sheets_Print.pdf`;
-      void buildSheetPdfBlob(renderedSheets)
-        .then((blob) =>
-          saveReprintJob({
-            category: "scanned-pdf",
-            title: `Scanned Document Print (${renderedSheets.length} ${
-              renderedSheets.length === 1 ? "sheet" : "sheets"
-            })`,
-            subtitle:
-              printPagesPerSheet === 2 ? "2-Up Print Layout" : "Multi-Document Scan",
-            filename,
-            mimeType: "application/pdf",
-            blob,
-          })
-        )
-        .catch(() => {
-          // Reprint filing is non-fatal; printing continues normally.
-        });
+
+      await printStudio.openPrintStudio({
+        pages: renderedSheets,
+        paperId,
+        paperShortName,
+        paperWidthMm: firstW,
+        paperHeightMm: firstH,
+        orientation: firstW > firstH ? "landscape" : "portrait",
+        totalPhotosCount: renderedSheets.length,
+        photoSizeLabel: printPagesPerSheet === 2 ? "2-Up Document" : "Scanned Document",
+        title: `Print Scanned Documents (${renderedSheets.length} Sheets)`,
+        initialColorMode: printForceBw ? "grayscale" : "color",
+        onError: (msg) => setStatusNotice(msg),
+        onAfterPrint: (pages) => {
+          void buildSheetPdfBlob(pages)
+            .then((blob) =>
+              saveReprintJob({
+                category: "scanned-pdf",
+                title: `Scanned Document Print (${pages.length} ${
+                  pages.length === 1 ? "sheet" : "sheets"
+                })`,
+                subtitle:
+                  printPagesPerSheet === 2 ? "2-Up Print Layout" : "Multi-Document Scan",
+                filename,
+                mimeType: "application/pdf",
+                blob,
+              })
+            )
+            .catch(() => {
+              // Reprint filing is non-fatal; printing continues normally.
+            });
+        },
+      });
     } finally {
       setIsExporting(false);
     }
@@ -4408,6 +4319,25 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
           onClose={() => setPrinterScanTarget(null)}
         />
       )}
+
+      {printStudio.printToast && (
+        <div
+          role="status"
+          className="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold shadow-lg flex items-center gap-2"
+        >
+          <span>{printStudio.printToast}</span>
+          <button
+            type="button"
+            onClick={() => printStudio.setPrintToast(null)}
+            aria-label="Dismiss print notification"
+            className="text-emerald-100 hover:text-white cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      <PrintStudioModal {...printStudio.modalProps} />
     </div>
   );
 };

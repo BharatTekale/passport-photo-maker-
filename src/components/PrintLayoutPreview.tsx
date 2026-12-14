@@ -53,6 +53,7 @@ import {
   isMobileBrowserDevice,
   loadShopPrintPreset,
   matchDriverMediaType,
+  matchDriverPaperSource,
   pickInitialPrinter,
   printSheetsViaBrowserFallback,
   saveShopPrintPreset,
@@ -1452,6 +1453,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
         heightMm: safeH,
         orientation,
         paperType: payload.driverMediaType,
+        paperSource: payload.paperSource,
         printQuality: payload.printQuality,
         colorMode: payload.colorMode,
         copies: payload.copies,
@@ -1464,6 +1466,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
           printerName: payload.printerName,
           paperTypePreset: payload.paperTypePreset,
           driverMediaType: payload.driverMediaType,
+          paperSource: payload.paperSource,
           printQuality: payload.printQuality,
           colorMode: payload.colorMode,
         });
@@ -1531,6 +1534,10 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
         targetPrinter.mediaTypes,
         preset?.driverMediaType
       );
+      const driverSource = matchDriverPaperSource(
+        targetPrinter.paperSources,
+        preset?.paperSource
+      );
       const quality = preset?.printQuality || "best";
       const safeW = Number(paperDetails.widthMm) || 148;
       const safeH = Number(paperDetails.heightMm) || 105;
@@ -1543,6 +1550,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
           heightMm: safeH,
           orientation,
           paperType: driverMedia,
+          paperSource: driverSource,
           printQuality: quality,
           colorMode: effectiveColorMode,
           copies: 1,

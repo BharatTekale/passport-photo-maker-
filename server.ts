@@ -963,6 +963,7 @@ app.post("/api/print/execute", async (req: Request, res: Response) => {
           ? body.orientation
           : undefined,
       paperType: typeof body.paperType === "string" ? body.paperType : undefined,
+      paperSource: typeof body.paperSource === "string" ? body.paperSource : undefined,
       printQuality: typeof body.printQuality === "string" ? body.printQuality : undefined,
       colorMode: typeof body.colorMode === "string" ? body.colorMode : undefined,
       copies: typeof body.copies === "number" ? body.copies : Number(body.copies),

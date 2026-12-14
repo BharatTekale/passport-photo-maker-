@@ -49,6 +49,8 @@ import {
   saveReprintJob,
 } from "../utils/draftStorage";
 import { buildSheetPdfBlob } from "../utils/printSheetPdf";
+import { PrintStudioModal } from "./PrintStudioModal";
+import { useSimplePrintStudio } from "../hooks/useSimplePrintStudio";
 
 export interface SignatureFieldRect {
   id: string;
@@ -1045,6 +1047,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
   const [printPreviewUrls, setPrintPreviewUrls] = useState<string[]>([]);
   const [cardsVersion, setCardsVersion] = useState<number>(0);
   const [showAdvancedPrint, setShowAdvancedPrint] = useState<boolean>(false);
+  const printStudio = useSimplePrintStudio();
 
   const cropUndoStackRef = useRef(cropUndoStack);
   const cropRedoStackRef = useRef(cropRedoStack);
@@ -1931,7 +1934,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
     link.click();
   };
 
-  // Direct Print via hidden iframe (no window.open — works cleanly inside preview iframes with exact millimeter @page sizing)
+  // Direct Print via Print Studio (exposes Paper Type, Paper Source, Driver Properties & 100% Scale)
   const handleDirectPrint = async () => {
     const front = frontCanvasRef.current;
     const back = backCanvasRef.current;
@@ -1958,128 +1961,49 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
         ).toDataURL("image/png"),
       }));
 
-      const firstW = renderedPages[0]?.widthMm || 210;
-      const firstH = renderedPages[0]?.heightMm || 297;
-      const safeW = Number(firstW) || 210;
-      const safeH = Number(firstH) || 297;
-
-      const iframe = document.createElement("iframe");
-      iframe.setAttribute("aria-hidden", "true");
-      iframe.style.position = "fixed";
-      iframe.style.left = "-9999px";
-      iframe.style.top = "-9999px";
-      iframe.style.width = `${safeW}mm`;
-      iframe.style.height = `${safeH}mm`;
-      iframe.style.opacity = "0";
-      iframe.style.pointerEvents = "none";
-      iframe.style.border = "0";
-      document.body.appendChild(iframe);
-
-      const doc = iframe.contentDocument || iframe.contentWindow?.document;
-      if (!doc || !iframe.contentWindow) {
-        iframe.remove();
-        throw new Error("Print frame unavailable.");
-      }
-
-      doc.head.replaceChildren();
-      doc.body.replaceChildren();
-
-      const titleEl = doc.createElement("title");
-      titleEl.textContent = `e-Aadhaar PVC Smart Card Print (${selectedPaper.shortLabel})`;
-      doc.head.appendChild(titleEl);
-
-      const styleEl = doc.createElement("style");
-      styleEl.textContent = `
-        @page { size: ${safeW}mm ${safeH}mm; margin: 0; }
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        html, body {
-          margin: 0;
-          padding: 0;
-          background: #ffffff;
-          -webkit-print-color-adjust: exact;
-          print-color-adjust: exact;
-        }
-        .sheet {
-          display: block;
-          page-break-after: always;
-          break-after: page;
-          object-fit: fill;
-        }
-        .sheet:last-child {
-          page-break-after: auto;
-          break-after: auto;
-        }
-      `;
-      doc.head.appendChild(styleEl);
-
-      renderedPages.forEach((p, idx) => {
-        const imgEl = doc.createElement("img");
-        imgEl.className = "sheet";
-        imgEl.src = p.dataUrl;
-        imgEl.alt = `PVC Card Print Page ${idx + 1}`;
-        imgEl.style.width = `${Number(p.widthMm) || safeW}mm`;
-        imgEl.style.height = `${Number(p.heightMm) || safeH}mm`;
-        doc.body.appendChild(imgEl);
-      });
-
-      // Wait until all 300-DPI sheet images inside iframe finish decoding before opening printer dialog
-      const imgs = Array.from(doc.querySelectorAll("img"));
-      await Promise.all(
-        imgs.map(
-          (img) =>
-            new Promise<void>((resolve) => {
-              if (img.complete && img.naturalWidth > 0) {
-                resolve();
-              } else {
-                img.onload = () => resolve();
-                img.onerror = () => resolve();
-              }
-            })
-        )
-      );
-
-      let cleaned = false;
-      let fallbackTimer = 0;
-      const cleanup = () => {
-        if (cleaned) return;
-        cleaned = true;
-        window.clearTimeout(fallbackTimer);
-        window.setTimeout(() => {
-          if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-        }, 500);
-      };
-
-      iframe.contentWindow.addEventListener("afterprint", cleanup, { once: true });
-      iframe.contentWindow.focus();
-      iframe.contentWindow.print();
-      fallbackTimer = window.setTimeout(cleanup, 60000);
-
-      // File direct prints into the local 1-click reprint queue as well.
+      const firstW = Number(renderedPages[0]?.widthMm) || 210;
+      const firstH = Number(renderedPages[0]?.heightMm) || 297;
       const safePaper = selectedPaper.shortLabel.replace(/[^a-zA-Z0-9]+/g, "_");
       const printFilename = `Aadhaar_PVC_${maskAadhaar ? "Masked_" : ""}${safePaper}_PrintReady.pdf`;
-      void buildSheetPdfBlob(renderedPages)
-        .then((blob) =>
-          saveReprintJob({
-            category: "pvc-sheet",
-            title: `Aadhaar PVC ${maskAadhaar ? "(Masked) " : ""}${
-              savedBatchPairs.length > 0
-                ? `Batch (${savedBatchPairs.length})`
-                : "Card"
-            }`,
-            subtitle: `${selectedPaper.shortLabel} · ${printPlan.pages.length} page${
-              printPlan.pages.length > 1 ? "s" : ""
-            }`,
-            filename: printFilename,
-            mimeType: "application/pdf",
-            blob,
-          })
-        )
-        .catch(() => {
-          // Reprint filing is non-fatal; printing continues normally.
-        });
+
+      await printStudio.openPrintStudio({
+        pages: renderedPages,
+        paperId: selectedPaper.id,
+        paperShortName: selectedPaper.shortLabel,
+        paperWidthMm: firstW,
+        paperHeightMm: firstH,
+        orientation: firstW > firstH ? "landscape" : "portrait",
+        totalPhotosCount: Math.max(1, savedBatchPairs.length || printCopies),
+        photoSizeLabel: "85.6×54 mm PVC",
+        title: `e-Aadhaar PVC Smart Card Print (${selectedPaper.shortLabel})`,
+        initialColorMode: colorMode === "color" ? "color" : "grayscale",
+        onError: setExportError,
+        onAfterPrint: (pages) => {
+          void buildSheetPdfBlob(pages)
+            .then((blob) =>
+              saveReprintJob({
+                category: "pvc-sheet",
+                title: `Aadhaar PVC ${maskAadhaar ? "(Masked) " : ""}${
+                  savedBatchPairs.length > 0
+                    ? `Batch (${savedBatchPairs.length})`
+                    : "Card"
+                }`,
+                subtitle: `${selectedPaper.shortLabel} · ${printPlan.pages.length} page${
+                  printPlan.pages.length > 1 ? "s" : ""
+                }`,
+                filename: printFilename,
+                mimeType: "application/pdf",
+                blob,
+              })
+            )
+            .catch(() => {
+              // Reprint filing is non-fatal; printing continues normally.
+            });
+        },
+      });
     } catch (err) {
       console.error("Direct print failed:", err);
-      setExportError("Direct print could not open the browser printer dialog. Use Download Print PDF instead.");
+      setExportError("Direct print could not prepare the print sheet. Use Download Print PDF instead.");
     } finally {
       setIsPrinting(false);
     }
@@ -3513,6 +3437,25 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
           </div>
         </aside>
       </div>
+
+      {printStudio.printToast && (
+        <div
+          role="status"
+          className="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold shadow-lg flex items-center gap-2"
+        >
+          <span>{printStudio.printToast}</span>
+          <button
+            type="button"
+            onClick={() => printStudio.setPrintToast(null)}
+            aria-label="Dismiss print notification"
+            className="text-emerald-100 hover:text-white cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      <PrintStudioModal {...printStudio.modalProps} />
     </div>
   );
 };

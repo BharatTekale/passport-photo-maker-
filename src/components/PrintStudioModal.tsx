@@ -24,14 +24,20 @@ import {
 import {
   PAPER_TYPE_QUICK_PILLS,
   PRINT_QUALITY_PILLS,
+  UNIVERSAL_FALLBACK_MEDIA_TYPES,
+  UNIVERSAL_FALLBACK_PAPER_SOURCES,
   type PaperTypePresetKey,
   type PrintColorMode,
   type PrintQualityPresetKey,
   type ShopPrintPreset,
   type WindowsPrinterInfo,
   generateWindowsPrintBridgeBat,
+  hasDriverMediaSupport,
   inferPaperPresetFromMedia,
   matchDriverMediaType,
+  matchDriverPaperSizeLabel,
+  matchDriverPaperSource,
+  matchDriverQualityLabel,
   openPrinterDriverProperties,
   pickInitialPrinter,
 } from "../utils/localPrintBridge";
@@ -41,6 +47,8 @@ export interface PrintStudioSubmitPayload {
   paperTypePreset: PaperTypePresetKey;
   driverMediaType: string;
   paperTypeDisplay: string;
+  paperSource?: string;
+  paperSourceDisplay?: string;
   printQuality: PrintQualityPresetKey;
   colorMode: PrintColorMode;
   copies: number;
@@ -100,9 +108,20 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
   const [selectedPrinterName, setSelectedPrinterName] = useState<string>(
     () => initialPrinter?.name || ""
   );
-  const [paperTypePreset, setPaperTypePreset] = useState<PaperTypePresetKey>(
-    () => savedPreset?.paperTypePreset || "glossy"
-  );
+  const [paperTypePreset, setPaperTypePreset] = useState<PaperTypePresetKey>(() => {
+    const mediaList = initialPrinter?.mediaTypes || [];
+    const desired = savedPreset?.paperTypePreset || "glossy";
+    if (
+      mediaList.length > 0 &&
+      desired !== "custom" &&
+      !hasDriverMediaSupport(desired, mediaList)
+    ) {
+      const resolved = matchDriverMediaType(desired, mediaList, savedPreset?.driverMediaType);
+      const found = mediaList.find((m) => m.name === resolved);
+      return inferPaperPresetFromMedia(found?.displayName || resolved);
+    }
+    return desired;
+  });
   const [driverMediaType, setDriverMediaType] = useState<string>(() => {
     const mediaList = initialPrinter?.mediaTypes || [];
     return matchDriverMediaType(
@@ -111,6 +130,9 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
       savedPreset?.driverMediaType
     );
   });
+  const [paperSource, setPaperSource] = useState<string>(() =>
+    matchDriverPaperSource(initialPrinter?.paperSources, savedPreset?.paperSource)
+  );
   const [printQuality, setPrintQuality] = useState<PrintQualityPresetKey>(
     () => savedPreset?.printQuality || "best"
   );
@@ -121,22 +143,37 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [isOpeningDriver, setIsOpeningDriver] = useState<boolean>(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [mediaNotice, setMediaNotice] = useState<string | null>(null);
 
   // Sync printer selection when modal opens or printer inventory refreshes
   useEffect(() => {
     if (!isOpen) return;
     setLocalError(null);
+    setMediaNotice(null);
     setPreviewIdx(0);
     setColorMode(initialColorMode);
     if (!selectedPrinterName || !printers.some((p) => p.name === selectedPrinterName)) {
       const next = pickInitialPrinter(printers, defaultPrinter, savedPreset);
       if (next) {
         setSelectedPrinterName(next.name);
-        const preset = savedPreset?.paperTypePreset || "glossy";
-        setPaperTypePreset(preset);
-        setDriverMediaType(
-          matchDriverMediaType(preset, next.mediaTypes, savedPreset?.driverMediaType)
+        const desired = savedPreset?.paperTypePreset || "glossy";
+        const resolvedMedia = matchDriverMediaType(
+          desired,
+          next.mediaTypes,
+          savedPreset?.driverMediaType
         );
+        setDriverMediaType(resolvedMedia);
+        if (
+          next.mediaTypes.length > 0 &&
+          desired !== "custom" &&
+          !hasDriverMediaSupport(desired, next.mediaTypes)
+        ) {
+          const found = next.mediaTypes.find((m) => m.name === resolvedMedia);
+          setPaperTypePreset(inferPaperPresetFromMedia(found?.displayName || resolvedMedia));
+        } else {
+          setPaperTypePreset(desired);
+        }
+        setPaperSource(matchDriverPaperSource(next.paperSources, savedPreset?.paperSource));
       }
     }
   }, [isOpen, printers, defaultPrinter, savedPreset, initialColorMode, selectedPrinterName]);
@@ -156,7 +193,25 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
 
   const selectedPrinter =
     printers.find((p) => p.name === selectedPrinterName) || initialPrinter || null;
-  const mediaTypes = selectedPrinter?.mediaTypes || [];
+  const driverMediaTypes = selectedPrinter?.mediaTypes || [];
+  const isUsingDriverMedia = driverMediaTypes.length > 0;
+  const mediaTypes = isUsingDriverMedia ? driverMediaTypes : UNIVERSAL_FALLBACK_MEDIA_TYPES;
+  const driverPaperSources = selectedPrinter?.paperSources || [];
+  const paperSources =
+    driverPaperSources.length > 0 ? driverPaperSources : UNIVERSAL_FALLBACK_PAPER_SOURCES;
+  const supportsGlossy = hasDriverMediaSupport("glossy", driverMediaTypes);
+  const matchedDriverSize = matchDriverPaperSizeLabel(
+    paperShortName,
+    paperWidthMm,
+    paperHeightMm,
+    selectedPrinter?.paperSizes
+  );
+  const matchedDriverQuality = matchDriverQualityLabel(printQuality, selectedPrinter?.qualities);
+  const isMonochromeOnlyPrinter = Boolean(
+    selectedPrinter?.colorModes &&
+      selectedPrinter.colorModes.length > 0 &&
+      !selectedPrinter.colorModes.some((c) => /color/i.test(c.name) || /^color$/i.test(c.displayName))
+  );
 
   const selectedMediaDisplay = useMemo(() => {
     const found = mediaTypes.find((m) => m.name === driverMediaType);
@@ -165,23 +220,52 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
     return pill?.shortLabel || driverMediaType || "Glossy";
   }, [mediaTypes, driverMediaType, paperTypePreset]);
 
+  const selectedSourceDisplay = useMemo(() => {
+    const found = paperSources.find((s) => s.name === paperSource);
+    return found?.displayName || "Auto Select";
+  }, [paperSources, paperSource]);
+
   if (!isOpen) return null;
 
   const handlePrinterChange = (nextName: string) => {
     setSelectedPrinterName(nextName);
     setLocalError(null);
+    setMediaNotice(null);
     const nextPrinter = printers.find((p) => p.name === nextName);
     const nextMediaList = nextPrinter?.mediaTypes || [];
     const targetPreset = paperTypePreset === "custom" ? "glossy" : paperTypePreset;
-    setDriverMediaType(matchDriverMediaType(targetPreset, nextMediaList));
+    const resolved = matchDriverMediaType(targetPreset, nextMediaList);
+    setDriverMediaType(resolved);
+    if (nextMediaList.length > 0 && !hasDriverMediaSupport(targetPreset, nextMediaList)) {
+      const found = nextMediaList.find((m) => m.name === resolved);
+      setPaperTypePreset(inferPaperPresetFromMedia(found?.displayName || resolved));
+    } else {
+      setPaperTypePreset(targetPreset);
+    }
+    setPaperSource(matchDriverPaperSource(nextPrinter?.paperSources));
   };
 
   const handleQuickPaperPill = (presetId: Exclude<PaperTypePresetKey, "custom">) => {
+    setMediaNotice(null);
+    if (isUsingDriverMedia && !hasDriverMediaSupport(presetId, driverMediaTypes)) {
+      const resolved = matchDriverMediaType(presetId, driverMediaTypes);
+      const found = driverMediaTypes.find((m) => m.name === resolved);
+      const actualDisplay = found?.displayName || resolved;
+      setDriverMediaType(resolved);
+      setPaperTypePreset(inferPaperPresetFromMedia(actualDisplay));
+      setMediaNotice(
+        `"${selectedPrinter?.name}" driver does not include ${
+          presetId === "glossy" ? "Glossy Photo Paper" : presetId === "matte" ? "Matte Paper" : "Plain Paper"
+        } — using "${actualDisplay}". Attach an HP/Canon/Epson Inkjet printer for Glossy options.`
+      );
+      return;
+    }
     setPaperTypePreset(presetId);
-    setDriverMediaType(matchDriverMediaType(presetId, mediaTypes));
+    setDriverMediaType(matchDriverMediaType(presetId, driverMediaTypes));
   };
 
   const handleDriverMediaSelect = (value: string) => {
+    setMediaNotice(null);
     setDriverMediaType(value);
     const found = mediaTypes.find((m) => m.name === value);
     setPaperTypePreset(inferPaperPresetFromMedia(found?.displayName || value));
@@ -253,6 +337,8 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
       paperTypePreset,
       driverMediaType,
       paperTypeDisplay: selectedMediaDisplay,
+      paperSource,
+      paperSourceDisplay: selectedSourceDisplay,
       printQuality,
       colorMode,
       copies,
@@ -484,22 +570,31 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                       <span>{isRefreshing ? "Checking..." : "Retry Connection"}</span>
                     </button>
                   </div>
+                  <p className="text-[10px] text-amber-800/90 dark:text-amber-300/90">
+                    Or in Chrome&apos;s print dialog press{" "}
+                    <kbd className="px-1 py-0.5 rounded bg-amber-200/70 dark:bg-amber-900/60 font-mono">
+                      Ctrl+Shift+P
+                    </kbd>{" "}
+                    (System Dialog → Preferences) to set Paper Type manually.
+                  </p>
                 </div>
               )}
             </div>
 
             {/* 2. Paper Type (Required: Glossy / Matte / Plain + Driver Media Dropdown) */}
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <label
                   htmlFor="print-studio-media-select"
                   className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-zinc-400"
                 >
                   2. Paper Type (Driver Media Profile)
                 </label>
-                <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 inline-flex items-center gap-1">
+                <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 inline-flex items-center gap-1 shrink-0">
                   <Sparkles className="w-2.5 h-2.5" />
-                  Glossy recommended
+                  {isUsingDriverMedia && !supportsGlossy
+                    ? "Laser/Mono driver"
+                    : "Glossy recommended"}
                 </span>
               </div>
 
@@ -531,58 +626,55 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                 onChange={(e) => handleDriverMediaSelect(e.target.value)}
                 className="w-full h-9 px-3 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-medium text-slate-800 dark:text-zinc-200 outline-none focus:border-amber-500"
               >
-                {mediaTypes.length > 0 ? (
-                  mediaTypes.map((m) => (
-                    <option key={m.name} value={m.name}>
-                      {m.displayName}
-                    </option>
-                  ))
-                ) : (
-                  <>
-                    <option value="Glossy">Glossy Photo Paper (Driver Default)</option>
-                    <option value="Matte">Matte Photo Paper</option>
-                    <option value="Plain">Plain Paper</option>
-                  </>
-                )}
+                {mediaTypes.map((m) => (
+                  <option key={m.name} value={m.name}>
+                    {m.displayName}
+                  </option>
+                ))}
               </select>
+
+              {(mediaNotice || (isUsingDriverMedia && !supportsGlossy)) && (
+                <p className="text-[11px] leading-snug text-amber-800 dark:text-amber-300 bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/50 rounded-lg px-2.5 py-1.5">
+                  {mediaNotice ||
+                    `${selectedPrinter?.name} is a Laser/Mono driver (no Glossy option in driver). On HP Smart Tank, Canon, or Epson photo printers, all Glossy & Photo Paper profiles appear automatically.`}
+                </p>
+              )}
             </div>
 
-            {/* 3. Print Quality + 4. Paper Size & Orientation */}
+            {/* 3. Paper Source (Tray) + 4. Paper Size & Scale */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <span className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-zinc-400">
-                  3. Print Quality
-                </span>
-                <div
-                  className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800"
-                  role="group"
-                  aria-label="Print Quality"
+                <label
+                  htmlFor="print-studio-source-select"
+                  className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-zinc-400"
                 >
-                  {PRINT_QUALITY_PILLS.map((q) => {
-                    const active = printQuality === q.id;
-                    return (
-                      <button
-                        key={q.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => setPrintQuality(q.id)}
-                        className={`py-1.5 px-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                          active
-                            ? "bg-amber-600 text-white shadow-xs"
-                            : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200"
-                        }`}
-                      >
-                        {q.label}
-                      </button>
-                    );
-                  })}
-                </div>
+                  3. Paper Source (Tray)
+                </label>
+                <select
+                  id="print-studio-source-select"
+                  value={paperSource}
+                  onChange={(e) => setPaperSource(e.target.value)}
+                  className="w-full h-[38px] px-3 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-medium text-slate-800 dark:text-zinc-200 outline-none focus:border-amber-500"
+                >
+                  {paperSources.map((s) => (
+                    <option key={s.name} value={s.name}>
+                      {s.displayName}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="space-y-1.5">
-                <span className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-zinc-400">
-                  4. Paper Size &amp; Scale
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-zinc-400">
+                    4. Paper Size &amp; Scale
+                  </span>
+                  {matchedDriverSize && (
+                    <span className="text-[10px] font-medium text-slate-500 dark:text-zinc-400 truncate">
+                      Driver: {matchedDriverSize}
+                    </span>
+                  )}
+                </div>
                 <div className="h-[38px] px-3 rounded-xl bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 flex items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-slate-800 dark:text-zinc-200 truncate">
                     {paperShortName} ({paperWidthMm}×{paperHeightMm} mm) · {orientLabel}
@@ -594,12 +686,57 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
               </div>
             </div>
 
-            {/* 5. Color Mode & Copies Stepper */}
+            {/* 5. Print Quality + 6. Color Mode & Copies */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-zinc-400">
+                  5. Print Quality
+                </span>
+                {matchedDriverQuality && (
+                  <span className="text-[10px] font-medium text-slate-500 dark:text-zinc-400">
+                    Driver: {matchedDriverQuality}
+                  </span>
+                )}
+              </div>
+              <div
+                className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800"
+                role="group"
+                aria-label="Print Quality"
+              >
+                {PRINT_QUALITY_PILLS.map((q) => {
+                  const active = printQuality === q.id;
+                  return (
+                    <button
+                      key={q.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setPrintQuality(q.id)}
+                      className={`py-1.5 px-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                        active
+                          ? "bg-amber-600 text-white shadow-xs"
+                          : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200"
+                      }`}
+                    >
+                      {q.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 6. Color Mode & Copies Stepper */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <span className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-zinc-400">
-                  5. Color Mode
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-zinc-400">
+                    6. Color Mode
+                  </span>
+                  {isMonochromeOnlyPrinter && (
+                    <span className="text-[10px] font-medium text-slate-500 dark:text-zinc-400">
+                      Mono printer
+                    </span>
+                  )}
+                </div>
                 <div
                   className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800"
                   role="group"

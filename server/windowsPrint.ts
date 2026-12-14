@@ -21,6 +21,10 @@ export interface WindowsPaperSizeOption extends WindowsPrinterCapabilityOption {
   heightMm?: number | null;
 }
 
+export interface WindowsPrinterPaperSourceOption extends WindowsPrinterCapabilityOption {
+  featureName?: string;
+}
+
 export interface WindowsPrinterInfo {
   name: string;
   isDefault: boolean;
@@ -32,6 +36,7 @@ export interface WindowsPrinterInfo {
   hasError: boolean;
   isVirtual: boolean;
   mediaTypes: WindowsPrinterCapabilityOption[];
+  paperSources?: WindowsPrinterPaperSourceOption[];
   paperSizes: WindowsPaperSizeOption[];
   qualities: WindowsPrinterCapabilityOption[];
   colorModes: WindowsPrinterCapabilityOption[];
@@ -58,6 +63,7 @@ export interface WindowsPrintJobRequest {
   heightMm?: number;
   orientation?: "portrait" | "landscape";
   paperType?: string;
+  paperSource?: string;
   printQuality?: string;
   colorMode?: string;
   copies?: number;
@@ -74,6 +80,7 @@ export interface WindowsPrintJobResult {
   scale: 100;
   applied: {
     mediaType: string | null;
+    paperSource: string | null;
     quality: string | null;
     colorMode: string | null;
     paperSize: string | null;
@@ -125,12 +132,13 @@ export function resolveDriverMediaType(
   );
   if (exact) return exact;
 
-  // 2. Semantic preset matching (Glossy / Photo / Matte / Plain)
+  // 2. Semantic preset matching (Glossy / Photo / Matte / Plain across HP, Canon, Epson, Laser)
   if (query.includes("glossy")) {
     return (
       available.find(
         (o) =>
-          (/glossy|luster|lustre/i.test(o.displayName) || /glossy|photographic/i.test(o.name)) &&
+          (/glossy|luster|lustre|semi-?gloss|platinum/i.test(o.displayName) ||
+            /glossy|photographic/i.test(o.name)) &&
           !/matte/i.test(o.displayName)
       ) ||
       available.find((o) => /photo|brochure/i.test(o.displayName) && !/matte/i.test(o.displayName)) ||
@@ -140,25 +148,70 @@ export function resolveDriverMediaType(
   if (query.includes("matte")) {
     return (
       available.find((o) => /matte/i.test(o.displayName) || /matte/i.test(o.name)) ||
-      available.find((o) => /heavy|card|thick/i.test(o.displayName)) ||
+      available.find((o) => /heavy|card|thick|presentation/i.test(o.displayName)) ||
       null
     );
   }
   if (query.includes("photo")) {
     return (
-      available.find((o) => /photo|glossy|inkjet/i.test(o.displayName) || /photo/i.test(o.name)) ||
-      null
+      available.find(
+        (o) => /photo|glossy|inkjet|luster|lustre/i.test(o.displayName) || /photo/i.test(o.name)
+      ) || null
     );
   }
-  if (query.includes("plain")) {
+  if (query.includes("plain") || query.includes("recycled")) {
     return (
-      available.find((o) => /^plain/i.test(o.displayName) || /:plain$/i.test(o.name)) ||
-      available.find((o) => /plain|standard|normal/i.test(o.displayName)) ||
+      available.find((o) => /^plain paper$/i.test(o.displayName) || /:plain$/i.test(o.name)) ||
+      available.find((o) => /^plain/i.test(o.displayName)) ||
+      available.find((o) => /plain|standard|normal|recycled/i.test(o.displayName)) ||
       null
     );
   }
 
   // 3. Partial substring fallback
+  return (
+    available.find(
+      (o) => o.displayName.toLowerCase().includes(query) || o.name.toLowerCase().includes(query)
+    ) || null
+  );
+}
+
+export function resolveDriverPaperSource(
+  requested: string | undefined,
+  available: WindowsPrinterPaperSourceOption[] | undefined
+): WindowsPrinterPaperSourceOption | null {
+  if (!available || available.length === 0) return null;
+  const query = (requested || "").trim().toLowerCase();
+  if (!query || query === "auto" || query === "autoselect") {
+    return (
+      available.find((o) => /autoselect|auto\s*select/i.test(o.name) || /auto/i.test(o.displayName)) ||
+      available.find((o) => /main\s*tray|tray\s*1/i.test(o.displayName)) ||
+      available[0]
+    );
+  }
+
+  const exact = available.find(
+    (o) => o.name.toLowerCase() === query || o.displayName.toLowerCase() === query
+  );
+  if (exact) return exact;
+
+  if (query.includes("main")) {
+    return (
+      available.find((o) => /main/i.test(o.displayName) || /tray\s*1/i.test(o.displayName)) ||
+      available.find((o) => /auto/i.test(o.displayName)) ||
+      available[0]
+    );
+  }
+  if (query.includes("photo")) {
+    return available.find((o) => /photo/i.test(o.displayName) || /photo/i.test(o.name)) || null;
+  }
+  if (query.includes("rear") || query.includes("manual")) {
+    return (
+      available.find((o) => /rear|manual|bypass/i.test(o.displayName) || /manual/i.test(o.name)) ||
+      null
+    );
+  }
+
   return (
     available.find(
       (o) => o.displayName.toLowerCase().includes(query) || o.name.toLowerCase().includes(query)
@@ -369,6 +422,7 @@ foreach ($pq in $ls.GetPrintQueues()) {
   $hasError = ($qStatus -match 'Error|PaperJam|DoorOpen|NoToner|UserIntervention') -or ($errState -in @(3,4,6,7,8,9,10,11))
 
   $mediaTypes = @()
+  $paperSources = @()
   $paperSizes = @()
   $qualities = @()
   $colorModes = @()
@@ -386,6 +440,18 @@ foreach ($pq in $ls.GetPrintQueues()) {
       $dispNode = $m.SelectSingleNode("psf:Property[@name='psk:DisplayName']/psf:Value", $ns)
       $disp = if ($dispNode -and $dispNode.InnerText) { $dispNode.InnerText.Trim() } else { ($optName -replace '^[^:]+:', '') }
       if ($optName) { $mediaTypes += [PSCustomObject]@{ name = $optName; displayName = $disp } }
+    }
+    foreach ($binFeat in @('psk:JobInputBin', 'psk:DocumentInputBin', 'psk:PageInputBin')) {
+      $binNodes = $xml.SelectNodes("//psf:Feature[@name='$binFeat']/psf:Option", $ns)
+      if ($binNodes -and $binNodes.Count -gt 0) {
+        foreach ($b in $binNodes) {
+          $optName = [string]$b.GetAttribute('name')
+          $dispNode = $b.SelectSingleNode("psf:Property[@name='psk:DisplayName']/psf:Value", $ns)
+          $disp = if ($dispNode -and $dispNode.InnerText) { $dispNode.InnerText.Trim() } else { ($optName -replace '^[^:]+:', '') }
+          if ($optName) { $paperSources += [PSCustomObject]@{ name = $optName; displayName = $disp; featureName = $binFeat } }
+        }
+        break
+      }
     }
     foreach ($s in $xml.SelectNodes("//psf:Feature[@name='psk:PageMediaSize']/psf:Option", $ns)) {
       $optName = [string]$s.GetAttribute('name')
@@ -432,6 +498,7 @@ foreach ($pq in $ls.GetPrintQueues()) {
     hasError = $hasError
     isVirtual = $isVirtual
     mediaTypes = @($mediaTypes)
+    paperSources = @($paperSources)
     paperSizes = @($paperSizes)
     qualities = @($qualities)
     colorModes = @($colorModes)
@@ -605,6 +672,13 @@ try {
 if ($job.mediaTypeOption) {
   try {
     $activeTicket = Apply-TicketDelta $pq $activeTicket "<psf:Feature name=""psk:PageMediaType""><psf:Option name=""$([System.Security.SecurityElement]::Escape([string]$job.mediaTypeOption))"" /></psf:Feature>" $extraNsAttrs
+  } catch {}
+}
+
+if ($job.paperSourceOption) {
+  try {
+    $binFeatName = if ($job.paperSourceFeature) { [string]$job.paperSourceFeature } else { 'psk:JobInputBin' }
+    $activeTicket = Apply-TicketDelta $pq $activeTicket "<psf:Feature name=""$([System.Security.SecurityElement]::Escape($binFeatName))""><psf:Option name=""$([System.Security.SecurityElement]::Escape([string]$job.paperSourceOption))"" /></psf:Feature>" $extraNsAttrs
   } catch {}
 }
 
@@ -795,6 +869,7 @@ export async function executeWindowsPrintJob(
       : "portrait";
 
   const mediaMatch = resolveDriverMediaType(req.paperType, printer.mediaTypes);
+  const paperSourceMatch = resolveDriverPaperSource(req.paperSource, printer.paperSources);
   const qualityMatch = resolveDriverQuality(req.printQuality, printer.qualities);
   const colorMatch = resolveDriverColorMode(req.colorMode, printer.colorModes);
   const paperMatch = resolveDriverPaperSize(
@@ -837,6 +912,8 @@ export async function executeWindowsPrintJob(
         copies,
         orientation: resolvedOrientation,
         mediaTypeOption: mediaMatch?.name ?? null,
+        paperSourceOption: paperSourceMatch?.name ?? null,
+        paperSourceFeature: paperSourceMatch?.featureName ?? "psk:JobInputBin",
         qualityOption: qualityMatch?.name ?? null,
         colorOption: colorMatch?.name ?? null,
         paperSizeOption: paperMatch.optionName,
@@ -863,6 +940,7 @@ export async function executeWindowsPrintJob(
       scale: 100,
       applied: {
         mediaType: mediaMatch?.displayName ?? req.paperType ?? null,
+        paperSource: paperSourceMatch?.displayName ?? req.paperSource ?? null,
         quality: qualityMatch?.displayName ?? req.printQuality ?? null,
         colorMode: colorMatch?.displayName ?? req.colorMode ?? null,
         paperSize: paperMatch.displayName ?? req.paperSize ?? null,

@@ -13,6 +13,10 @@ export interface WindowsPaperSizeOption extends WindowsPrinterCapabilityOption {
   heightMm?: number | null;
 }
 
+export interface WindowsPrinterPaperSourceOption extends WindowsPrinterCapabilityOption {
+  featureName?: string;
+}
+
 export interface WindowsPrinterInfo {
   name: string;
   isDefault: boolean;
@@ -24,6 +28,7 @@ export interface WindowsPrinterInfo {
   hasError: boolean;
   isVirtual: boolean;
   mediaTypes: WindowsPrinterCapabilityOption[];
+  paperSources?: WindowsPrinterPaperSourceOption[];
   paperSizes: WindowsPaperSizeOption[];
   qualities: WindowsPrinterCapabilityOption[];
   colorModes: WindowsPrinterCapabilityOption[];
@@ -53,6 +58,7 @@ export interface ShopPrintPreset {
   printerName: string;
   paperTypePreset: PaperTypePresetKey;
   driverMediaType: string;
+  paperSource?: string;
   printQuality: PrintQualityPresetKey;
   colorMode: PrintColorMode;
   savedAt: number;
@@ -65,6 +71,7 @@ export interface ExecuteNativePrintPayload {
   heightMm: number;
   orientation: "portrait" | "landscape";
   paperType: string;
+  paperSource?: string;
   printQuality: PrintQualityPresetKey;
   colorMode: PrintColorMode;
   copies: number;
@@ -81,6 +88,7 @@ export interface ExecuteNativePrintResult {
   scale: 100;
   applied: {
     mediaType: string | null;
+    paperSource?: string | null;
     quality: string | null;
     colorMode: string | null;
     paperSize: string | null;
@@ -109,6 +117,33 @@ export const PRINT_QUALITY_PILLS: Array<{
   { id: "best", label: "Best (Photo)", shortLabel: "Best" },
   { id: "normal", label: "Normal", shortLabel: "Normal" },
   { id: "draft", label: "Draft", shortLabel: "Draft" },
+];
+
+/**
+ * Universal fallback paper types covering HP Smart Tank, Canon PIXMA, Epson EcoTank,
+ * and office printers when the local Windows Print Bridge is offline or virtual.
+ */
+export const UNIVERSAL_FALLBACK_MEDIA_TYPES: WindowsPrinterCapabilityOption[] = [
+  { name: "Glossy", displayName: "Glossy Photo Paper (Auto-Match HP / Canon / Epson)" },
+  { name: "HP Glossy Brochure", displayName: "HP Glossy Brochure or Professional Paper" },
+  { name: "HP Photo Papers", displayName: "HP Photo Papers" },
+  { name: "Other Glossy Inkjet", displayName: "Other Glossy Inkjet Papers" },
+  { name: "Canon Glossy", displayName: "Canon Photo Paper Plus Glossy II" },
+  { name: "Epson Glossy", displayName: "Epson Premium Glossy Photo Paper" },
+  { name: "Matte", displayName: "Matte Photo Paper (Auto-Match)" },
+  { name: "HP Matte Brochure", displayName: "HP Matte Brochure or Professional Paper" },
+  { name: "HP Matte Presentation", displayName: "HP Matte Presentation Paper" },
+  { name: "Other Matte Inkjet", displayName: "Other Matte Inkjet Papers" },
+  { name: "Plain", displayName: "Plain Paper" },
+  { name: "Recycled", displayName: "Plain Paper, Light/Recycled" },
+  { name: "Heavy", displayName: "Heavy / Cardstock (111–175g)" },
+];
+
+export const UNIVERSAL_FALLBACK_PAPER_SOURCES: WindowsPrinterPaperSourceOption[] = [
+  { name: "AutoSelect", displayName: "Auto Select (Printer Default)" },
+  { name: "MainTray", displayName: "Main Tray" },
+  { name: "PhotoTray", displayName: "Photo Tray" },
+  { name: "RearFeed", displayName: "Rear / Manual Feed" },
 ];
 
 let cachedDiscovery: { timestamp: number; data: LocalPrintBridgeDiscovery } | null = null;
@@ -144,6 +179,10 @@ export function loadShopPrintPreset(): ShopPrintPreset | null {
         typeof parsed.driverMediaType === "string" && parsed.driverMediaType.trim()
           ? parsed.driverMediaType.trim()
           : "Glossy",
+      paperSource:
+        typeof parsed.paperSource === "string" && parsed.paperSource.trim()
+          ? parsed.paperSource.trim()
+          : undefined,
       printQuality,
       colorMode,
       savedAt: Number(parsed.savedAt) || Date.now(),
@@ -168,16 +207,43 @@ export function saveShopPrintPreset(preset: Omit<ShopPrintPreset, "savedAt">): S
 
 export function inferPaperPresetFromMedia(mediaLabel: string): PaperTypePresetKey {
   const low = (mediaLabel || "").toLowerCase();
-  if (/glossy|luster|lustre|brochure|photo\s*paper/i.test(low) && !/matte/i.test(low)) {
+  if (
+    /glossy|luster|lustre|semi-?gloss|platinum|brochure|photo\s*paper|inkjet\s*papers/i.test(low) &&
+    !/matte/i.test(low)
+  ) {
     return "glossy";
   }
-  if (/matte|heavy|card/i.test(low)) {
+  if (/matte|heavy|card|presentation/i.test(low)) {
     return "matte";
   }
-  if (/plain|unspecified|normal|standard/i.test(low)) {
+  if (/plain|unspecified|normal|standard|recycled/i.test(low)) {
     return "plain";
   }
   return "custom";
+}
+
+export function hasDriverMediaSupport(
+  preset: Exclude<PaperTypePresetKey, "custom">,
+  mediaTypes: WindowsPrinterCapabilityOption[]
+): boolean {
+  if (!mediaTypes || mediaTypes.length === 0) return true;
+  if (preset === "glossy") {
+    return mediaTypes.some(
+      (m) =>
+        (/glossy|luster|lustre|semi-?gloss|platinum|photo|brochure/i.test(m.displayName) ||
+          /glossy|photographic|photo/i.test(m.name)) &&
+        !/matte/i.test(m.displayName)
+    );
+  }
+  if (preset === "matte") {
+    return mediaTypes.some(
+      (m) =>
+        /matte|heavy|card|thick|presentation/i.test(m.displayName) || /matte/i.test(m.name)
+    );
+  }
+  return mediaTypes.some(
+    (m) => /plain|standard|normal|recycled/i.test(m.displayName) || /:plain$/i.test(m.name)
+  );
 }
 
 /**
@@ -205,7 +271,8 @@ export function matchDriverMediaType(
     const glossy =
       mediaTypes.find(
         (m) =>
-          (/glossy|luster|lustre/i.test(m.displayName) || /glossy|photographic/i.test(m.name)) &&
+          (/glossy|luster|lustre|semi-?gloss|platinum/i.test(m.displayName) ||
+            /glossy|photographic/i.test(m.name)) &&
           !/matte/i.test(m.displayName)
       ) ||
       mediaTypes.find(
@@ -215,18 +282,100 @@ export function matchDriverMediaType(
   } else if (preset === "matte") {
     const matte =
       mediaTypes.find((m) => /matte/i.test(m.displayName) || /matte/i.test(m.name)) ||
-      mediaTypes.find((m) => /heavy|card|thick/i.test(m.displayName));
+      mediaTypes.find((m) => /heavy|card|thick|presentation/i.test(m.displayName));
     if (matte) return matte.name;
   } else if (preset === "plain") {
     const plain =
-      mediaTypes.find((m) => /^plain/i.test(m.displayName) || /:plain$/i.test(m.name)) ||
-      mediaTypes.find((m) => /plain|standard|normal/i.test(m.displayName));
+      mediaTypes.find((m) => /^plain paper$/i.test(m.displayName) || /:plain$/i.test(m.name)) ||
+      mediaTypes.find((m) => /^plain/i.test(m.displayName)) ||
+      mediaTypes.find((m) => /plain|standard|normal|recycled/i.test(m.displayName));
     if (plain) return plain.name;
   }
 
   // Fallback to non-unspecified or first driver option
   const firstUseful = mediaTypes.find((m) => !/unspecified/i.test(m.name));
   return (firstUseful || mediaTypes[0]).name;
+}
+
+export function matchDriverPaperSource(
+  paperSources: WindowsPrinterPaperSourceOption[] | undefined,
+  preferredSource?: string
+): string {
+  const list = paperSources && paperSources.length > 0 ? paperSources : UNIVERSAL_FALLBACK_PAPER_SOURCES;
+  if (preferredSource) {
+    const exact = list.find(
+      (s) =>
+        s.name.toLowerCase() === preferredSource.toLowerCase() ||
+        s.displayName.toLowerCase() === preferredSource.toLowerCase()
+    );
+    if (exact) return exact.name;
+  }
+  const preferredDefault =
+    list.find((s) => /main\s*tray|tray\s*1/i.test(s.displayName)) ||
+    list.find((s) => /auto/i.test(s.displayName) || /autoselect/i.test(s.name)) ||
+    list[0];
+  return preferredDefault.name;
+}
+
+export function matchDriverPaperSizeLabel(
+  paperSizeId: string,
+  widthMm: number,
+  heightMm: number,
+  paperSizes: WindowsPaperSizeOption[] | undefined
+): string | null {
+  if (!paperSizes || paperSizes.length === 0) return null;
+  const key = paperSizeId.toLowerCase();
+  const nonRotated = paperSizes.filter(
+    (s) => !/rotated/i.test(s.name) && !/rotated/i.test(s.displayName)
+  );
+  const pool = nonRotated.length > 0 ? nonRotated : paperSizes;
+  if (key === "a6") {
+    const m = pool.find((s) => /isoa6$/i.test(s.name) || /^a6$/i.test(s.displayName));
+    if (m) return m.displayName;
+  } else if (key === "a4") {
+    const m = pool.find((s) => /isoa4$/i.test(s.name) || /^a4$/i.test(s.displayName));
+    if (m) return m.displayName;
+  } else if (key === "4x6" || key === "4×6") {
+    const m = pool.find(
+      (s) => /4x\s*6/i.test(s.name) || /4\s*[x×]\s*6/i.test(s.displayName)
+    );
+    if (m) return m.displayName;
+  }
+  const shortMm = Math.min(widthMm, heightMm);
+  const longMm = Math.max(widthMm, heightMm);
+  const dim = pool.find((s) => {
+    if (!s.widthMm || !s.heightMm) return false;
+    return (
+      Math.abs(Math.min(s.widthMm, s.heightMm) - shortMm) <= 2 &&
+      Math.abs(Math.max(s.widthMm, s.heightMm) - longMm) <= 2
+    );
+  });
+  if (dim) return dim.displayName;
+  const custom = paperSizes.find((s) => /custommediasize/i.test(s.name));
+  return custom ? `Custom (${Math.round(shortMm)}×${Math.round(longMm)} mm)` : null;
+}
+
+export function matchDriverQualityLabel(
+  quality: PrintQualityPresetKey,
+  qualities: WindowsPrinterCapabilityOption[] | undefined
+): string | null {
+  if (!qualities || qualities.length === 0) return null;
+  if (quality === "best") {
+    return (
+      qualities.find((q) => /:high$/i.test(q.name) || /best|high|photo|fine/i.test(q.displayName))
+        ?.displayName || qualities[qualities.length - 1].displayName
+    );
+  }
+  if (quality === "draft") {
+    return (
+      qualities.find((q) => /:draft$/i.test(q.name) || /draft|fast|eco/i.test(q.displayName))
+        ?.displayName || qualities[0].displayName
+    );
+  }
+  return (
+    qualities.find((q) => /:normal$/i.test(q.name) || /normal|standard/i.test(q.displayName))
+      ?.displayName || qualities[0].displayName
+  );
 }
 
 export function pickInitialPrinter(
@@ -570,7 +719,7 @@ export function generateWindowsPrintBridgeBat(): string {
     "    $isOffline = $workOffline -or ($qStatus -match 'Offline') -or ($pq.IsOffline)",
     "    $isPaperOut = ($qStatus -match 'PaperOut') -or ($errState -eq 4)",
     "    $hasError = ($qStatus -match 'Error|PaperJam|DoorOpen|NoToner|UserIntervention') -or ($errState -in @(3,4,6,7,8,9,10,11))",
-    "    $mediaTypes = @(); $paperSizes = @(); $qualities = @(); $colorModes = @()",
+    "    $mediaTypes = @(); $paperSources = @(); $paperSizes = @(); $qualities = @(); $colorModes = @()",
     "    try {",
     "      $ms = $pq.GetPrintCapabilitiesAsXml()",
     "      $sr = New-Object System.IO.StreamReader($ms)",
@@ -583,6 +732,18 @@ export function generateWindowsPrintBridgeBat(): string {
     "        $dispNode = $m.SelectSingleNode(\"psf:Property[@name='psk:DisplayName']/psf:Value\", $ns)",
     "        $disp = if ($dispNode -and $dispNode.InnerText) { $dispNode.InnerText.Trim() } else { ($optName -replace '^[^:]+:', '') }",
     "        if ($optName) { $mediaTypes += [PSCustomObject]@{ name = $optName; displayName = $disp } }",
+    "      }",
+    "      foreach ($binFeat in @('psk:JobInputBin', 'psk:DocumentInputBin', 'psk:PageInputBin')) {",
+    "        $binNodes = $xml.SelectNodes(\"//psf:Feature[@name='$binFeat']/psf:Option\", $ns)",
+    "        if ($binNodes -and $binNodes.Count -gt 0) {",
+    "          foreach ($b in $binNodes) {",
+    "            $optName = [string]$b.GetAttribute('name')",
+    "            $dispNode = $b.SelectSingleNode(\"psf:Property[@name='psk:DisplayName']/psf:Value\", $ns)",
+    "            $disp = if ($dispNode -and $dispNode.InnerText) { $dispNode.InnerText.Trim() } else { ($optName -replace '^[^:]+:', '') }",
+    "            if ($optName) { $paperSources += [PSCustomObject]@{ name = $optName; displayName = $disp; featureName = $binFeat } }",
+    "          }",
+    "          break",
+    "        }",
     "      }",
     "      foreach ($s in $xml.SelectNodes(\"//psf:Feature[@name='psk:PageMediaSize']/psf:Option\", $ns)) {",
     "        $optName = [string]$s.GetAttribute('name')",
@@ -611,7 +772,7 @@ export function generateWindowsPrintBridgeBat(): string {
     "    $portName = if ($pq.QueuePort) { [string]$pq.QueuePort.Name } else { '' }",
     "    $isVirtual = ($name -match 'Microsoft Print to PDF|Microsoft XPS|Fax|OneNote|Send To') -or ($portName -match 'PORTPROMPT:|SHRFAX:|FILE:')",
     "    $statusText = if ($isPaperOut) { 'Out of Paper' } elseif ($isOffline) { 'Offline' } elseif ($qStatus -match 'Paused') { 'Paused' } elseif ($hasError) { $qStatus } else { 'Ready' }",
-    "    $printers += [PSCustomObject]@{ name = $name; isDefault = ($name -eq $defName); driverName = $driverName; portName = $portName; status = $statusText; isOffline = $isOffline; isPaperOut = $isPaperOut; hasError = $hasError; isVirtual = $isVirtual; mediaTypes = @($mediaTypes); paperSizes = @($paperSizes); qualities = @($qualities); colorModes = @($colorModes) }",
+    "    $printers += [PSCustomObject]@{ name = $name; isDefault = ($name -eq $defName); driverName = $driverName; portName = $portName; status = $statusText; isOffline = $isOffline; isPaperOut = $isPaperOut; hasError = $hasError; isVirtual = $isVirtual; mediaTypes = @($mediaTypes); paperSources = @($paperSources); paperSizes = @($paperSizes); qualities = @($qualities); colorModes = @($colorModes) }",
     "  }",
     "  return @{ supported = $true; platform = 'win32'; defaultPrinter = $defName; printers = @($printers) }",
     "}",
@@ -637,6 +798,17 @@ export function generateWindowsPrintBridgeBat(): string {
     "  return $avail[0]",
     "}",
     "",
+    "function Resolve-SourceOpt([string]$req, $avail) {",
+    "  if (-not $avail -or $avail.Count -eq 0) { return $null }",
+    "  $q = ([string]$req).Trim().ToLower()",
+    "  if (-not $q -or $q -eq 'auto' -or $q -eq 'autoselect') { foreach ($o in $avail) { if ($o.name -match 'AutoSelect' -or $o.displayName -match 'Auto|Main') { return $o } }; return $avail[0] }",
+    "  foreach ($o in $avail) { if ($o.name.ToLower() -eq $q -or $o.displayName.ToLower() -eq $q) { return $o } }",
+    "  if ($q -match 'main') { foreach ($o in $avail) { if ($o.displayName -match 'Main|Tray\\s*1') { return $o } } }",
+    "  if ($q -match 'photo') { foreach ($o in $avail) { if ($o.displayName -match 'Photo') { return $o } } }",
+    "  if ($q -match 'rear|manual') { foreach ($o in $avail) { if ($o.displayName -match 'Rear|Manual|Bypass') { return $o } } }",
+    "  return $avail[0]",
+    "}",
+    "",
     "function Invoke-DirectPrint($job, $inv) {",
     "  $pInfo = $inv.printers | Where-Object { $_.name -eq [string]$job.printerName } | Select-Object -First 1",
     "  if (-not $pInfo) { $pInfo = $inv.printers | Where-Object { $_.isDefault } | Select-Object -First 1 }",
@@ -658,6 +830,8 @@ export function generateWindowsPrintBridgeBat(): string {
     "  try { $t = Apply-TicketDelta $pq $t \"<psf:Feature name=`\"psk:PageOrientation`\"><psf:Option name=`\"$orientOpt`\" /></psf:Feature>\" $extraNs } catch {}",
     "  $mediaOpt = Resolve-MediaOpt ([string]$job.paperType) $pInfo.mediaTypes",
     "  if ($mediaOpt) { try { $t = Apply-TicketDelta $pq $t \"<psf:Feature name=`\"psk:PageMediaType`\"><psf:Option name=`\"$([System.Security.SecurityElement]::Escape($mediaOpt.name))`\" /></psf:Feature>\" $extraNs } catch {} }",
+    "  $sourceOpt = Resolve-SourceOpt ([string]$job.paperSource) $pInfo.paperSources",
+    "  if ($sourceOpt) { try { $binFeat = if ($sourceOpt.featureName) { [string]$sourceOpt.featureName } else { 'psk:JobInputBin' }; $t = Apply-TicketDelta $pq $t \"<psf:Feature name=`\"$([System.Security.SecurityElement]::Escape($binFeat))`\"><psf:Option name=`\"$([System.Security.SecurityElement]::Escape($sourceOpt.name))`\" /></psf:Feature>\" $extraNs } catch {} }",
     "  $qualStr = ([string]$job.printQuality).ToLower()",
     "  $qualName = if ($qualStr -match 'draft') { 'psk:Draft' } elseif ($qualStr -match 'normal') { 'psk:Normal' } else { 'psk:High' }",
     "  try { $t = Apply-TicketDelta $pq $t \"<psf:Feature name=`\"psk:PageOutputQuality`\"><psf:Option name=`\"$qualName`\" /></psf:Feature>\" $extraNs } catch {}",
@@ -695,7 +869,7 @@ export function generateWindowsPrintBridgeBat(): string {
     "  }",
     "  $writer = [System.Printing.PrintQueue]::CreateXpsDocumentWriter($pq)",
     "  $writer.Write($fixedDoc, $t)",
-    "  return @{ ok = $true; printerName = $pInfo.name; pageCount = @($job.pages).Count; copies = $copiesVal; scale = 100; applied = @{ mediaType = if ($mediaOpt) { $mediaOpt.displayName } else { $job.paperType }; quality = $job.printQuality; colorMode = $job.colorMode; paperSize = $job.paperSize; orientation = $job.orientation } }",
+    "  return @{ ok = $true; printerName = $pInfo.name; pageCount = @($job.pages).Count; copies = $copiesVal; scale = 100; applied = @{ mediaType = if ($mediaOpt) { $mediaOpt.displayName } else { $job.paperType }; paperSource = if ($sourceOpt) { $sourceOpt.displayName } else { $job.paperSource }; quality = $job.printQuality; colorMode = $job.colorMode; paperSize = $job.paperSize; orientation = $job.orientation } }",
     "}",
     "",
     "function Test-AllowedOrigin([string]$orig) {",
