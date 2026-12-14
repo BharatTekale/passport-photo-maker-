@@ -80,11 +80,19 @@ async function main() {
     await page.waitForFunction(
       () =>
         [...document.querySelectorAll("button")].some((b) =>
-          /Apply Crop/i.test(b.textContent || "")
+          /Advanced Edit/i.test(b.textContent || "")
         ),
       { timeout: 30_000 }
     );
-    await clickByText(page, /Continue to Background/i);
+    await clickByText(page, /Advanced Edit/i);
+    await page.waitForFunction(
+      () =>
+        [...document.querySelectorAll("button")].some((b) =>
+          /^BG Touch-up$/i.test((b.textContent || "").trim())
+        ),
+      { timeout: 30_000 }
+    );
+    await clickByText(page, /^BG Touch-up$/i);
     await page.waitForFunction((hint) => document.body.innerText.includes(hint), { timeout: 30_000 }, HINT);
     console.log("step 2 reached");
 

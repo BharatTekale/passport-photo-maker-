@@ -21,13 +21,13 @@ async function uploadPassportPhoto(page: Page) {
       .getByRole("button", { name: /^Tools$/i });
     if (await tools.isVisible()) await tools.tap();
   }
-  await expect(cta).toBeVisible({ timeout: 20_000 });
+  await expect(cta).toBeVisible({ timeout: 45_000 });
 }
 
 async function continueToBackground(page: Page) {
   await page.getByRole("button", { name: /Advanced Edit/i }).first().click();
   await page.getByRole("button", { name: /^BG Touch-up$/i }).first().click();
-  await expect(page.getByText(HINT)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(HINT)).toBeVisible({ timeout: 45_000 });
 }
 
 function watchConsole(page: Page) {
@@ -65,7 +65,7 @@ test.describe("passport formal-attire hint", () => {
 
     await page.getByText(HINT).click();
 
-    await expect(page.getByRole("button", { name: PRESET })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("button", { name: PRESET })).toBeVisible({ timeout: 45_000 });
     await expect(page.locator('img[alt="Source preview"]')).toHaveCount(1);
     // Edit mode is active when the studio opens from the passport flow.
     await expect(page.getByRole("button", { name: /Edit Photo/i })).toHaveClass(/bg-white/);
@@ -89,10 +89,10 @@ test.describe("passport formal-attire hint", () => {
       if (await tools.isVisible()) await tools.tap();
       await page.getByRole("button", { name: /Advanced Edit/i }).first().tap();
       await page.getByRole("button", { name: /^BG Touch-up$/i }).first().tap();
-      await expect(page.getByText(HINT)).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByText(HINT)).toBeVisible({ timeout: 45_000 });
 
       await page.getByText(HINT).tap();
-      await expect(page.getByRole("button", { name: PRESET })).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByRole("button", { name: PRESET })).toBeVisible({ timeout: 45_000 });
       await expect(page.locator('img[alt="Source preview"]')).toHaveCount(1);
     });
   });

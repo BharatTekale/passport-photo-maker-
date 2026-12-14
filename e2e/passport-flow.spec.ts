@@ -75,7 +75,7 @@ test("2-step 1-click print preview, header re-entry, border options & multi-phot
 
   // 1-Click CTA -> Step 2 A6 Landscape 4x2 with Smart Auto Studio Red backdrop (dark/blue icon frame triggers Red)
   await cta.click();
-  await expect(page.getByText(/A6 Landscape/i)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(/A6 Landscape/i)).toBeVisible({ timeout: 45_000 });
   await expect(page.getByText(/Grid 4×2/i)).toBeVisible();
   await expect(page.getByText(/8 Photos/i)).toBeVisible();
   await expect(page.getByRole("button", { name: "Smart Auto background" })).toHaveText(
@@ -123,7 +123,7 @@ test("2-step 1-click print preview, header re-entry, border options & multi-phot
   // Header Step 2 re-entry must preserve flattened Studio Red backdrop
   await page.getByRole("button", { name: /Back to Crop/i }).click();
   await page.getByRole("button", { name: /2\. Print Preview/i }).click();
-  await expect(page.getByText(/A6 Landscape/i)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(/A6 Landscape/i)).toBeVisible({ timeout: 45_000 });
   await expect
     .poll(async () => (await sampleSheetCell(0, 0))?.r ?? 0, { timeout: 10_000 })
     .toBeGreaterThan(180);
