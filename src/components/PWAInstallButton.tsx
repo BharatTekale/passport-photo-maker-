@@ -289,16 +289,16 @@ export const PWAUpdatePrompt: React.FC = () => {
       role="status"
       aria-live="polite"
       data-testid="pwa-update-banner"
-      className="fixed top-[64px] right-3 sm:right-5 z-[110] max-w-[calc(100vw-24px)] sm:max-w-sm flex items-center gap-3 rounded-2xl bg-slate-950/95 dark:bg-zinc-900/95 backdrop-blur-md px-4 py-3 text-xs text-white shadow-2xl border-2 border-orange-500/80 ring-4 ring-orange-500/15"
+      className="fixed top-[64px] right-3 sm:right-5 z-[110] max-w-[calc(100vw-24px)] sm:max-w-sm flex items-center gap-3 rounded-2xl bg-[#fbbf24] px-4 py-3 text-xs text-slate-950 shadow-2xl border-2 border-amber-600/80 ring-4 ring-amber-300/45"
     >
-      <div className="w-8 h-8 rounded-xl bg-orange-500/20 border border-orange-400/40 flex items-center justify-center shrink-0">
-        <RefreshCw className={`w-4 h-4 text-orange-400 ${isUpdating ? "animate-spin" : ""}`} />
+      <div className="w-8 h-8 rounded-xl bg-slate-950/10 border border-slate-950/20 flex items-center justify-center shrink-0">
+        <RefreshCw className={`w-4 h-4 text-slate-950 ${isUpdating ? "animate-spin" : ""}`} />
       </div>
       <div className="min-w-0 flex-1">
-        <div className="font-extrabold text-[12.5px] text-white leading-tight">
+        <div className="font-extrabold text-[12.5px] text-slate-950 leading-tight">
           New App Update Available
         </div>
-        <div className="text-[10.5px] text-slate-300 dark:text-zinc-400 mt-0.5 leading-snug">
+        <div className="text-[10.5px] text-slate-800 mt-0.5 leading-snug">
           Click Update Now to load the latest tools &amp; fixes.
         </div>
       </div>
@@ -306,7 +306,7 @@ export const PWAUpdatePrompt: React.FC = () => {
         type="button"
         disabled={isUpdating}
         onClick={() => void handleApplyUpdate()}
-        className="px-3 py-1.5 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-[11px] font-extrabold shadow-sm cursor-pointer transition-colors shrink-0 disabled:opacity-60"
+        className="px-3 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-[11px] font-extrabold shadow-sm cursor-pointer transition-colors shrink-0 disabled:opacity-60"
       >
         {isUpdating ? "Updating..." : "Update Now"}
       </button>
@@ -315,7 +315,7 @@ export const PWAUpdatePrompt: React.FC = () => {
         disabled={isUpdating}
         onClick={() => setDismissed(true)}
         aria-label="Dismiss update notification"
-        className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
+        className="p-1 rounded-lg text-slate-800 hover:text-slate-950 hover:bg-slate-950/10 cursor-pointer shrink-0"
       >
         <X className="w-3.5 h-3.5" />
       </button>

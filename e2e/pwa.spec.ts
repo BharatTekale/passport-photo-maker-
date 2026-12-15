@@ -100,6 +100,7 @@ test("shows prominent update banner immediately when server has a newer build", 
   await page.goto("/");
   const banner = page.getByTestId("pwa-update-banner");
   await expect(banner).toBeVisible({ timeout: 10_000 });
+  await expect(banner).toHaveCSS("background-color", "rgb(251, 191, 36)");
   await expect(banner).toContainText("New App Update Available");
   await expect(banner.getByRole("button", { name: "Update Now" })).toBeVisible();
 });
