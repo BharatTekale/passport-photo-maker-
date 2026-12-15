@@ -45,6 +45,7 @@ export function PassportStudioWorkspace(props: Controller) {
     addNextPhotoInputRef,
     aiActionLabel,
     aiError,
+    aiFallbackNotice,
     autoBgRemove,
     autoEnhance,
     autoHdEnhance,
@@ -143,6 +144,7 @@ export function PassportStudioWorkspace(props: Controller) {
     selectedSize,
     setActiveApp,
     setAiError,
+    setAiFallbackNotice,
     setAutoBgRemove,
     setAutoEnhance,
     setAutoHdEnhance,
@@ -361,7 +363,10 @@ export function PassportStudioWorkspace(props: Controller) {
               setBorderColor={setBorderColor}
               mobileToolsOpen={mobileToolsOpen}
               onHideMobile={() => setMobileToolsOpen(false)}
-              onOneClickPrintPreview={handleOneClickPrintPreview}
+              onOneClickPrintPreview={() => {
+                setMobileToolsOpen(false);
+                void handleOneClickPrintPreview();
+              }}
               isEditingSheetPhoto={Boolean(editingSheetPhotoId)}
               isAiLoading={isAiLoading}
               onAdvancedStepChange={(step) => {
@@ -374,6 +379,7 @@ export function PassportStudioWorkspace(props: Controller) {
                 crop: (
                   <CropControlsPanel
                     aiError={aiError}
+                    aiFallbackNotice={aiFallbackNotice}
                     autoEnhance={autoEnhance}
                     cropRotate={cropRotate}
                     cropScale={cropScale}
@@ -407,6 +413,8 @@ export function PassportStudioWorkspace(props: Controller) {
                     setFullCropRotation90={setFullCropRotation90}
                     setIsAutoCenteringFace={setIsAutoCenteringFace}
                     setShowArGuides={setShowArGuides}
+                    setAiError={setAiError}
+                    setAiFallbackNotice={setAiFallbackNotice}
                     revertToOriginalImage={revertToOriginalImage}
                     handleAiStudioEnhance={handleAiStudioEnhance}
                   />
@@ -414,6 +422,7 @@ export function PassportStudioWorkspace(props: Controller) {
                 bg: (
                   <BackgroundControlsPanel
                     aiError={aiError}
+                    aiFallbackNotice={aiFallbackNotice}
                     backgroundColor={backgroundColor}
                     bgColorDropdownOpen={bgColorDropdownOpen}
                     bgColorDropdownRef={bgColorDropdownRef}
@@ -440,6 +449,7 @@ export function PassportStudioWorkspace(props: Controller) {
                     tolerance={tolerance}
                     setActiveApp={setActiveApp}
                     setAiError={setAiError}
+                    setAiFallbackNotice={setAiFallbackNotice}
                     setBackgroundColor={setBackgroundColor}
                     setBgColorDropdownOpen={setBgColorDropdownOpen}
                     setBgMethod={setBgMethod}
@@ -466,11 +476,13 @@ export function PassportStudioWorkspace(props: Controller) {
                 adjust: (
                   <AdjustControlsPanel
                     aiError={aiError}
+                    aiFallbackNotice={aiFallbackNotice}
                     autoEnhance={autoEnhance}
                     filters={filters}
                     isAiLoading={isAiLoading}
                     nameDateStrip={nameDateStrip}
                     setAiError={setAiError}
+                    setAiFallbackNotice={setAiFallbackNotice}
                     setAutoEnhance={setAutoEnhance}
                     setFilters={setFilters}
                     setNameDateStrip={setNameDateStrip}

@@ -13,12 +13,12 @@ import {
   PRINT_QUALITY_PILLS,
   detectLocalPrintBridge,
   executeNativePrintJob,
-  isMobileBrowserDevice,
   loadShopPrintPreset,
   normalizePrintPaperSizeId,
   printSheetsViaBrowserFallback,
   saveShopPrintPreset,
   type LocalPrintBridgeDiscovery,
+  type PaperTypePresetKey,
   type PrintColorMode,
   type ShopPrintPreset,
 } from "../utils/localPrintBridge";
@@ -34,14 +34,26 @@ export interface SimplePrintJobSpec {
   photoSizeLabel: string;
   title: string;
   initialColorMode?: PrintColorMode;
+  initialPaperTypePreset?: PaperTypePresetKey;
+  initialCutMarks?: boolean;
+  initialBorderless?: boolean;
+  initialMirrorHorizontal?: boolean;
+  /** True when the rendered sheet dataUrl already has card cut marks baked into the canvas */
+  hasBakedCutMarks?: boolean;
+  calibration?: {
+    offsetXmm: number;
+    offsetYmm: number;
+    scalePct: number;
+  };
   onError?: (message: string) => void;
   onAfterPrint?: (pages: Array<{ dataUrl: string; widthMm: number; heightMm: number }>) => void;
 }
 
 /**
  * Shared Print Studio controller for secondary print modules (e-Aadhaar PVC,
- * ID Card A4 Sheet, Document Scanner) so every print action opens the same
- * Paper Type / Paper Source / Quality / 100% Scale studio modal on desktop.
+ * ID Card A4 Sheet, Document Scanner) so every print action opens the full
+ * Printer Profile / Paper Type / Mirror / Copies / Quality / 100% Scale studio modal
+ * on both desktop and mobile browsers.
  */
 export function useSimplePrintStudio() {
   const [printBridge, setPrintBridge] = useState<LocalPrintBridgeDiscovery | null>(null);
@@ -81,19 +93,9 @@ export function useSimplePrintStudio() {
       const bridge = printBridge ?? (await detectLocalPrintBridge());
       if (!printBridge) setPrintBridge(bridge);
 
-      if (!isMobileBrowserDevice() || (bridge.available && bridge.printers.length > 0)) {
-        setNativePrintError(null);
-        setJobSpec(spec);
-        setPrintModalOpen(true);
-        return;
-      }
-
-      spec.onAfterPrint?.(spec.pages);
-      await printSheetsViaBrowserFallback({
-        pages: spec.pages,
-        title: spec.title,
-        onError: spec.onError,
-      });
+      setNativePrintError(null);
+      setJobSpec(spec);
+      setPrintModalOpen(true);
     },
     [printBridge]
   );
@@ -129,6 +131,7 @@ export function useSimplePrintStudio() {
           borderless: payload.borderless,
           collate: payload.collate,
           scaleMode: payload.scaleMode,
+          mirrorHorizontal: payload.mirrorHorizontal,
           copies: payload.copies,
           scale: payload.scaleMode === "shrink" ? 96 : 100,
           pages: pagesToSend,
@@ -137,6 +140,7 @@ export function useSimplePrintStudio() {
         if (payload.rememberDefault) {
           const saved = saveShopPrintPreset({
             printerName: payload.printerName,
+            printerProfileId: payload.printerProfileId,
             paperTypePreset: payload.paperTypePreset,
             driverMediaType: payload.driverMediaType,
             paperSource: payload.paperSource,
@@ -144,6 +148,10 @@ export function useSimplePrintStudio() {
             colorMode: payload.colorMode,
             paperSizeId: payload.paperSizeId,
             orientation: payload.orientation,
+            borderless: payload.borderless,
+            cutMarks: payload.cutMarks,
+            mirrorHorizontal: payload.mirrorHorizontal,
+            scaleMode: payload.scaleMode,
           });
           setSavedShopPreset(saved);
         }
@@ -175,18 +183,48 @@ export function useSimplePrintStudio() {
     async (colorMode?: PrintColorMode, options?: PrintBrowserFallbackOptions) => {
       if (!jobSpec) return;
       setPrintModalOpen(false);
+      const effectiveColorMode = colorMode ?? jobSpec.initialColorMode ?? "color";
       const pagesToPrint =
         options?.selectedPageIndices && options.selectedPageIndices.length > 0
           ? options.selectedPageIndices
               .map((idx) => jobSpec.pages[idx] || jobSpec.pages[0])
               .filter(Boolean)
           : jobSpec.pages;
+
+      if (options?.rememberDefault) {
+        const saved = saveShopPrintPreset({
+          printerName: options.printerName || "Shop Default",
+          printerProfileId: options.printerProfileId,
+          paperTypePreset: options.paperTypePreset,
+          driverMediaType: options.driverMediaType,
+          printQuality: options.printQuality,
+          colorMode: effectiveColorMode,
+          paperSizeId: options.paperSizeId,
+          orientation: options.orientation,
+          borderless: options.borderless,
+          cutMarks: options.cutMarks,
+          mirrorHorizontal: options.mirrorHorizontal,
+          scaleMode: options.scaleMode,
+        });
+        setSavedShopPreset(saved);
+      }
+
       jobSpec.onAfterPrint?.(pagesToPrint);
       await printSheetsViaBrowserFallback({
         pages: pagesToPrint,
         title: jobSpec.title,
-        colorMode: colorMode ?? jobSpec.initialColorMode ?? "color",
+        colorMode: effectiveColorMode,
         scaleMode: options?.scaleMode,
+        copies: options?.copies ?? 1,
+        collate: options?.collate ?? true,
+        paperTypePreset: options?.paperTypePreset ?? jobSpec.initialPaperTypePreset ?? "glossy",
+        printerProfileId: options?.printerProfileId,
+        borderless: options?.borderless ?? jobSpec.initialBorderless ?? true,
+        mirrorHorizontal: options?.mirrorHorizontal ?? jobSpec.initialMirrorHorizontal ?? false,
+        offsetXmm: jobSpec.calibration?.offsetXmm ?? 0,
+        offsetYmm: jobSpec.calibration?.offsetYmm ?? 0,
+        scalePct: jobSpec.calibration?.scalePct ?? 100,
+        showCutMarksOverlay: Boolean(options?.cutMarks && !jobSpec.hasBakedCutMarks),
         onError: jobSpec.onError,
       });
     },
@@ -215,8 +253,11 @@ export function useSimplePrintStudio() {
       orientation: jobSpec?.orientation || "portrait",
       initialColorMode: jobSpec?.initialColorMode || "color",
       initialPaperSizeId: normalizePrintPaperSizeId(jobSpec?.paperId),
-      initialCutMarks: true,
-      initialBorderless: true,
+      initialPaperTypePreset: jobSpec?.initialPaperTypePreset,
+      initialCutMarks: jobSpec?.initialCutMarks ?? true,
+      initialBorderless: jobSpec?.initialBorderless ?? true,
+      initialMirrorHorizontal: jobSpec?.initialMirrorHorizontal ?? false,
+      hasBakedCutMarks: jobSpec?.hasBakedCutMarks ?? false,
       totalPhotosCount: jobSpec?.totalPhotosCount || 1,
       photoSizeLabel: jobSpec?.photoSizeLabel || "Print Sheet",
       isSubmitting: isSendingNativePrint,
@@ -229,3 +270,4 @@ export function useSimplePrintStudio() {
     },
   };
 }
+

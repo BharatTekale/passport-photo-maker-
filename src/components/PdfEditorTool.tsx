@@ -979,7 +979,17 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
         // Extract clickable text blocks on this page (strictly respecting table column borders & cell gaps)
         const textContent = await page.getTextContent();
         if (cancelled) return;
-        const stylesMap: Record<string, any> = (textContent as any).styles || {};
+        interface PdfJsStyleInfo {
+          fontFamily?: string;
+        }
+        interface PdfJsTextItemLike {
+          str?: string;
+          transform?: number[];
+          width?: number;
+          fontName?: string;
+        }
+        const stylesMap: Record<string, PdfJsStyleInfo> =
+          (textContent as { styles?: Record<string, PdfJsStyleInfo> }).styles || {};
 
         interface RawRun {
           str: string;
@@ -996,10 +1006,11 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
         }
         const rawRuns: RawRun[] = [];
         let runIdx = 0;
-        for (const item of textContent.items as any[]) {
+        for (const rawItem of textContent.items) {
+          const item = rawItem as PdfJsTextItemLike;
           const fullStr = typeof item?.str === "string" ? item.str : "";
           // CRITICAL: Skip pure whitespace padding items (Excel/Sheets PDFs use wide space items to bridge columns!)
-          if (!fullStr.trim()) continue;
+          if (!fullStr.trim() || !Array.isArray(item.transform)) continue;
 
           const tx = pdfjsLib.Util.transform(baseViewport.transform, item.transform);
           const fontHeight = Math.max(6, Math.hypot(tx[2], tx[3]) || Math.hypot(tx[0], tx[1]) || 11);
@@ -1874,7 +1885,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
       setLastExported({ bytes: savedBytes, name: outName });
 
       if (sendToSignAfter && onSendToSignStudio) {
-        const fileObj = new File([savedBytes as any], outName, { type: "application/pdf" });
+        const fileObj = new File([savedBytes as BlobPart], outName, { type: "application/pdf" });
         onSendToSignStudio(fileObj);
       } else {
         downloadPdfBytes(savedBytes, outName);
@@ -1934,7 +1945,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
               Click existing text to rewrite in-place · Add English or Hindi text · Whiteout mistakes · Highlight · Insert images &amp; tick marks
             </p>
           </div>
-          <label className="px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap">
+          <label className="px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap">
             <Upload className="w-3.5 h-3.5" />
             <span>Open PDF to Edit</span>
             <input

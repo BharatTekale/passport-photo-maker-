@@ -905,8 +905,8 @@ export const FullImageCropStage = forwardRef<FullImageCropStageHandle, FullImage
                   )}
 
                   {/* Floating Live Pixel Size Tag */}
-                  <div className="absolute top-1 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded bg-zinc-950/90 border border-amber-400/50 text-[10px] font-mono font-bold text-amber-300 whitespace-nowrap pointer-events-none shadow-md">
-                    {cropPxW} × {cropPxH} px{estimatedDpi > 0 ? ` · ~${estimatedDpi} DPI` : ""}
+                  <div className="absolute top-1 left-1/2 -translate-x-1/2 max-w-[calc(100%-8px)] truncate px-1.5 py-0.5 rounded bg-zinc-950/90 border border-amber-400/50 text-[9.5px] sm:text-[10px] font-mono font-bold text-amber-300 whitespace-nowrap pointer-events-none shadow-md">
+                    {cropPxW}×{cropPxH}px{estimatedDpi > 0 ? ` · ${estimatedDpi} DPI` : ""}
                   </div>
 
                   {/* Center Move Hint Badge (only when box is large enough) */}
@@ -989,13 +989,13 @@ export const FullImageCropStage = forwardRef<FullImageCropStageHandle, FullImage
         </div>
 
         {/* Floating Bottom Action Strip inside Stage */}
-        <div className="w-full max-w-2xl px-2 sm:px-3 py-1.5 rounded-xl bg-white/95 dark:bg-zinc-900/95 border border-slate-200 dark:border-zinc-700 shadow-lg flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 text-[11px]">
-          <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="w-full max-w-2xl px-2 sm:px-3 py-2 sm:py-1.5 rounded-xl bg-white/95 dark:bg-zinc-900/95 border border-slate-200 dark:border-zinc-700 shadow-lg flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-2 text-[11px]">
+          <div className="flex items-center justify-between sm:justify-start gap-1.5 flex-wrap">
             <button
               type="button"
               aria-pressed={!lockAspect}
               onClick={() => onLockAspectChange(!lockAspect)}
-              className={`h-7 px-2.5 rounded-lg border font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
+              className={`min-h-[34px] sm:min-h-0 sm:h-7 px-2.5 rounded-lg border font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
                 lockAspect
                   ? "border-amber-500/70 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300"
                   : "border-emerald-500/70 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300"
@@ -1018,7 +1018,7 @@ export const FullImageCropStage = forwardRef<FullImageCropStageHandle, FullImage
                 pushHistorySnapshot({ rect: cropRectRef.current, rotation90: rotation90Ref.current });
                 onRotation90Change((((rotation90 - 90) % 360) + 360) % 360 as 0 | 90 | 180 | 270);
               }}
-              className="h-7 px-2 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 hover:bg-slate-100 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-700 dark:text-zinc-200 flex items-center gap-1 cursor-pointer"
+              className="min-h-[34px] sm:min-h-0 sm:h-7 px-2.5 sm:px-2 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 hover:bg-slate-100 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-700 dark:text-zinc-200 flex items-center gap-1 cursor-pointer"
               data-tip="Rotate Image -90° Left"
               data-tip-pos="top"
             >
@@ -1032,7 +1032,7 @@ export const FullImageCropStage = forwardRef<FullImageCropStageHandle, FullImage
                 pushHistorySnapshot({ rect: cropRectRef.current, rotation90: rotation90Ref.current });
                 onRotation90Change(((rotation90 + 90) % 360) as 0 | 90 | 180 | 270);
               }}
-              className="h-7 px-2 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 hover:bg-slate-100 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-700 dark:text-zinc-200 flex items-center gap-1 cursor-pointer"
+              className="min-h-[34px] sm:min-h-0 sm:h-7 px-2.5 sm:px-2 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 hover:bg-slate-100 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-700 dark:text-zinc-200 flex items-center gap-1 cursor-pointer"
               data-tip="Rotate Image +90° Right"
               data-tip-pos="top"
             >
@@ -1043,12 +1043,12 @@ export const FullImageCropStage = forwardRef<FullImageCropStageHandle, FullImage
             <button
               type="button"
               onClick={resetSelection}
-              className="h-7 px-2 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 hover:bg-slate-100 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-600 dark:text-zinc-300 font-semibold flex items-center gap-1 cursor-pointer"
+              className="min-h-[34px] sm:min-h-0 sm:h-7 px-2.5 sm:px-2 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 hover:bg-slate-100 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-600 dark:text-zinc-300 font-semibold flex items-center gap-1 cursor-pointer"
               data-tip="Reset Crop Box to Center"
               data-tip-pos="top"
             >
               <Maximize2 className="w-3 h-3" />
-              <span>Reset Box</span>
+              <span>Reset</span>
             </button>
           </div>
 
@@ -1069,7 +1069,7 @@ export const FullImageCropStage = forwardRef<FullImageCropStageHandle, FullImage
               data-tip="Apply Crop (Enter)"
               data-tip-pos="top"
               data-tip-align="right"
-              className="h-7 px-3.5 rounded-lg bg-amber-700 hover:bg-amber-700 text-white font-bold flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50 transition-colors"
+              className="min-h-[38px] sm:min-h-0 sm:h-7 w-full sm:w-auto px-3.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50 transition-colors"
             >
               <Check className="w-3.5 h-3.5" />
               <span>Apply Crop / क्रॉप करें</span>

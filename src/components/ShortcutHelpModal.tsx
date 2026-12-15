@@ -86,7 +86,7 @@ export const ShortcutHelpModal: React.FC<ShortcutHelpModalProps> = ({ open = tru
           <button
             type="button"
             onClick={onClose}
-            className="px-3.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer"
+            className="px-3.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold cursor-pointer transition-colors"
           >
             Got it
           </button>

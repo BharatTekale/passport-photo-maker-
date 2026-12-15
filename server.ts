@@ -19,6 +19,16 @@ import {
   getWindowsPrinters,
   openWindowsPrinterProperties,
 } from "./server/windowsPrint";
+import {
+  OpenRouterImageError,
+  generateImageViaOpenRouter,
+  getOpenRouterConfig,
+} from "./server/openRouterImage";
+import {
+  CloudflareImageError,
+  generateImageViaCloudflare,
+  getCloudflareConfig,
+} from "./server/cloudflareImage";
 
 // Load environment variables
 dotenv.config();
@@ -71,8 +81,16 @@ function pruneRateLimitMap(now: number): void {
 
 // Periodic background cleanup so stale IP records are evicted even under steady low traffic
 setInterval(() => {
+  const now = Date.now();
   if (aiRateLimitMap.size > 0) {
-    pruneRateLimitMap(Date.now());
+    pruneRateLimitMap(now);
+  }
+  if (clientErrorRateLimitMap.size > 0) {
+    for (const [key, timestamps] of clientErrorRateLimitMap.entries()) {
+      const fresh = timestamps.filter((t) => now - t < RATE_LIMIT_WINDOW_MS);
+      if (fresh.length === 0) clientErrorRateLimitMap.delete(key);
+      else clientErrorRateLimitMap.set(key, fresh);
+    }
   }
 }, RATE_LIMIT_WINDOW_MS).unref();
 
@@ -286,7 +304,6 @@ app.use((req: Request, res: Response, next: NextFunction) => {
       "object-src 'none'",
       "base-uri 'self'",
       "form-action 'self'",
-      "frame-ancestors 'none'",
     ].join("; ")
   );
   if (process.env.NODE_ENV === "production") {
@@ -433,8 +450,16 @@ let aiClient: GoogleGenAI | null = null;
 let cachedApiKey: string | undefined;
 
 function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || apiKey === "MY_GEMINI_API_KEY") {
+  const paidOrSelectedKey =
+    process.env.API_KEY && process.env.API_KEY !== "MY_GEMINI_API_KEY"
+      ? process.env.API_KEY
+      : undefined;
+  const fallbackKey =
+    process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== "MY_GEMINI_API_KEY"
+      ? process.env.GEMINI_API_KEY
+      : undefined;
+  const apiKey = paidOrSelectedKey || fallbackKey;
+  if (!apiKey) {
     throw new Error(
       "GEMINI_API_KEY is not configured in Settings > Secrets. Please select an API key to use AI studio features."
     );
@@ -624,6 +649,20 @@ function errorMessage(error: unknown): string {
   return String(error);
 }
 
+function isFreeTierBillingQuotaError(error: unknown): boolean {
+  const msg = errorMessage(error);
+  const lower = msg.toLowerCase();
+  const isQuotaError =
+    msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED") || lower.includes("quota");
+  if (!isQuotaError) return false;
+  return (
+    lower.includes("limit: 0") ||
+    lower.includes("free_tier") ||
+    lower.includes("free tier") ||
+    lower.includes("check your plan and billing")
+  );
+}
+
 function getGeminiErrorStatus(error: unknown): number {
   const msg = errorMessage(error);
   if (msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED") || msg.toLowerCase().includes("quota")) {
@@ -651,6 +690,9 @@ function getGeminiErrorStatus(error: unknown): number {
 
 function formatGeminiError(error: unknown): string {
   const msg = errorMessage(error);
+  if (isFreeTierBillingQuotaError(error)) {
+    return "Billing-enabled Gemini API key required: AI image models have a 0 free-tier quota limit. Select a paid API key in Settings > Secrets to use Cloud AI Image Studio, or use our instant offline Passport & Scanner tools with zero quota limits.";
+  }
   if (
     msg.includes("429") ||
     msg.includes("RESOURCE_EXHAUSTED") ||
@@ -673,6 +715,22 @@ function formatGeminiError(error: unknown): string {
     return "The request could not be processed due to content safety filters. Please try a different image or prompt.";
   }
   return "AI processing could not be completed right now. Please try again or use our instant offline studio tools.";
+}
+
+function respondWithGeminiError(res: Response, label: string, error: unknown): void {
+  const status = getGeminiErrorStatus(error);
+  const billingRequired = isFreeTierBillingQuotaError(error);
+  if (status === 429) {
+    console.info(
+      `${label}: Gemini API ${billingRequired ? "requires a billing-enabled API key (free-tier limit: 0)" : "quota exceeded"} (HTTP 429).`
+    );
+  } else {
+    console.warn(`${label} (HTTP ${status}): ${errorMessage(error).slice(0, 280)}`);
+  }
+  res.status(status).json({
+    error: formatGeminiError(error),
+    ...(billingRequired ? { code: "BILLING_REQUIRED" } : {}),
+  });
 }
 
 // API: Health check (liveness only — never discloses configuration or model names)
@@ -752,8 +810,7 @@ Do not alter facial features, skin texture, gaze, or expression. Keep the portra
       });
     }
   } catch (error) {
-    console.error("AI Background Removal failed:", error);
-    res.status(getGeminiErrorStatus(error)).json({ error: formatGeminiError(error) });
+    respondWithGeminiError(res, "AI Background Removal failed", error);
   }
 });
 
@@ -802,12 +859,11 @@ app.post("/api/gemini/enhance", async (req: Request, res: Response) => {
       });
     }
   } catch (error) {
-    console.error("AI Studio Enhance failed:", error);
-    res.status(getGeminiErrorStatus(error)).json({ error: formatGeminiError(error) });
+    respondWithGeminiError(res, "AI Studio Enhance failed", error);
   }
 });
 
-// API: Create & Edit Images with Text Prompts (gemini-nano-banana-3)
+// API: Create & Edit Images with Text Prompts (Cloudflare Workers AI primary free tier -> OpenRouter fallback -> gemini-nano-banana-3)
 app.post("/api/gemini/image-studio", async (req: Request, res: Response) => {
   try {
     const { prompt, image, aspectRatio, imageSize } = req.body ?? {};
@@ -817,17 +873,125 @@ app.post("/api/gemini/image-studio", async (req: Request, res: Response) => {
       return;
     }
 
-    const ai = getGeminiClient();
     const targetAspect = normalizeAspectRatio(aspectRatio);
     const targetSize = normalizeImageSize(imageSize);
 
-    const parts: Array<{ text: string } | { inlineData: { data: string; mimeType: string } }> = [];
+    let parsedImage: { mimeType: string; base64Data: string } | null = null;
     if (image !== undefined && image !== null && image !== "") {
-      const parsedImage = parseBase64Image(image);
+      parsedImage = parseBase64Image(image);
       if (!parsedImage) {
         res.status(400).json({ error: "Invalid or unsupported source image. Use JPEG, PNG, or WEBP." });
         return;
       }
+    }
+
+    const cloudflareConfig = getCloudflareConfig();
+    const openRouterConfig = getOpenRouterConfig();
+
+    // Priority 1: Cloudflare Workers AI (10,000 free daily Neurons, Create + Edit)
+    if (cloudflareConfig) {
+      try {
+        const cfResult = await generateImageViaCloudflare({
+          config: cloudflareConfig,
+          prompt: sanitizedPrompt,
+          sourceImage: parsedImage,
+          aspectRatio: targetAspect,
+          imageSize: targetSize,
+          timeoutMs: UPSTREAM_AI_TIMEOUT_MS,
+          detectMagicMime: detectImageMagicMime,
+        });
+
+        if (cfResult.image) {
+          res.json({
+            success: true,
+            image: cfResult.image,
+            text: null,
+            model: cfResult.model,
+            provider: "cloudflare",
+          });
+          return;
+        }
+        throw new CloudflareImageError(
+          "Cloudflare Workers AI did not return an image. Try refining your prompt.",
+          502,
+          { canFallbackToSecondary: true }
+        );
+      } catch (cfError) {
+        // Auto-fallback to OpenRouter when Cloudflare daily quota runs out or is transiently unavailable
+        if (
+          cfError instanceof CloudflareImageError &&
+          cfError.canFallbackToSecondary &&
+          openRouterConfig
+        ) {
+          try {
+            const orResult = await generateImageViaOpenRouter({
+              config: openRouterConfig,
+              prompt: sanitizedPrompt,
+              sourceImage: parsedImage,
+              aspectRatio: targetAspect,
+              imageSize: targetSize,
+              timeoutMs: UPSTREAM_AI_TIMEOUT_MS,
+              siteUrl: process.env.APP_URL,
+              detectMagicMime: detectImageMagicMime,
+            });
+            if (orResult.image) {
+              res.json({
+                success: true,
+                image: orResult.image,
+                text: orResult.text,
+                model: orResult.model,
+                provider: "openrouter",
+              });
+              return;
+            }
+          } catch (orFallbackErr) {
+            // If OpenRouter fallback lacks credits or fails, preserve Cloudflare's clear daily-reset message
+            if (orFallbackErr instanceof OpenRouterImageError) {
+              console.info(
+                `Image Studio OpenRouter fallback skipped (HTTP ${orFallbackErr.status}); returning Cloudflare status.`
+              );
+            }
+          }
+        }
+        throw cfError;
+      }
+    }
+
+    // Priority 2: OpenRouter (when Cloudflare is not configured and OPENROUTER_API_KEY is set)
+    if (openRouterConfig) {
+      const result = await generateImageViaOpenRouter({
+        config: openRouterConfig,
+        prompt: sanitizedPrompt,
+        sourceImage: parsedImage,
+        aspectRatio: targetAspect,
+        imageSize: targetSize,
+        timeoutMs: UPSTREAM_AI_TIMEOUT_MS,
+        siteUrl: process.env.APP_URL,
+        detectMagicMime: detectImageMagicMime,
+      });
+
+      if (result.image) {
+        res.json({
+          success: true,
+          image: result.image,
+          text: result.text,
+          model: result.model,
+          provider: "openrouter",
+        });
+      } else {
+        res.status(502).json({
+          error: result.text
+            ? `Model did not return an image: ${result.text.slice(0, 180)}`
+            : "OpenRouter model did not return an image. Try refining your prompt.",
+        });
+      }
+      return;
+    }
+
+    // Priority 3: Gemini (when neither Cloudflare nor OpenRouter is configured)
+    const ai = getGeminiClient();
+    const parts: Array<{ text: string } | { inlineData: { data: string; mimeType: string } }> = [];
+    if (parsedImage) {
       parts.push({ inlineData: { data: parsedImage.base64Data, mimeType: parsedImage.mimeType } });
     }
     parts.push({ text: sanitizedPrompt });
@@ -850,6 +1014,7 @@ app.post("/api/gemini/image-studio", async (req: Request, res: Response) => {
         image: generatedImage,
         text: captionText,
         model: "gemini-nano-banana-3",
+        provider: "gemini",
       });
     } else {
       res.status(502).json({
@@ -859,8 +1024,29 @@ app.post("/api/gemini/image-studio", async (req: Request, res: Response) => {
       });
     }
   } catch (error) {
-    console.error("Image Studio generation failed:", error);
-    res.status(getGeminiErrorStatus(error)).json({ error: formatGeminiError(error) });
+    if (error instanceof CloudflareImageError) {
+      const logFn = error.status === 429 ? console.info : console.warn;
+      logFn(
+        `Image Studio Cloudflare notice (HTTP ${error.status}${error.upstreamStatus ? ` / upstream ${error.upstreamStatus}` : ""}): ${error.message}`
+      );
+      res.status(error.status).json({
+        error: error.message,
+        ...(error.code ? { code: error.code } : {}),
+      });
+      return;
+    }
+    if (error instanceof OpenRouterImageError) {
+      const logFn = error.status === 402 || error.status === 429 ? console.info : console.warn;
+      logFn(
+        `Image Studio OpenRouter notice (HTTP ${error.status}${error.upstreamStatus ? ` / upstream ${error.upstreamStatus}` : ""}): ${error.message}`
+      );
+      res.status(error.status).json({
+        error: error.message,
+        ...(error.code ? { code: error.code } : {}),
+      });
+      return;
+    }
+    respondWithGeminiError(res, "Image Studio generation failed", error);
   }
 });
 
@@ -909,14 +1095,13 @@ Rules:
       engine: "ai-hd",
     });
   } catch (error) {
-    console.error("AI HD OCR failed:", error);
-    res.status(getGeminiErrorStatus(error)).json({ error: formatGeminiError(error) });
+    respondWithGeminiError(res, "AI HD OCR failed", error);
   }
 });
 
 // Local Windows Print Bridge CORS + Private Network Access support
 const ALLOWED_PRINT_ORIGIN_RE =
-  /^(?:https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?|https:\/\/[a-z0-9-]+\.onrender\.com)$/i;
+  /^(?:https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?|https:\/\/[a-z0-9-]+\.onrender\.com|https:\/\/[a-z0-9.-]+\.run\.app)$/i;
 
 app.use("/api/print", (req: Request, res: Response, next: NextFunction) => {
   const origin = String(req.headers.origin || "").trim();
@@ -973,6 +1158,17 @@ app.post("/api/print/open-driver-properties", async (req: Request, res: Response
 app.post("/api/print/execute", async (req: Request, res: Response) => {
   try {
     const body = (req.body ?? {}) as Record<string, unknown>;
+    const rawPages = Array.isArray(body.pages)
+      ? (body.pages as Array<{ dataUrl: string; widthMm: number; heightMm: number }>)
+      : undefined;
+    if (rawPages && rawPages.length > 60) {
+      res.status(400).json({
+        error: "Print job exceeds the 60-page limit per batch. Split into smaller page ranges and retry.",
+        code: "TOO_MANY_PAGES",
+      });
+      return;
+    }
+
     const result = await executeWindowsPrintJob({
       printerName: typeof body.printerName === "string" ? body.printerName : "",
       paperSize: typeof body.paperSize === "string" ? body.paperSize : undefined,
@@ -986,11 +1182,21 @@ app.post("/api/print/execute", async (req: Request, res: Response) => {
       paperSource: typeof body.paperSource === "string" ? body.paperSource : undefined,
       printQuality: typeof body.printQuality === "string" ? body.printQuality : undefined,
       colorMode: typeof body.colorMode === "string" ? body.colorMode : undefined,
+      duplex:
+        body.duplex === "duplex" || body.duplex === "simplex"
+          ? body.duplex
+          : undefined,
+      borderless: typeof body.borderless === "boolean" ? body.borderless : undefined,
+      collate: typeof body.collate === "boolean" ? body.collate : undefined,
+      scaleMode:
+        body.scaleMode === "exact100" || body.scaleMode === "fit" || body.scaleMode === "shrink"
+          ? body.scaleMode
+          : undefined,
+      mirrorHorizontal:
+        typeof body.mirrorHorizontal === "boolean" ? body.mirrorHorizontal : undefined,
       copies: typeof body.copies === "number" ? body.copies : Number(body.copies),
       scale: 100,
-      pages: Array.isArray(body.pages)
-        ? (body.pages as Array<{ dataUrl: string; widthMm: number; heightMm: number }>)
-        : undefined,
+      pages: rawPages,
       pdfBase64: typeof body.pdfBase64 === "string" ? body.pdfBase64 : undefined,
     });
     res.json(result);
@@ -1015,9 +1221,10 @@ app.all("/api/{*splat}", (_req: Request, res: Response) => {
 // Setup dev vs production modes
 async function startServer() {
   const httpServer = http.createServer(app);
+  let viteServer: Awaited<ReturnType<typeof createViteServer>> | null = null;
 
   if (process.env.NODE_ENV !== "production") {
-    const vite = await createViteServer({
+    const viteReady = createViteServer({
       plugins: [
         {
           name: "disable-vite-client-ws",
@@ -1034,12 +1241,27 @@ async function startServer() {
       ],
       server: {
         middlewareMode: true,
+        allowedHosts: true,
         hmr: false,
         ws: false,
+        watch: process.env.DISABLE_HMR === "true" ? null : {},
       },
       appType: "spa",
+    }).then((server) => {
+      viteServer = server;
+      return server;
     });
-    app.use(vite.middlewares);
+
+    // Wait for Vite middleware to finish initializing on early requests so port 3000 can bind immediately
+    app.use((req: Request, res: Response, next: NextFunction) => {
+      if (viteServer) {
+        viteServer.middlewares(req, res, next);
+        return;
+      }
+      viteReady
+        .then((server) => server.middlewares(req, res, next))
+        .catch(next);
+    });
   } else {
     const distPath = path.join(process.cwd(), "dist");
     app.use(
@@ -1096,11 +1318,16 @@ async function startServer() {
   });
 
   const gracefulShutdown = () => {
-    httpServer.close(() => process.exit(0));
+    Promise.resolve(viteServer?.close()).finally(() => {
+      httpServer.close(() => process.exit(0));
+    });
     setTimeout(() => process.exit(0), 5000).unref();
   };
   process.once("SIGTERM", gracefulShutdown);
   process.once("SIGINT", gracefulShutdown);
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error("Failed to start server:", err);
+  process.exit(1);
+});

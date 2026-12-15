@@ -73,6 +73,7 @@ export interface WindowsPrintJobRequest {
   borderless?: boolean;
   collate?: boolean;
   scaleMode?: PrintScaleMode;
+  mirrorHorizontal?: boolean;
   copies?: number;
   scale?: number;
   pages?: PrintablePagePayload[];
@@ -96,6 +97,7 @@ export interface WindowsPrintJobResult {
     borderless?: boolean;
     collate?: boolean;
     scaleMode?: PrintScaleMode;
+    mirrorHorizontal?: boolean;
   };
 }
 
@@ -168,6 +170,14 @@ export function resolveDriverMediaType(
       available.find(
         (o) => /photo|glossy|inkjet|luster|lustre/i.test(o.displayName) || /photo/i.test(o.name)
       ) || null
+    );
+  }
+  if (query.includes("pvc") || query.includes("dragon") || query.includes("card")) {
+    return (
+      available.find((o) => /pvc|card|thick|heavy|film|plastic/i.test(o.displayName)) ||
+      available.find((o) => /glossy|photo|inkjet/i.test(o.displayName) || /photographic/i.test(o.name)) ||
+      available.find((o) => /matte/i.test(o.displayName)) ||
+      null
     );
   }
   if (query.includes("plain") || query.includes("recycled")) {
@@ -811,6 +821,10 @@ foreach ($pg in $pageSpecs) {
   $img.Width = $imgW
   $img.Height = $imgH
   $img.Stretch = if ($scaleMode -eq 'exact100') { [System.Windows.Media.Stretch]::Fill } else { [System.Windows.Media.Stretch]::Uniform }
+  if ($job.mirrorHorizontal -eq $true) {
+    $img.RenderTransformOrigin = New-Object System.Windows.Point(0.5, 0.5)
+    $img.RenderTransform = New-Object System.Windows.Media.ScaleTransform(-1.0, 1.0)
+  }
   [System.Windows.Media.RenderOptions]::SetBitmapScalingMode($img, [System.Windows.Media.BitmapScalingMode]::HighQuality)
   [System.Windows.Controls.Canvas]::SetLeft($img, $imgX)
   [System.Windows.Controls.Canvas]::SetTop($img, $imgY)
@@ -843,6 +857,15 @@ $json = $resObj | ConvertTo-Json -Compress
 export async function executeWindowsPrintJob(
   req: WindowsPrintJobRequest
 ): Promise<WindowsPrintJobResult> {
+  const pagesInput = Array.isArray(req.pages) ? req.pages : [];
+  if (pagesInput.length > 60) {
+    throw new PrintBridgeError(
+      "Print job exceeds the 60-page limit per batch. Split into smaller page ranges.",
+      400,
+      "TOO_MANY_PAGES"
+    );
+  }
+
   if (!isWindowsPlatform()) {
     throw new PrintBridgeError(
       "Direct Windows spooler printing is only supported on a local Windows PC.",
@@ -890,7 +913,6 @@ export async function executeWindowsPrintJob(
     );
   }
 
-  const pagesInput = Array.isArray(req.pages) ? req.pages : [];
   const pdfBuffer = req.pdfBase64 ? decodePdfBase64ToBuffer(req.pdfBase64) : null;
 
   if (pagesInput.length === 0 && !pdfBuffer) {
@@ -926,6 +948,7 @@ export async function executeWindowsPrintJob(
   const resolvedCollate = req.collate !== false;
   const resolvedScaleMode: PrintScaleMode =
     req.scaleMode === "fit" || req.scaleMode === "shrink" ? req.scaleMode : "exact100";
+  const resolvedMirrorHorizontal = req.mirrorHorizontal === true;
   const numericScale = resolvedScaleMode === "shrink" ? 96 : 100;
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "sunil-print-"));
@@ -968,6 +991,7 @@ export async function executeWindowsPrintJob(
         borderlessOption: resolvedBorderless ? "psk:Borderless" : "psk:None",
         collateOption: resolvedCollate ? "psk:Collated" : "psk:Uncollated",
         scaleMode: resolvedScaleMode,
+        mirrorHorizontal: resolvedMirrorHorizontal,
         paperSizeOption: paperMatch.optionName,
         isCustomPaperSize: paperMatch.isCustom,
         shortMicrons: paperMatch.shortMicrons,
@@ -1001,6 +1025,7 @@ export async function executeWindowsPrintJob(
         borderless: resolvedBorderless,
         collate: resolvedCollate,
         scaleMode: resolvedScaleMode,
+        mirrorHorizontal: resolvedMirrorHorizontal,
       },
     };
   } catch (err) {

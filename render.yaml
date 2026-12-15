@@ -13,6 +13,27 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
-      # Set this in the dashboard (never commit a real key).
+      # Optional: Public Render service URL (e.g., https://sunilxerox.onrender.com)
+      - key: APP_URL
+        sync: false
+
+      # --- AI Image Studio: Primary Free Tier (Cloudflare Workers AI — 10,000 free Neurons/day) ---
+      # Set real values in Render Dashboard > Environment (never commit real tokens).
+      - key: CLOUDFLARE_ACCOUNT_ID
+        sync: false
+      - key: CLOUDFLARE_API_TOKEN
+        sync: false
+      - key: CLOUDFLARE_IMAGE_MODEL
+        value: "@cf/black-forest-labs/flux-2-klein-4b"
+      - key: CLOUDFLARE_EDIT_MODEL
+        value: "@cf/black-forest-labs/flux-2-klein-4b"
+
+      # --- AI Image Studio: Optional Fallback (OpenRouter — auto-used if Cloudflare daily quota runs out) ---
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: OPENROUTER_IMAGE_MODEL
+        value: "google/gemini-2.5-flash-image"
+
+      # --- Optional Gemini API (OCR / BG Remove / Enhance + Image Studio tertiary fallback) ---
       - key: GEMINI_API_KEY
         sync: false

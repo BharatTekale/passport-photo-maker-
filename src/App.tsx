@@ -17,7 +17,11 @@ import {
   type PassportDraftPayload,
 } from "./constants/passportStudio";
 import { blobToDataUrl } from "./utils/blobMemoryPool";
-import { loadWorkspaceDraft, clearAllWorkspaceDrafts } from "./utils/draftStorage";
+import {
+  loadWorkspaceDraft,
+  clearAllWorkspaceDrafts,
+  markDraftsDismissed,
+} from "./utils/draftStorage";
 import {
   OfflineIndicator,
   PWAUpdatePrompt,
@@ -85,6 +89,16 @@ export default function App() {
     uploadedMetadata,
   } = controller;
 
+  const visibleRecoveryDrafts = dismissedRecoveryBar
+    ? []
+    : savedDrafts.filter((d) => {
+        if (d.key === "passport" && Boolean(imageBase64)) return false;
+        if (activeApp === "home") return true;
+        if (d.key === "passport") return activeApp === "passport";
+        if (d.key === "pvc-maker-batch") return activeApp === "pdf";
+        return activeApp === "id-scan";
+      });
+
   return (
     <div
       className={`min-h-[100dvh] bg-slate-50 dark:bg-zinc-950 text-gray-900 dark:text-zinc-100 flex flex-col font-sans selection:bg-amber-100 dark:selection:bg-amber-900/40 ${
@@ -125,11 +139,7 @@ export default function App() {
 
       {/* Local IndexedDB Crash Recovery Bar (Resume Last Session) */}
       <CrashRecoveryBar
-        visibleRecoveryDrafts={
-          dismissedRecoveryBar
-            ? []
-            : savedDrafts.filter((d) => !(d.key === "passport" && Boolean(imageBase64)))
-        }
+        visibleRecoveryDrafts={visibleRecoveryDrafts}
         onResumeDraft={async (d) => {
           if (d.key === "passport") {
             const rec = await loadWorkspaceDraft<PassportDraftPayload>("passport");
@@ -200,7 +210,12 @@ export default function App() {
           setSavedDrafts([]);
           setDismissedRecoveryBar(true);
         }}
-        onDismiss={() => setDismissedRecoveryBar(true)}
+        onDismiss={() => {
+          markDraftsDismissed(visibleRecoveryDrafts);
+          const dismissedKeys = new Set(visibleRecoveryDrafts.map((d) => d.key));
+          setSavedDrafts((prev) => prev.filter((d) => !dismissedKeys.has(d.key)));
+          setDismissedRecoveryBar(true);
+        }}
       />
 
       {/* 2. Main Content Stage (Passport step tabs are now merged directly into the single top Desktop Command Bar) */}

@@ -53,12 +53,22 @@ import {
   extractImageMetadataFromDataUrl,
 } from "../utils/exifMetadata";
 import {
+  buildAiFallbackNotice,
+  classifyAiFailure,
+} from "../utils/aiFallback";
+import {
   DraftSummary,
   LocalReprintJob,
+  MAX_REPRINT_JOBS,
   listSavedDraftSummaries,
   listReprintJobs,
   saveWorkspaceDraft,
   clearWorkspaceDraft,
+  filterUndismissedDrafts,
+  getDraftWriteToken,
+  DRAFT_WIPE_EVENT,
+  REPRINT_SYNC_EVENT,
+  DISMISSED_DRAFTS_STORAGE_KEY,
 } from "../utils/draftStorage";
 import { urlOrDataToBlob } from "../utils/blobMemoryPool";
 import { useStudioShortcuts } from "../utils/useStudioShortcuts";
@@ -146,28 +156,87 @@ export function usePassportStudioController() {
   const toolSwitcherRef = useRef<HTMLDivElement | null>(null);
   const activeHistory = useStudioHistoryState();
 
+  const isPopstateNavRef = useRef(false);
+
   useEffect(() => {
     setShowMobileMoreSheet(false);
     setShowMobileReprintsList(false);
+
+    if (typeof window === "undefined") return;
+
+    const PAGE_TITLES: Record<typeof activeApp, string> = {
+      home: "Sunil Xerox Studio — Photo, PDF & ID Print Studio",
+      passport: "Passport Photo Maker — Sunil Xerox Studio",
+      "image-studio": "AI Image Studio — Sunil Xerox Studio",
+      pdf: "Complete PDF Suite — Sunil Xerox Studio",
+      "id-scan": "ID Card & Document Scanner — Sunil Xerox Studio",
+      compress: "Image Compressor (MB to KB) — Sunil Xerox Studio",
+    };
+    document.title = PAGE_TITLES[activeApp];
+
+    if (isPopstateNavRef.current) {
+      isPopstateNavRef.current = false;
+      return;
+    }
+
+    try {
+      const url = new URL(window.location.href);
+      const currentParam = url.searchParams.get("tool");
+      if (activeApp === "home") {
+        if (currentParam !== null) {
+          url.searchParams.delete("tool");
+          window.history.pushState({ tool: "home" }, "", url.pathname + url.search + url.hash);
+        }
+      } else if (currentParam !== activeApp) {
+        url.searchParams.set("tool", activeApp);
+        window.history.pushState({ tool: activeApp }, "", url.pathname + url.search + url.hash);
+      }
+    } catch {
+      // Ignore history API restrictions in sandboxed iframes
+    }
   }, [activeApp]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onPopState = () => {
+      const param = new URLSearchParams(window.location.search).get("tool");
+      const nextApp =
+        param === "passport" ||
+        param === "image-studio" ||
+        param === "pdf" ||
+        param === "id-scan" ||
+        param === "compress"
+          ? param
+          : "home";
+      isPopstateNavRef.current = true;
+      setActiveApp(nextApp);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
 
   useEffect(() => {
     if (!showMobileMoreSheet) return;
     let cancelled = false;
-    listReprintJobs()
-      .then((jobs) => {
-        if (!cancelled) setMobileReprints(jobs.slice(0, 5));
-      })
-      .catch(() => {
-        // ignore storage read error
-      });
+    const refreshMobileReprints = () => {
+      listReprintJobs()
+        .then((jobs) => {
+          if (!cancelled) setMobileReprints(jobs.slice(0, MAX_REPRINT_JOBS));
+        })
+        .catch(() => {
+          // ignore storage read error
+        });
+    };
+    refreshMobileReprints();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setShowMobileMoreSheet(false);
     };
     window.addEventListener("keydown", onKeyDown);
+    window.addEventListener(REPRINT_SYNC_EVENT, refreshMobileReprints);
     return () => {
       cancelled = true;
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener(REPRINT_SYNC_EVENT, refreshMobileReprints);
     };
   }, [showMobileMoreSheet]);
 
@@ -238,16 +307,39 @@ export function usePassportStudioController() {
     };
   }, [showToolSwitcherMenu]);
 
+  const passportAutosaveTimerRef = useRef<number | null>(null);
+
   // Check IndexedDB for any auto-saved drafts on startup so accidental refreshes never lose customer work
   useEffect(() => {
     let active = true;
     listSavedDraftSummaries().then((list) => {
-      if (active && list.length > 0) {
-        setSavedDrafts(list);
-      }
+      if (!active) return;
+      const visible = filterUndismissedDrafts(list);
+      setSavedDrafts(visible);
     });
+
+    const handleGlobalWipe = () => {
+      if (passportAutosaveTimerRef.current !== null) {
+        window.clearTimeout(passportAutosaveTimerRef.current);
+        passportAutosaveTimerRef.current = null;
+      }
+      setSavedDrafts([]);
+      setMobileReprints([]);
+      setDismissedRecoveryBar(true);
+    };
+
+    const handleStorageSync = (e: StorageEvent) => {
+      if (e.key === DISMISSED_DRAFTS_STORAGE_KEY) {
+        setSavedDrafts((prev) => filterUndismissedDrafts(prev));
+      }
+    };
+
+    window.addEventListener(DRAFT_WIPE_EVENT, handleGlobalWipe);
+    window.addEventListener("storage", handleStorageSync);
     return () => {
       active = false;
+      window.removeEventListener(DRAFT_WIPE_EVENT, handleGlobalWipe);
+      window.removeEventListener("storage", handleStorageSync);
     };
   }, []);
 
@@ -376,10 +468,14 @@ export function usePassportStudioController() {
   const [gapMm, setGapMm] = useState(DEFAULT_SHEET_GAP_MM);
   const [showCuttingLines, setShowCuttingLines] = useState(true);
 
-  // AI Loaders / Errors
+  // AI Loaders / Errors / Smart Offline Fallback Notice
   const [isAiLoading, setIsAiLoading] = useState(false);
   const [aiActionLabel, setAiActionLabel] = useState("AI Processing...");
   const [aiError, setAiError] = useState<string | null>(null);
+  const [aiFallbackNotice, setAiFallbackNotice] = useState<{
+    kind: "bg" | "enhance";
+    message: string;
+  } | null>(null);
 
   // Canvas Refs
   const editorCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -776,6 +872,10 @@ export function usePassportStudioController() {
   };
 
   const resetAll = () => {
+    if (passportAutosaveTimerRef.current !== null) {
+      window.clearTimeout(passportAutosaveTimerRef.current);
+      passportAutosaveTimerRef.current = null;
+    }
     metadataRequestIdRef.current++;
     setEditingSheetPhotoId(null);
     setImageBase64(null);
@@ -785,17 +885,23 @@ export function usePassportStudioController() {
     setActiveSheetPhotoId(null);
     resetEditorStates();
     setCurrentStep("upload");
+    setSavedDrafts((prev) => prev.filter((d) => d.key !== "passport"));
     void clearWorkspaceDraft("passport");
   };
 
   // Auto-save active Passport photo & full Multi-Photo Print Sheet to IndexedDB (debounced 1.5s)
   useEffect(() => {
     if (!imageBase64) return;
+    let cancelled = false;
     const timer = window.setTimeout(async () => {
+      passportAutosaveTimerRef.current = null;
+      const writeToken = getDraftWriteToken("passport");
       try {
         const blob = await urlOrDataToBlob(imageBase64);
+        if (cancelled) return;
         const serializedSheet: SerializedSheetPhotoDraft[] = [];
         for (const item of sheetPhotos.slice(0, 12)) {
+          if (cancelled) return;
           try {
             const urlToSave = item.dataUrl || item.rawSourceUrl;
             if (!urlToSave) continue;
@@ -817,6 +923,7 @@ export function usePassportStudioController() {
             // skip unreadable item
           }
         }
+        if (cancelled) return;
         const payload: PassportDraftPayload = {
           imageBlob: blob,
           selectedSizeId: selectedSize.id,
@@ -840,13 +947,21 @@ export function usePassportStudioController() {
             ? `Passport Sheet (${photoCount} photos)`
             : `Passport (${selectedSize.name.split(" ")[0]})`,
           photoCount,
-          payload
+          payload,
+          { writeToken }
         );
       } catch {
         // Non-fatal if browser storage quota is exceeded
       }
     }, 1500);
-    return () => window.clearTimeout(timer);
+    passportAutosaveTimerRef.current = timer;
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (passportAutosaveTimerRef.current === timer) {
+        passportAutosaveTimerRef.current = null;
+      }
+    };
   }, [
     imageBase64,
     selectedSize.id,
@@ -3073,7 +3188,7 @@ export function usePassportStudioController() {
     }
   };
 
-  // Trigger server-side AI Background replacement using Gemini 3.1
+  // Trigger server-side AI Background replacement using Gemini 3.1 (with instant offline fallback)
   const handleAiBackgroundRemove = async () => {
     if (!imageBase64) return;
     aiAbortRef.current?.abort();
@@ -3083,6 +3198,27 @@ export function usePassportStudioController() {
     setIsAiLoading(true);
     setAiActionLabel("AI Studio Background Removal");
     setAiError(null);
+    setAiFallbackNotice(null);
+
+    const applyOfflineBgFallback = async (reason: ReturnType<typeof classifyAiFailure>["reason"]) => {
+      await runAutoSegmentSubject();
+      setAiError(null);
+      setAiFallbackNotice({
+        kind: "bg",
+        message: buildAiFallbackNotice(reason, "Instant Offline Auto-BG applied"),
+      });
+    };
+
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      try {
+        await applyOfflineBgFallback("offline");
+      } finally {
+        if (aiAbortRef.current === controller) {
+          setIsAiLoading(false);
+        }
+      }
+      return;
+    }
 
     let colorName = "pure solid studio white (#FFFFFF)";
     if (backgroundColor !== "transparent") {
@@ -3116,14 +3252,27 @@ export function usePassportStudioController() {
         setImageBase64(data.image);
         setIsBgRemoved(true);
         setBgMethod("ai");
+        setAiFallbackNotice(null);
         resetCropAndMaskAfterAi();
       } else {
-        setAiError(data.error || "Server failed to process background removal.");
+        const errMsg = data.error || "Server failed to process background removal.";
+        const classification = classifyAiFailure({ status: response.status, message: errMsg });
+        if (classification.shouldFallback) {
+          await applyOfflineBgFallback(classification.reason);
+        } else {
+          setAiError(errMsg);
+        }
       }
     } catch (err: any) {
       if (err?.name === "AbortError") return;
       console.error(err);
-      setAiError(err.message || "Network error. Please try again.");
+      const errMsg = err?.message || "Network error. Please try again.";
+      const classification = classifyAiFailure({ message: errMsg });
+      if (classification.shouldFallback) {
+        await applyOfflineBgFallback(classification.reason);
+      } else {
+        setAiError(errMsg);
+      }
     } finally {
       if (aiAbortRef.current === controller) {
         setIsAiLoading(false);
@@ -3131,7 +3280,7 @@ export function usePassportStudioController() {
     }
   };
 
-  // Trigger server-side 1-Click AI Studio Lighting & Clarity Enhancement (preserves active cutout!)
+  // Trigger server-side 1-Click AI Studio Lighting & Clarity Enhancement (with instant offline fallback)
   const handleAiStudioEnhance = async () => {
     if (!imageBase64) return;
     aiAbortRef.current?.abort();
@@ -3141,6 +3290,26 @@ export function usePassportStudioController() {
     setIsAiLoading(true);
     setAiActionLabel("AI Studio Lighting Enhance");
     setAiError(null);
+    setAiFallbackNotice(null);
+
+    const applyOfflineEnhanceFallback = (reason: ReturnType<typeof classifyAiFailure>["reason"]) => {
+      setAutoEnhance(true);
+      setAutoHdEnhance(true);
+      setEnhanceStrength((prev) => Math.max(prev, 72));
+      setAiError(null);
+      setAiFallbackNotice({
+        kind: "enhance",
+        message: buildAiFallbackNotice(reason, "Instant Offline HD Studio Enhance applied"),
+      });
+    };
+
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      applyOfflineEnhanceFallback("offline");
+      if (aiAbortRef.current === controller) {
+        setIsAiLoading(false);
+      }
+      return;
+    }
 
     try {
       const response = await fetch("/api/gemini/enhance", {
@@ -3156,6 +3325,7 @@ export function usePassportStudioController() {
       const data = await parseSafeJson(response);
       if (response.ok && data.success) {
         setImageBase64(data.image);
+        setAiFallbackNotice(null);
         resetCropAndMaskAfterAi();
         extractMetadataForDataUrl(
           data.image,
@@ -3163,12 +3333,24 @@ export function usePassportStudioController() {
           "AI HD Face Restore — super-resolution deblur & studio lighting applied."
         );
       } else {
-        setAiError(data.error || "Server failed to enhance studio lighting.");
+        const errMsg = data.error || "Server failed to enhance studio lighting.";
+        const classification = classifyAiFailure({ status: response.status, message: errMsg });
+        if (classification.shouldFallback) {
+          applyOfflineEnhanceFallback(classification.reason);
+        } else {
+          setAiError(errMsg);
+        }
       }
     } catch (err: any) {
       if (err?.name === "AbortError") return;
       console.error(err);
-      setAiError(err.message || "Network error. Please try again.");
+      const errMsg = err?.message || "Network error. Please try again.";
+      const classification = classifyAiFailure({ message: errMsg });
+      if (classification.shouldFallback) {
+        applyOfflineEnhanceFallback(classification.reason);
+      } else {
+        setAiError(errMsg);
+      }
     } finally {
       if (aiAbortRef.current === controller) {
         setIsAiLoading(false);
@@ -3186,6 +3368,7 @@ export function usePassportStudioController() {
 
   // Reset Passport parameter history whenever a brand new photo is loaded
   useEffect(() => {
+    setAiFallbackNotice(null);
     if (!imageBase64) {
       paramHistoryRef.current = [];
       paramHistoryIdxRef.current = -1;
@@ -3406,6 +3589,7 @@ export function usePassportStudioController() {
     addNextPhotoInputRef,
     aiActionLabel,
     aiError,
+    aiFallbackNotice,
     autoBgRemove,
     autoEnhance,
     autoHdEnhance,
@@ -3508,6 +3692,7 @@ export function usePassportStudioController() {
     setActiveApp,
     setActiveSheetPhotoId,
     setAiError,
+    setAiFallbackNotice,
     setAutoBgRemove,
     setAutoEnhance,
     setAutoHdEnhance,

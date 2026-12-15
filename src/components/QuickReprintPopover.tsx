@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import {
   LocalReprintJob,
+  MAX_REPRINT_JOBS,
   listReprintJobs,
   deleteReprintJob,
   clearAllWorkspaceDrafts,
@@ -42,10 +43,13 @@ export const QuickReprintPopover: React.FC<QuickReprintPopoverProps> = ({
   const [confirmWipe, setConfirmWipe] = useState(false);
   const [wipedToast, setWipedToast] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const refreshSeqRef = useRef(0);
 
   const refreshJobs = async () => {
+    const seq = ++refreshSeqRef.current;
     const list = await listReprintJobs();
-    setJobs(list);
+    if (seq !== refreshSeqRef.current) return;
+    setJobs(list.slice(0, MAX_REPRINT_JOBS));
   };
 
   useEffect(() => {
@@ -73,11 +77,13 @@ export const QuickReprintPopover: React.FC<QuickReprintPopoverProps> = ({
   }, [open]);
 
   const handleDeleteJob = async (id: string) => {
-    await deleteReprintJob(id);
+    refreshSeqRef.current += 1;
     setJobs((prev) => prev.filter((j) => j.id !== id));
+    await deleteReprintJob(id);
   };
 
   const handleConfirmWipeAll = async () => {
+    refreshSeqRef.current += 1;
     await clearAllWorkspaceDrafts();
     try {
       window.localStorage.removeItem("photopdf_wifi_scanner_ip");
@@ -102,7 +108,7 @@ export const QuickReprintPopover: React.FC<QuickReprintPopoverProps> = ({
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        title="Quick Reprint Queue (Last 5 local exports) & Privacy Data Wipe"
+        title={`Quick Reprint Queue (Last ${MAX_REPRINT_JOBS} local exports) & Privacy Data Wipe`}
         className={`h-8 px-2.5 rounded-lg border text-[11.5px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
           jobs.length > 0
             ? "border-amber-500/50 bg-amber-50/70 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 hover:bg-amber-100/80 dark:hover:bg-amber-950/50"
@@ -127,7 +133,7 @@ export const QuickReprintPopover: React.FC<QuickReprintPopoverProps> = ({
                 Quick Reprint Queue
               </h4>
               <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
-                Last 5 exported sheets stored locally on this PC
+                Last {MAX_REPRINT_JOBS} exported sheets stored locally on this PC
               </p>
             </div>
             <button
@@ -183,7 +189,7 @@ export const QuickReprintPopover: React.FC<QuickReprintPopoverProps> = ({
                     <button
                       type="button"
                       onClick={() => downloadReprintJob(job)}
-                      className="px-2 py-1 rounded-md bg-amber-700 hover:bg-amber-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                      className="px-2 py-1 rounded-md bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
                       title={`Download ${job.filename}`}
                     >
                       <Download className="w-3 h-3" />

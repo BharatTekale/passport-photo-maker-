@@ -49,8 +49,8 @@ export default defineConfig(({ command }) => {
         includeAssets: ['favicon.ico', 'icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
-          name: 'Passport Photo Maker & PDF Studio',
-          short_name: 'PhotoStudio',
+          name: 'Sunil Xerox Studio',
+          short_name: 'Sunil Xerox',
           description: 'Professional passport photo maker with AI background removal, Govt form KB compressor, 300 DPI print sheets, and offline e-Aadhaar PDF signature studio.',
           theme_color: '#ffffff',
           background_color: '#ffffff',
@@ -201,6 +201,7 @@ export default defineConfig(({ command }) => {
       },
     },
     server: {
+      allowedHosts: true,
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

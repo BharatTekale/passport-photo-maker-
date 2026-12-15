@@ -72,7 +72,7 @@ export function PassportToolSidebar({
                   <button
                     type="button"
                     onClick={onApplyCropAndContinue}
-                    className="w-full py-2 px-4 bg-amber-700 hover:bg-amber-700 text-white font-semibold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                    className="w-full py-2 px-4 bg-amber-700 hover:bg-amber-800 text-white font-semibold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                   >
                     <span>
                       {cropViewMode === "mouse-crop"
@@ -95,7 +95,7 @@ export function PassportToolSidebar({
                     <button
                       type="button"
                       onClick={() => onChangeStep("adjust")}
-                      className="flex-1 py-2 px-3 bg-amber-700 hover:bg-amber-700 text-white font-semibold rounded-xl text-xs flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                      className="flex-1 py-2 px-3 bg-amber-700 hover:bg-amber-800 text-white font-semibold rounded-xl text-xs flex items-center justify-center gap-1 cursor-pointer transition-colors"
                     >
                       <span>Color Adjust</span>
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -115,7 +115,7 @@ export function PassportToolSidebar({
                     <button
                       type="button"
                       onClick={onPrintSheet}
-                      className="flex-1 py-2 px-3 bg-amber-700 hover:bg-amber-700 text-white font-semibold rounded-xl text-xs flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                      className="flex-1 py-2 px-3 bg-amber-700 hover:bg-amber-800 text-white font-semibold rounded-xl text-xs flex items-center justify-center gap-1 cursor-pointer transition-colors"
                     >
                       <span>Print Sheet</span>
                       <ArrowRight className="w-3.5 h-3.5" />

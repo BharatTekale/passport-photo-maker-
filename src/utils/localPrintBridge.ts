@@ -3,6 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import {
+  buildPrintMediaCssFilter,
+  getShopPrinterProfile,
+  type PrintMediaPresetId,
+  type ShopPrinterProfileId,
+} from "./printMediaProfiles";
+
 export interface WindowsPrinterCapabilityOption {
   name: string;
   displayName: string;
@@ -50,7 +57,7 @@ export interface LocalPrintBridgeDiscovery {
   reason?: string;
 }
 
-export type PaperTypePresetKey = "glossy" | "matte" | "plain" | "custom";
+export type PaperTypePresetKey = "glossy" | "matte" | "plain" | "pvc" | "custom";
 export type PrintQualityPresetKey = "best" | "normal" | "draft";
 export type PrintColorMode = "color" | "grayscale";
 export type PrintDuplexMode = "simplex" | "duplex";
@@ -59,6 +66,7 @@ export type PrintPaperSizeId = "a6" | "4x6" | "a4" | "custom";
 
 export interface ShopPrintPreset {
   printerName: string;
+  printerProfileId?: ShopPrinterProfileId;
   paperTypePreset: PaperTypePresetKey;
   driverMediaType: string;
   paperSource?: string;
@@ -66,6 +74,10 @@ export interface ShopPrintPreset {
   colorMode: PrintColorMode;
   paperSizeId?: PrintPaperSizeId;
   orientation?: "portrait" | "landscape";
+  borderless?: boolean;
+  cutMarks?: boolean;
+  mirrorHorizontal?: boolean;
+  scaleMode?: PrintScaleMode;
   savedAt: number;
 }
 
@@ -83,6 +95,7 @@ export interface ExecuteNativePrintPayload {
   borderless?: boolean;
   collate?: boolean;
   scaleMode?: PrintScaleMode;
+  mirrorHorizontal?: boolean;
   copies: number;
   scale: number;
   pages: Array<{ dataUrl: string; widthMm: number; heightMm: number }>;
@@ -106,6 +119,7 @@ export interface ExecuteNativePrintResult {
     borderless?: boolean;
     collate?: boolean;
     scaleMode?: PrintScaleMode;
+    mirrorHorizontal?: boolean;
   };
 }
 
@@ -120,6 +134,7 @@ export const PAPER_TYPE_QUICK_PILLS: Array<{
   { id: "glossy", label: "Glossy Photo", shortLabel: "Glossy", keyword: "Glossy" },
   { id: "matte", label: "Matte", shortLabel: "Matte", keyword: "Matte" },
   { id: "plain", label: "Plain", shortLabel: "Plain", keyword: "Plain" },
+  { id: "pvc", label: "PVC / Dragon", shortLabel: "PVC", keyword: "PVC" },
 ];
 
 export const STANDARD_PRINT_PAPERS: Record<
@@ -246,6 +261,7 @@ export function loadShopPrintPreset(): ShopPrintPreset | null {
       parsed.paperTypePreset === "glossy" ||
       parsed.paperTypePreset === "matte" ||
       parsed.paperTypePreset === "plain" ||
+      parsed.paperTypePreset === "pvc" ||
       parsed.paperTypePreset === "custom"
         ? parsed.paperTypePreset
         : "glossy";
@@ -257,8 +273,23 @@ export function loadShopPrintPreset(): ShopPrintPreset | null {
         : "best";
     const colorMode: PrintColorMode =
       parsed.colorMode === "grayscale" ? "grayscale" : "color";
+    const printerProfileId =
+      parsed.printerProfileId === "epson-ecotank" ||
+      parsed.printerProfileId === "canon-pixma" ||
+      parsed.printerProfileId === "hp-smarttank" ||
+      parsed.printerProfileId === "laser-xerox" ||
+      parsed.printerProfileId === "pvc-dragon"
+        ? parsed.printerProfileId
+        : undefined;
+    const scaleMode: PrintScaleMode | undefined =
+      parsed.scaleMode === "exact100" ||
+      parsed.scaleMode === "fit" ||
+      parsed.scaleMode === "shrink"
+        ? parsed.scaleMode
+        : undefined;
     return {
       printerName: parsed.printerName.trim(),
+      printerProfileId,
       paperTypePreset,
       driverMediaType:
         typeof parsed.driverMediaType === "string" && parsed.driverMediaType.trim()
@@ -270,6 +301,11 @@ export function loadShopPrintPreset(): ShopPrintPreset | null {
           : undefined,
       printQuality,
       colorMode,
+      borderless: typeof parsed.borderless === "boolean" ? parsed.borderless : undefined,
+      cutMarks: typeof parsed.cutMarks === "boolean" ? parsed.cutMarks : undefined,
+      mirrorHorizontal:
+        typeof parsed.mirrorHorizontal === "boolean" ? parsed.mirrorHorizontal : undefined,
+      scaleMode,
       savedAt: Number(parsed.savedAt) || Date.now(),
     };
   } catch {
@@ -292,6 +328,9 @@ export function saveShopPrintPreset(preset: Omit<ShopPrintPreset, "savedAt">): S
 
 export function inferPaperPresetFromMedia(mediaLabel: string): PaperTypePresetKey {
   const low = (mediaLabel || "").toLowerCase();
+  if (/pvc|dragon|cr80/i.test(low)) {
+    return "pvc";
+  }
   if (
     /glossy|luster|lustre|semi-?gloss|platinum|brochure|photo\s*paper|inkjet\s*papers/i.test(low) &&
     !/matte/i.test(low)
@@ -312,6 +351,9 @@ export function hasDriverMediaSupport(
   mediaTypes: WindowsPrinterCapabilityOption[]
 ): boolean {
   if (!mediaTypes || mediaTypes.length === 0) return true;
+  if (preset === "pvc") {
+    return true; // Inkjet/photo printers support PVC Dragon Sheet via Photo/Inkjet media
+  }
   if (preset === "glossy") {
     return mediaTypes.some(
       (m) =>
@@ -349,10 +391,25 @@ export function matchDriverMediaType(
   }
 
   if (mediaTypes.length === 0) {
-    return preset === "matte" ? "Matte" : preset === "plain" ? "Plain" : "Glossy";
+    return preset === "matte"
+      ? "Matte"
+      : preset === "plain"
+      ? "Plain"
+      : preset === "pvc"
+      ? "Photo Paper Glossy"
+      : "Glossy";
   }
 
-  if (preset === "glossy") {
+  if (preset === "pvc") {
+    const pvc =
+      mediaTypes.find((m) => /pvc|card|dragon/i.test(m.displayName)) ||
+      mediaTypes.find(
+        (m) =>
+          /photo\s*quality|glossy|ink\s*jet/i.test(m.displayName) &&
+          !/plain/i.test(m.displayName)
+      );
+    if (pvc) return pvc.name;
+  } else if (preset === "glossy") {
     const glossy =
       mediaTypes.find(
         (m) =>
@@ -638,15 +695,57 @@ export async function executeNativePrintJob(
 }
 
 /**
+ * Expands a page list according to requested copies & collate mode so
+ * browser print fallback genuinely prints N copies in the exact requested order.
+ */
+export function expandPrintPagesForCopies<T>(
+  pages: T[],
+  copies = 1,
+  collate = true
+): T[] {
+  if (pages.length === 0) return [];
+  const safeCopies = Math.max(1, Math.min(99, Math.round(copies || 1)));
+  if (safeCopies === 1) return [...pages];
+
+  const expanded: T[] = [];
+  if (collate) {
+    for (let c = 0; c < safeCopies; c++) {
+      for (const pg of pages) expanded.push(pg);
+    }
+  } else {
+    for (const pg of pages) {
+      for (let c = 0; c < safeCopies; c++) expanded.push(pg);
+    }
+  }
+  return expanded;
+}
+
+/**
  * Exact physical-mm browser print fallback via hidden iframe + dynamic @page CSS.
- * Enforces margin: 0mm and print-color-adjust: exact so borders and studio backdrops
- * print accurately when the local Windows Print Bridge is unavailable.
+ * Genuinely applies:
+ *  - copies & collate (repeating sheets accurately)
+ *  - paperTypePreset + printerProfileId ink/tone compensation filter + grayscale
+ *  - mirrorHorizontal (for PVC Dragon Sheet heat-fusion)
+ *  - borderless vs printer safe margin padding
+ *  - printer calibration (offsetXmm, offsetYmm, scalePct)
+ *  - optional >= 2px exterior corner alignment marks
  */
 export async function printSheetsViaBrowserFallback(options: {
   pages: Array<{ dataUrl: string; widthMm: number; heightMm: number }>;
   title?: string;
   colorMode?: PrintColorMode;
   scaleMode?: PrintScaleMode;
+  copies?: number;
+  collate?: boolean;
+  paperTypePreset?: PaperTypePresetKey;
+  printerProfileId?: ShopPrinterProfileId;
+  borderless?: boolean;
+  safeMarginMm?: number;
+  mirrorHorizontal?: boolean;
+  offsetXmm?: number;
+  offsetYmm?: number;
+  scalePct?: number;
+  showCutMarksOverlay?: boolean;
   onError?: (message: string) => void;
 }): Promise<boolean> {
   const {
@@ -654,15 +753,69 @@ export async function printSheetsViaBrowserFallback(options: {
     title = "Print Passport Photos",
     colorMode = "color",
     scaleMode = "exact100",
+    copies = 1,
+    collate = true,
+    paperTypePreset = "glossy",
+    printerProfileId,
+    borderless = true,
+    safeMarginMm,
+    mirrorHorizontal = false,
+    offsetXmm = 0,
+    offsetYmm = 0,
+    scalePct = 100,
+    showCutMarksOverlay = false,
     onError,
   } = options;
   if (pages.length === 0) return false;
 
+  const expandedPages = expandPrintPagesForCopies(pages, copies, collate);
   const safeW = Number(pages[0]?.widthMm) || 148;
   const safeH = Number(pages[0]?.heightMm) || 105;
-  const pagePadMm = scaleMode === "shrink" ? "3mm" : "0mm";
-  const imgFit = scaleMode === "exact100" ? "fill" : "contain";
-  const imgFilter = colorMode === "grayscale" ? "grayscale(100%) contrast(1.08)" : "none";
+
+  const profile = printerProfileId ? getShopPrinterProfile(printerProfileId) : null;
+  const resolvedMarginMm =
+    typeof safeMarginMm === "number"
+      ? Math.max(0, Math.min(12, safeMarginMm))
+      : profile
+      ? profile.safeMarginMm
+      : 3;
+
+  const effectivePadMm =
+    scaleMode === "shrink"
+      ? Math.max(3, resolvedMarginMm)
+      : borderless && (profile ? profile.supportsBorderless : true)
+      ? 0
+      : resolvedMarginMm;
+
+  const pagePadMm = `${effectivePadMm}mm`;
+  const imgFit = scaleMode === "exact100" && effectivePadMm === 0 ? "fill" : "contain";
+
+  const mediaPreset: PrintMediaPresetId =
+    paperTypePreset === "matte" ||
+    paperTypePreset === "plain" ||
+    paperTypePreset === "pvc"
+      ? paperTypePreset
+      : "glossy";
+  const imgFilter = buildPrintMediaCssFilter({
+    paperTypePreset: mediaPreset,
+    colorMode,
+    printerProfileId,
+  });
+
+  const safeOffsetX = Math.max(-15, Math.min(15, Number(offsetXmm) || 0));
+  const safeOffsetY = Math.max(-15, Math.min(15, Number(offsetYmm) || 0));
+  const safeScale = Math.max(0.92, Math.min(1.08, (Number(scalePct) || 100) / 100));
+  const transforms: string[] = [];
+  if (Math.abs(safeOffsetX) > 0.01 || Math.abs(safeOffsetY) > 0.01) {
+    transforms.push(`translate(${safeOffsetX}mm, ${safeOffsetY}mm)`);
+  }
+  if (Math.abs(safeScale - 1) > 0.001) {
+    transforms.push(`scale(${safeScale})`);
+  }
+  if (mirrorHorizontal) {
+    transforms.push("scaleX(-1)");
+  }
+  const imgTransform = transforms.length > 0 ? transforms.join(" ") : "none";
 
   const iframe = document.createElement("iframe");
   iframe.setAttribute("aria-hidden", "true");
@@ -710,6 +863,7 @@ export async function printSheetsViaBrowserFallback(options: {
       print-color-adjust: exact !important;
     }
     .sheet-page {
+      position: relative;
       width: ${safeW}mm;
       height: ${safeH}mm;
       margin: 0mm;
@@ -731,20 +885,42 @@ export async function printSheetsViaBrowserFallback(options: {
       height: 100%;
       object-fit: ${imgFit};
       filter: ${imgFilter};
+      transform: ${imgTransform};
+      transform-origin: center center;
     }
+    .cut-corner {
+      position: absolute;
+      width: 4.5mm;
+      height: 4.5mm;
+      border-color: #0f172a;
+      border-style: solid;
+      border-width: 0;
+      pointer-events: none;
+    }
+    .cut-tl { top: 1.5mm; left: 1.5mm; border-top-width: 2px; border-left-width: 2px; }
+    .cut-tr { top: 1.5mm; right: 1.5mm; border-top-width: 2px; border-right-width: 2px; }
+    .cut-bl { bottom: 1.5mm; left: 1.5mm; border-bottom-width: 2px; border-left-width: 2px; }
+    .cut-br { bottom: 1.5mm; right: 1.5mm; border-bottom-width: 2px; border-right-width: 2px; }
   `;
   doc.head.appendChild(styleEl);
 
   const imgElements: HTMLImageElement[] = [];
-  pages.forEach((pg, idx) => {
+  expandedPages.forEach((pg, idx) => {
     const wrapper = doc.createElement("div");
     wrapper.className = "sheet-page";
     wrapper.style.width = `${Number(pg.widthMm) || safeW}mm`;
     wrapper.style.height = `${Number(pg.heightMm) || safeH}mm`;
     const imgEl = doc.createElement("img");
-    imgEl.alt = `Passport photo print sheet ${idx + 1}`;
+    imgEl.alt = `Print sheet ${idx + 1}`;
     imgEl.src = pg.dataUrl;
     wrapper.appendChild(imgEl);
+    if (showCutMarksOverlay) {
+      for (const cls of ["cut-tl", "cut-tr", "cut-bl", "cut-br"]) {
+        const mark = doc.createElement("span");
+        mark.className = `cut-corner ${cls}`;
+        wrapper.appendChild(mark);
+      }
+    }
     doc.body.appendChild(wrapper);
     imgElements.push(imgEl);
   });
@@ -978,6 +1154,7 @@ export function generateWindowsPrintBridgeBat(): string {
     "    $bmp.BeginInit(); $bmp.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad; $bmp.StreamSource = $bmpStream; $bmp.EndInit(); $bmp.Freeze()",
     "    $img = New-Object System.Windows.Controls.Image",
     "    $img.Source = $bmp; $img.Width = $wDip; $img.Height = $hDip; $img.Stretch = [System.Windows.Media.Stretch]::Fill",
+    "    if ($job.mirrorHorizontal -eq $true) { $img.RenderTransformOrigin = New-Object System.Windows.Point(0.5, 0.5); $img.RenderTransform = New-Object System.Windows.Media.ScaleTransform(-1.0, 1.0) }",
     "    [System.Windows.Media.RenderOptions]::SetBitmapScalingMode($img, [System.Windows.Media.BitmapScalingMode]::HighQuality)",
     "    [void]$fixedPage.Children.Add($img)",
     "    $sz = New-Object System.Windows.Size($wDip, $hDip)",
@@ -988,13 +1165,14 @@ export function generateWindowsPrintBridgeBat(): string {
     "  }",
     "  $writer = [System.Printing.PrintQueue]::CreateXpsDocumentWriter($pq)",
     "  $writer.Write($fixedDoc, $t)",
-    "  return @{ ok = $true; printerName = $pInfo.name; pageCount = @($job.pages).Count; copies = $copiesVal; scale = 100; applied = @{ mediaType = if ($mediaOpt) { $mediaOpt.displayName } else { $job.paperType }; paperSource = if ($sourceOpt) { $sourceOpt.displayName } else { $job.paperSource }; quality = $job.printQuality; colorMode = $job.colorMode; paperSize = $job.paperSize; orientation = $job.orientation } }",
+    "  return @{ ok = $true; printerName = $pInfo.name; pageCount = @($job.pages).Count; copies = $copiesVal; scale = 100; applied = @{ mediaType = if ($mediaOpt) { $mediaOpt.displayName } else { $job.paperType }; paperSource = if ($sourceOpt) { $sourceOpt.displayName } else { $job.paperSource }; quality = $job.printQuality; colorMode = $job.colorMode; paperSize = $job.paperSize; orientation = $job.orientation; mirrorHorizontal = ($job.mirrorHorizontal -eq $true) } }",
     "}",
     "",
     "function Test-AllowedOrigin([string]$orig) {",
     "  if ([string]::IsNullOrEmpty($orig)) { return $true }",
     "  if ($orig -match '^https?://(localhost|127\\.0\\.0\\.1)(:\\d+)?$') { return $true }",
     "  if ($orig -match '^https://[a-z0-9-]+\\.onrender\\.com$') { return $true }",
+    "  if ($orig -match '^https://[a-z0-9.-]+\\.run\\.app$') { return $true }",
     "  return $false",
     "}",
     "",

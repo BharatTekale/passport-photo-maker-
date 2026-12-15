@@ -1,16 +1,18 @@
 import type { Dispatch, SetStateAction } from "react";
-import { Calendar, Sparkles, Wand2, X } from "lucide-react";
+import { Calendar, RotateCcw, Sparkles, Wand2, X } from "lucide-react";
 import { FilterControls } from "../FilterControls";
 import { getTodayDDMMYYYY } from "../../constants/passportStudio";
 import type { NameDateStripConfig, PhotoFilters } from "../../types";
 
 interface AdjustControlsPanelProps {
   aiError: string | null;
+  aiFallbackNotice: { kind: "bg" | "enhance"; message: string } | null;
   autoEnhance: boolean;
   filters: PhotoFilters;
   isAiLoading: boolean;
   nameDateStrip: NameDateStripConfig;
   setAiError: Dispatch<SetStateAction<string | null>>;
+  setAiFallbackNotice: Dispatch<SetStateAction<{ kind: "bg" | "enhance"; message: string } | null>>;
   setAutoEnhance: Dispatch<SetStateAction<boolean>>;
   setFilters: Dispatch<SetStateAction<PhotoFilters>>;
   setNameDateStrip: Dispatch<SetStateAction<NameDateStripConfig>>;
@@ -19,11 +21,13 @@ interface AdjustControlsPanelProps {
 
 export function AdjustControlsPanel({
   aiError,
+  aiFallbackNotice,
   autoEnhance,
   filters,
   isAiLoading,
   nameDateStrip,
   setAiError,
+  setAiFallbackNotice,
   setAutoEnhance,
   setFilters,
   setNameDateStrip,
@@ -57,9 +61,44 @@ export function AdjustControlsPanel({
                           <span>{isAiLoading ? "Enhancing..." : "AI Studio Light"}</span>
                         </button>
                       </div>
+                      {aiFallbackNotice?.kind === "enhance" && (
+                        <div
+                          role="status"
+                          className="studio-enter p-2.5 pr-7 relative bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800/60 rounded-lg text-[10px] text-amber-900 dark:text-amber-200 font-medium leading-snug space-y-1.5"
+                        >
+                          <p>{aiFallbackNotice.message}</p>
+                          <button
+                            type="button"
+                            disabled={isAiLoading}
+                            onClick={handleAiStudioEnhance}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-[10px] font-bold cursor-pointer transition-colors"
+                          >
+                            <RotateCcw className="w-2.5 h-2.5" />
+                            Retry AI
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAiFallbackNotice(null)}
+                            className="absolute top-1.5 right-1.5 p-0.5 rounded hover:bg-amber-100 dark:hover:bg-amber-900/40 cursor-pointer transition-colors"
+                            title="Dismiss"
+                            aria-label="Dismiss fallback notice"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      )}
                       {aiError && (
-                        <div className="p-2 pr-6 relative bg-red-50 dark:bg-red-950/25 border border-red-200 dark:border-red-900/40 rounded-lg text-[10px] text-red-600 dark:text-red-400 font-medium leading-snug">
-                          {aiError}
+                        <div className="studio-enter p-2 pr-6 relative bg-red-50 dark:bg-red-950/25 border border-red-200 dark:border-red-900/40 rounded-lg text-[10px] text-red-600 dark:text-red-400 font-medium leading-snug space-y-1.5">
+                          <p>{aiError}</p>
+                          <button
+                            type="button"
+                            disabled={isAiLoading}
+                            onClick={handleAiStudioEnhance}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-[10px] font-bold cursor-pointer transition-colors"
+                          >
+                            <RotateCcw className="w-2.5 h-2.5" />
+                            Retry AI
+                          </button>
                           <button
                             type="button"
                             onClick={() => setAiError(null)}

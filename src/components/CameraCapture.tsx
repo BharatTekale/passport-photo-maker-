@@ -41,13 +41,26 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [isStreamReady, setIsStreamReady] = useState(false);
-  const [isMirrored, setIsMirrored] = useState(true);
+  const [isMirrored, setIsMirrored] = useState(defaultGuide !== "id-card");
   const [guideMode, setGuideMode] = useState<CameraGuideMode>(defaultGuide);
   const [timerDelaySec, setTimerDelaySec] = useState<0 | 3>(0);
   const [countdownSec, setCountdownSec] = useState<number | null>(null);
   const [torchSupported, setTorchSupported] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
   const [capturedImage, setCapturedImage] = useState<string | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const keyboardHandlersRef = useRef<{
+    triggerCapture: () => void;
+    confirmCapture: () => void;
+    canCapture: boolean;
+    hasCaptured: boolean;
+  }>({
+    triggerCapture: () => {},
+    confirmCapture: () => {},
+    canCapture: false,
+    hasCaptured: false,
+  });
 
   const clearCountdown = () => {
     if (countdownTimerRef.current !== null) {
@@ -144,7 +157,7 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
       if (settings?.facingMode === "environment" || labelLower.includes("back") || labelLower.includes("rear")) {
         setIsMirrored(false);
       } else if (settings?.facingMode === "user" || labelLower.includes("front")) {
-        setIsMirrored(true);
+        setIsMirrored(defaultGuide !== "id-card");
       }
 
       const caps = videoTrack?.getCapabilities?.() as (MediaTrackCapabilities & { torch?: boolean }) | undefined;
@@ -176,7 +189,28 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
 
     const handleKeyDown = (ev: KeyboardEvent) => {
       if (ev.key === "Escape") {
-        onClose();
+        ev.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+      const target = ev.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.tagName === "BUTTON")
+      ) {
+        return;
+      }
+      if (ev.key === " " || ev.key === "Enter") {
+        if (keyboardHandlersRef.current.hasCaptured) {
+          ev.preventDefault();
+          keyboardHandlersRef.current.confirmCapture();
+        } else if (keyboardHandlersRef.current.canCapture) {
+          ev.preventDefault();
+          keyboardHandlersRef.current.triggerCapture();
+        }
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -270,6 +304,13 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
       onCapture(capturedImage);
       onClose();
     }
+  };
+
+  keyboardHandlersRef.current = {
+    triggerCapture: handleCaptureClick,
+    confirmCapture: handleConfirm,
+    canCapture: !loading && !error && isStreamReady && !capturedImage,
+    hasCaptured: Boolean(capturedImage),
   };
 
   const handleSwitchCamera = () => {
@@ -374,7 +415,7 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
               <button
                 type="button"
                 onClick={() => startCamera(selectedDeviceId)}
-                className="py-2 px-4 bg-amber-700 hover:bg-amber-700 text-white font-bold rounded-lg text-xs flex items-center gap-1.5 cursor-pointer"
+                className="py-2 px-4 bg-amber-700 hover:bg-amber-800 text-white font-bold rounded-lg text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
               >
                 <RefreshCw className="w-3.5 h-3.5" /> Retry Access
               </button>
@@ -514,7 +555,7 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
                   type="button"
                   disabled={loading || !!error || !isStreamReady}
                   onClick={handleCaptureClick}
-                  className="flex-1 sm:flex-initial py-2.5 px-4 sm:px-5 bg-amber-700 hover:bg-amber-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md hover:shadow-amber-600/20 transition-all cursor-pointer disabled:opacity-50"
+                  className="flex-1 sm:flex-initial py-2.5 px-4 sm:px-5 bg-amber-700 hover:bg-amber-800 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md hover:shadow-amber-600/20 transition-all cursor-pointer disabled:opacity-50"
                 >
                   <Aperture className="w-4 h-4 animate-spin-slow" />
                   <span>

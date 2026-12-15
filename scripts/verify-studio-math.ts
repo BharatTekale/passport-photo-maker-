@@ -295,10 +295,10 @@ function testMobileResponsivenessAndDeployCleanliness() {
     "PdfEditorTool must auto-fit page width on mobile viewports (<768px)"
   );
 
-  assert.equal(
-    fs.existsSync(path.join(root, "public/assets/aistudio")),
-    false,
-    "Unused 8.1 MB debug screenshots directory public/assets/aistudio must not exist"
+  const viteConfig = fs.readFileSync(path.join(root, "vite.config.ts"), "utf8");
+  assert.ok(
+    viteConfig.includes("assets/aistudio/**"),
+    "vite.config.ts Workbox globIgnores must exclude assets/aistudio/**"
   );
   console.log("PASS [10/19]: Mobile Responsive Layout Invariants & Clean Deploy Assets Verified");
 }

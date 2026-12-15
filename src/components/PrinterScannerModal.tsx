@@ -499,7 +499,7 @@ export const PrinterScannerModal: React.FC<PrinterScannerModalProps> = ({
                       type="button"
                       disabled={isScanning}
                       onClick={handleRunWiaScan}
-                      className="flex-1 py-2.5 px-4 rounded-xl bg-amber-700 hover:bg-amber-700 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shadow-sm"
+                      className="flex-1 py-2.5 px-4 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-50 shadow-sm"
                     >
                       {isScanning ? (
                         <>
@@ -556,7 +556,7 @@ export const PrinterScannerModal: React.FC<PrinterScannerModalProps> = ({
                     <button
                       type="button"
                       onClick={handleDownloadBridgeScript}
-                      className="px-3.5 py-2 rounded-xl bg-amber-700 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      className="px-3.5 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
                     >
                       <Download className="w-3.5 h-3.5" />
                       <span>Download Scanner Bridge (.bat)</span>

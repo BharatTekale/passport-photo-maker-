@@ -7,11 +7,13 @@ import {
   Maximize2,
   Minus,
   Plus,
+  RotateCcw,
   ScanFace,
   Sparkles,
   Undo2,
   Unlock,
   Wand2,
+  X,
 } from "lucide-react";
 import type { PassportSize } from "../../types";
 import { detectPortraitFramingBox } from "../../utils/neuralSegmentation";
@@ -20,6 +22,7 @@ import type { FullImageCropStageHandle } from "../FullImageCropStage";
 
 interface CropControlsPanelProps {
   aiError: string | null;
+  aiFallbackNotice: { kind: "bg" | "enhance"; message: string } | null;
   autoEnhance: boolean;
   cropRotate: number;
   cropScale: number;
@@ -53,12 +56,15 @@ interface CropControlsPanelProps {
   setFullCropRotation90: Dispatch<SetStateAction<0 | 90 | 180 | 270>>;
   setIsAutoCenteringFace: Dispatch<SetStateAction<boolean>>;
   setShowArGuides: Dispatch<SetStateAction<boolean>>;
+  setAiError: Dispatch<SetStateAction<string | null>>;
+  setAiFallbackNotice: Dispatch<SetStateAction<{ kind: "bg" | "enhance"; message: string } | null>>;
   revertToOriginalImage: () => void;
   handleAiStudioEnhance: () => void;
 }
 
 export function CropControlsPanel({
   aiError,
+  aiFallbackNotice,
   autoEnhance,
   cropRotate,
   cropScale,
@@ -92,6 +98,8 @@ export function CropControlsPanel({
   setFullCropRotation90,
   setIsAutoCenteringFace,
   setShowArGuides,
+  setAiError,
+  setAiFallbackNotice,
   revertToOriginalImage,
   handleAiStudioEnhance,
 }: CropControlsPanelProps) {
@@ -190,7 +198,7 @@ export function CropControlsPanel({
                           <button
                             type="button"
                             onClick={() => fullCropStageRef.current?.applyCrop()}
-                            className="w-full py-2.5 px-3 rounded-xl bg-amber-700 hover:bg-amber-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-colors"
+                            className="w-full py-2.5 px-3 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-colors"
                           >
                             <Check className="w-4 h-4" />
                             <span>Apply Crop / क्रॉप लागू करें</span>
@@ -542,10 +550,53 @@ export function CropControlsPanel({
                         )}
                         <span>AI HD Face Restore / भारी ब्लर HD क्लियर करें</span>
                       </button>
+                      {aiFallbackNotice?.kind === "enhance" && (
+                        <div
+                          role="status"
+                          className="studio-enter p-2.5 pr-7 relative bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800/60 rounded-lg text-[10px] text-amber-900 dark:text-amber-200 font-medium leading-snug space-y-1.5"
+                        >
+                          <p>{aiFallbackNotice.message}</p>
+                          <button
+                            type="button"
+                            disabled={isAiLoading}
+                            onClick={handleAiStudioEnhance}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-[10px] font-bold cursor-pointer transition-colors"
+                          >
+                            <RotateCcw className="w-2.5 h-2.5" />
+                            Retry AI
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAiFallbackNotice(null)}
+                            className="absolute top-1.5 right-1.5 p-0.5 rounded hover:bg-amber-100 dark:hover:bg-amber-900/40 cursor-pointer transition-colors"
+                            title="Dismiss"
+                            aria-label="Dismiss fallback notice"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      )}
                       {aiError && (
-                        <p className="text-[10px] text-rose-600 dark:text-rose-400 leading-snug">
-                          {aiError}
-                        </p>
+                        <div className="studio-enter p-2 pr-6 relative bg-red-50 dark:bg-red-950/25 border border-red-200 dark:border-red-900/40 rounded-lg text-[10px] text-red-600 dark:text-red-400 font-medium leading-snug space-y-1.5">
+                          <p>{aiError}</p>
+                          <button
+                            type="button"
+                            disabled={isAiLoading}
+                            onClick={handleAiStudioEnhance}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-[10px] font-bold cursor-pointer transition-colors"
+                          >
+                            <RotateCcw className="w-2.5 h-2.5" />
+                            Retry AI
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAiError(null)}
+                            className="absolute top-1.5 right-1.5 p-0.5 rounded hover:bg-red-100 dark:hover:bg-red-900/40 cursor-pointer"
+                            title="Dismiss"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
                       )}
                     </div>
                       </>

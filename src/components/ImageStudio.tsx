@@ -27,6 +27,8 @@ import {
 } from "lucide-react";
 import { useRegisterStudioHistory } from "../utils/studioUndoBus";
 import { shareOrDownloadDataUrl } from "../utils/shareOutput";
+import { useOnlineStatus } from "../hooks/useOnlineStatus";
+import { buildAiFallbackNotice, classifyAiFailure } from "../utils/aiFallback";
 
 interface ImageStudioProps {
   currentPassportImage?: string | null;
@@ -114,8 +116,10 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
   const [resultText, setResultText] = useState<string | null>(null);
   const [aspectRatio, setAspectRatio] = useState<string>("3:4");
   const [imageSize, setImageSize] = useState<"1K" | "2K" | "4K">("1K");
+  const isOnline = useOnlineStatus();
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isRecoverableAiError, setIsRecoverableAiError] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [showCompare, setShowCompare] = useState(false);
   const [comparePct, setComparePct] = useState(50);
@@ -125,9 +129,30 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
   const [sentNotice, setSentNotice] = useState(false);
   const [previewZoom, setPreviewZoom] = useState<"fit" | number>("fit");
   const [resultNatDims, setResultNatDims] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const [showMoreOutputActions, setShowMoreOutputActions] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const dragDepthRef = useRef<number>(0);
+  const moreOutputActionsRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!showMoreOutputActions) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (moreOutputActionsRef.current && !moreOutputActionsRef.current.contains(event.target as Node)) {
+        setShowMoreOutputActions(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setShowMoreOutputActions(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [showMoreOutputActions]);
 
   useEffect(() => {
     return () => {
@@ -148,6 +173,39 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
     reader.readAsDataURL(file);
   };
 
+  // Support Ctrl+V clipboard image paste directly into Edit Photo mode
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const clipboard = event.clipboardData;
+      if (!clipboard) return;
+      let file =
+        Array.from(clipboard.files).find((f) => f.type.startsWith("image/")) || null;
+      if (!file) {
+        for (const item of Array.from(clipboard.items)) {
+          if (item.kind === "file" && item.type.startsWith("image/")) {
+            file = item.getAsFile();
+            if (file) break;
+          }
+        }
+      }
+      if (!file) return;
+      event.preventDefault();
+      loadFile(file);
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, []);
+
   const handleGenerate = async () => {
     const trimmed = prompt.trim();
     if (!trimmed) {
@@ -159,12 +217,26 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
       return;
     }
 
+    if (!isOnline || (typeof navigator !== "undefined" && navigator.onLine === false)) {
+      setIsRecoverableAiError(true);
+      setError(
+        buildAiFallbackNotice(
+          "offline",
+          mode === "edit"
+            ? "use Offline Passport Studio for instant background & lighting edits, or retry once connected"
+            : "reconnect to the internet and tap Retry to generate"
+        )
+      );
+      return;
+    }
+
     abortControllerRef.current?.abort();
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
     setIsLoading(true);
     setError(null);
+    setIsRecoverableAiError(false);
     setResultText(null);
     setSentNotice(false);
 
@@ -211,11 +283,44 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
         ]);
         setHistoryIdx(0);
       } else {
-        setError(data.error || "Image generation failed. Please try again.");
+        const errMsg = data.error || "Image generation failed. Please try again.";
+        const errorCode = typeof data.code === "string" ? data.code : undefined;
+        const classification = classifyAiFailure({
+          status: response.status,
+          message: errMsg,
+          code: errorCode,
+        });
+        setIsRecoverableAiError(classification.shouldFallback);
+        setError(
+          classification.reason === "billing" ||
+            errorCode === "INVALID_API_KEY" ||
+            errorCode === "DAILY_QUOTA_EXCEEDED"
+            ? errMsg
+            : classification.shouldFallback
+            ? buildAiFallbackNotice(
+                classification.reason,
+                mode === "edit"
+                  ? "retry in a moment or finish retouching offline in Passport Studio"
+                  : "tap Retry in a moment"
+              )
+            : errMsg
+        );
       }
     } catch (err: any) {
       if (err?.name === "AbortError") return;
-      setError(err?.message || "Network error while contacting server.");
+      const errMsg = err?.message || "Network error while contacting server.";
+      const classification = classifyAiFailure({ message: errMsg });
+      setIsRecoverableAiError(classification.shouldFallback);
+      setError(
+        classification.shouldFallback
+          ? buildAiFallbackNotice(
+              classification.reason,
+              mode === "edit"
+                ? "tap Retry or continue editing offline in Passport Studio"
+                : "check your connection and tap Retry"
+            )
+          : errMsg
+      );
     } finally {
       if (abortControllerRef.current === controller) {
         setIsLoading(false);
@@ -272,12 +377,12 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
 
   return (
     <div className="flex flex-col md:flex-row gap-1.5 md:gap-3 w-full flex-1 min-h-0 overflow-hidden">
-      {/* LEFT COMPACT CONTROL SIDEBAR (Collapsible bottom drawer on mobile once image is generated) */}
+      {/* LEFT COMPACT CONTROL SIDEBAR (Natural height on mobile when empty so Generate CTA sits right below controls; collapsible bottom drawer once image is generated) */}
       <div
         className={`${
           !resultImage || mobileToolsOpen ? "flex" : "hidden md:flex"
         } order-2 md:order-1 ${
-          resultImage ? "max-h-[44dvh] md:max-h-none" : "flex-1 md:flex-none"
+          resultImage ? "max-h-[46dvh] md:max-h-none" : "max-h-full md:flex-none"
         } md:w-[265px] lg:w-[310px] xl:w-[350px] shrink-0 md:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex-col overflow-hidden`}
       >
         {resultImage && (
@@ -288,33 +393,33 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
             <button
               type="button"
               onClick={() => setMobileToolsOpen(false)}
-              className="px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-zinc-800 text-[10px] font-bold text-slate-700 dark:text-zinc-200 flex items-center gap-0.5 cursor-pointer"
+              className="min-h-[32px] px-2.5 py-1 rounded-lg bg-slate-200/80 dark:bg-zinc-800 text-[11px] font-bold text-slate-700 dark:text-zinc-200 flex items-center gap-1 cursor-pointer"
             >
-              <ChevronDown className="w-3 h-3" />
+              <ChevronDown className="w-3.5 h-3.5" />
               <span>Hide</span>
             </button>
           </div>
         )}
-        <div className="p-3 sm:p-3.5 space-y-3 flex-1 overflow-y-auto">
+        <div className="p-3 sm:p-3.5 space-y-3 md:flex-1 overflow-y-auto">
           {/* Header & Mode Switch */}
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <div className="p-1.5 rounded-lg bg-purple-100 dark:bg-purple-950/50 text-purple-700 dark:text-purple-400">
-                  <Wand2 className="w-3.5 h-3.5" />
+            <div className="hidden md:flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="rounded-lg bg-amber-600 p-1.5 text-white shadow-xs">
+                  <Wand2 className="h-3.5 w-3.5" />
                 </div>
                 <div>
-                  <h2 className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
+                  <h2 className="text-xs font-bold leading-tight text-slate-900 dark:text-white">
                     Create &amp; Edit Images
                   </h2>
-                  <p className="text-[10px] text-slate-500 dark:text-zinc-400 font-medium">
+                  <p className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">
                     Text-to-Image &amp; AI Retouching · 1K–4K
                   </p>
                 </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-1 p-0.5 bg-slate-100 dark:bg-zinc-950 rounded-xl border border-slate-200 dark:border-zinc-800">
+            <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 dark:bg-zinc-950 rounded-xl border border-slate-200 dark:border-zinc-800">
               <button
                 type="button"
                 onClick={() => {
@@ -322,7 +427,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                   setError(null);
                   setShowCompare(false);
                 }}
-                className={`py-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                className={`min-h-[38px] md:min-h-0 py-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                   mode === "create"
                     ? "bg-white dark:bg-zinc-800 text-amber-600 dark:text-amber-400 shadow-xs"
                     : "text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200"
@@ -337,7 +442,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                   setMode("edit");
                   setError(null);
                 }}
-                className={`py-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                className={`min-h-[38px] md:min-h-0 py-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                   mode === "edit"
                     ? "bg-white dark:bg-zinc-800 text-amber-600 dark:text-amber-400 shadow-xs"
                     : "text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200"
@@ -354,7 +459,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
             <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-zinc-800">
               <div className="flex items-center justify-between gap-2">
                 <label className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
-                  Source Image / फोटो चुनें
+                  Source Image
                 </label>
                 {currentPassportImage && (
                   <button
@@ -409,13 +514,23 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                 </div>
               ) : (
                 <div
+                  onDragEnter={(e) => {
+                    e.preventDefault();
+                    dragDepthRef.current += 1;
+                    setIsDragOver(true);
+                  }}
                   onDragOver={(e) => {
                     e.preventDefault();
                     setIsDragOver(true);
                   }}
-                  onDragLeave={() => setIsDragOver(false)}
+                  onDragLeave={(e) => {
+                    e.preventDefault();
+                    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+                    if (dragDepthRef.current === 0) setIsDragOver(false);
+                  }}
                   onDrop={(e) => {
                     e.preventDefault();
+                    dragDepthRef.current = 0;
                     setIsDragOver(false);
                     const file = e.dataTransfer.files?.[0];
                     if (file && file.type.startsWith("image/")) {
@@ -423,15 +538,16 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                     }
                   }}
                   onClick={() => fileInputRef.current?.click()}
-                  className={`border-2 border-dashed rounded-xl p-3 text-center cursor-pointer transition-colors ${
+                  className={`cursor-pointer rounded-xl border-2 border-dashed p-3.5 text-center transition-colors ${
                     isDragOver
                       ? "border-amber-500 bg-amber-50/40 dark:bg-amber-950/20"
-                      : "border-slate-200 dark:border-zinc-800 hover:border-amber-500 bg-slate-50/60 dark:bg-zinc-950"
+                      : "border-slate-200 bg-slate-50/60 hover:border-amber-500 dark:border-zinc-800 dark:bg-zinc-950"
                   }`}
                 >
-                  <Upload className="w-5 h-5 text-amber-600 mx-auto mb-1" />
-                  <p className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
-                    Click or drop an image to edit
+                  <Upload className="mx-auto mb-1 h-5 w-5 text-amber-600" />
+                  <p className="text-xs sm:text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
+                    <span className="sm:hidden">Tap to select a photo to edit</span>
+                    <span className="hidden sm:inline">Click, drop, or paste (Ctrl+V) an image</span>
                   </p>
                   <p className="text-[10px] text-slate-500 dark:text-zinc-400">
                     PNG, JPG or WEBP supported
@@ -454,19 +570,35 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
           )}
 
           {/* Text Prompt Input */}
-          <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-zinc-800">
-            <div className="flex items-center justify-between">
+          <div className="space-y-1.5 border-t border-slate-100 pt-2 dark:border-zinc-800">
+            <div className="flex items-center justify-between gap-2">
               <label className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
-                {mode === "edit"
-                  ? "Edit Instruction / क्या बदलाव करना है"
-                  : "Image Prompt / कैसी इमेज बनानी है"}
+                {mode === "edit" ? "Edit Instruction" : "Image Prompt"}
               </label>
-              <span className="text-[10px] font-mono text-slate-500 dark:text-zinc-400">
-                Ctrl+Enter
-              </span>
+              <div className="flex items-center gap-2">
+                {prompt.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setPrompt("")}
+                    className="cursor-pointer text-[10px] font-semibold text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200"
+                  >
+                    Clear
+                  </button>
+                )}
+                <span
+                  className={`font-mono text-[10px] tabular-nums ${
+                    prompt.length > 1350
+                      ? "font-bold text-amber-600 dark:text-amber-400"
+                      : "text-slate-400 dark:text-zinc-500"
+                  }`}
+                >
+                  {prompt.length}/1500
+                </span>
+              </div>
             </div>
             <textarea
               rows={3}
+              maxLength={1500}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               onKeyDown={(e) => {
@@ -480,7 +612,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                   ? "e.g. Change shirt to dark navy formal suit with tie, clean white studio backdrop, keep face identical..."
                   : "e.g. Studio portrait of a smiling software engineer, soft natural lighting, 85mm lens..."
               }
-              className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 text-xs text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 resize-none leading-relaxed"
+              className="w-full resize-none rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500"
             />
           </div>
 
@@ -495,7 +627,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                   key={preset.label}
                   type="button"
                   onClick={() => setPrompt(preset.prompt)}
-                  className="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-950 hover:border-amber-500 hover:text-amber-700 dark:hover:text-amber-400 text-[10px] font-semibold text-slate-600 dark:text-zinc-300 cursor-pointer transition-colors text-left truncate"
+                  className="min-h-[38px] sm:min-h-0 px-2.5 sm:px-2 py-2 sm:py-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-950 hover:border-amber-500 hover:text-amber-700 dark:hover:text-amber-400 text-[11px] sm:text-[10px] font-semibold text-slate-600 dark:text-zinc-300 cursor-pointer transition-colors text-left truncate"
                 >
                   {preset.label}
                 </button>
@@ -512,7 +644,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
               <select
                 value={aspectRatio}
                 onChange={(e) => setAspectRatio(e.target.value)}
-                className="w-full px-2 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 text-xs font-semibold text-slate-800 dark:text-zinc-200 outline-none focus:border-amber-500 cursor-pointer"
+                className="w-full min-h-[38px] sm:min-h-0 px-2.5 sm:px-2 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 text-xs font-semibold text-slate-800 dark:text-zinc-200 outline-none focus:border-amber-500 cursor-pointer"
               >
                 {ASPECT_RATIOS.map((ar) => (
                   <option key={ar.id} value={ar.id}>
@@ -532,7 +664,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                     key={sz}
                     type="button"
                     onClick={() => setImageSize(sz)}
-                    className={`py-1.5 rounded-lg text-xs font-mono tabular-nums font-bold border cursor-pointer transition-colors ${
+                    className={`min-h-[38px] sm:min-h-0 py-1.5 rounded-lg text-xs font-mono tabular-nums font-bold border cursor-pointer transition-colors ${
                       imageSize === sz
                         ? "bg-amber-600 border-amber-600 text-white"
                         : "bg-slate-50 dark:bg-zinc-950 border-slate-200 dark:border-zinc-800 text-slate-700 dark:text-zinc-300 hover:border-amber-500"
@@ -546,16 +678,57 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
           </div>
 
           {error && (
-            <div className="relative p-2.5 pr-7 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/40 text-[11px] text-red-700 dark:text-red-400 font-medium leading-relaxed">
+            <div
+              role="status"
+              className={`studio-enter relative p-2.5 pr-7 rounded-xl border text-[11px] font-medium leading-relaxed space-y-2 ${
+                isRecoverableAiError
+                  ? "bg-amber-50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-800/60 text-amber-900 dark:text-amber-200"
+                  : "bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-900/40 text-red-700 dark:text-red-400"
+              }`}
+            >
               <button
                 type="button"
-                onClick={() => setError(null)}
+                onClick={() => {
+                  setError(null);
+                  setIsRecoverableAiError(false);
+                }}
                 aria-label="Dismiss error"
-                className="absolute top-2 right-2 p-0.5 rounded hover:bg-red-100 dark:hover:bg-red-900/40 text-red-500 dark:text-red-400 cursor-pointer"
+                className={`absolute top-2 right-2 p-0.5 rounded cursor-pointer ${
+                  isRecoverableAiError
+                    ? "hover:bg-amber-100 dark:hover:bg-amber-900/40 text-amber-700 dark:text-amber-300"
+                    : "hover:bg-red-100 dark:hover:bg-red-900/40 text-red-500 dark:text-red-400"
+                }`}
               >
                 <X className="w-3.5 h-3.5" />
               </button>
-              {error}
+              <p>{error}</p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {prompt.trim().length > 0 && (
+                  <button
+                    type="button"
+                    disabled={isLoading}
+                    onClick={handleGenerate}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10.5px] font-bold text-white cursor-pointer transition-colors disabled:opacity-50 ${
+                      isRecoverableAiError
+                        ? "bg-amber-700 hover:bg-amber-800"
+                        : "bg-red-600 hover:bg-red-700"
+                    }`}
+                  >
+                    <RefreshCcw className="w-3 h-3" />
+                    Retry
+                  </button>
+                )}
+                {isRecoverableAiError && mode === "edit" && sourceImage && onSendToPassport && (
+                  <button
+                    type="button"
+                    onClick={() => onSendToPassport(sourceImage)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:opacity-90 text-[10.5px] font-bold cursor-pointer transition-opacity"
+                  >
+                    <Wand2 className="w-3 h-3" />
+                    Open in Offline Passport Studio
+                  </button>
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -566,7 +739,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
             type="button"
             onClick={handleGenerate}
             disabled={isLoading || !prompt.trim()}
-            className="w-full py-2.5 px-4 bg-amber-700 hover:bg-amber-600 disabled:opacity-50 text-white font-semibold rounded-xl text-xs shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+            className="w-full min-h-[44px] sm:min-h-0 py-2.5 px-4 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-semibold rounded-xl text-xs shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
           >
             {isLoading ? (
               <>
@@ -699,57 +872,95 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
 
               <button
                 type="button"
-                onClick={handleUseResultAsSource}
-                className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-700 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 flex items-center gap-1 cursor-pointer transition-colors"
-              >
-                <Wand2 className="w-3.5 h-3.5" />
-                <span>Edit Further</span>
-              </button>
-
-              {onSendToPassport && (
-                <button
-                  type="button"
-                  onClick={handleSendToPassport}
-                  className="px-2.5 py-1 rounded-lg border border-amber-200 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 text-[11px] font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-1 cursor-pointer transition-colors"
-                >
-                  {sentNotice ? (
-                    <>
-                      <Check className="w-3.5 h-3.5" />
-                      <span>Sent</span>
-                    </>
-                  ) : (
-                    <>
-                      <Printer className="w-3.5 h-3.5" />
-                      <span>Use in Passport Maker</span>
-                    </>
-                  )}
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() =>
-                  shareOrDownloadDataUrl(
-                    resultImage,
-                    `ai_studio_${Date.now()}.png`,
-                    "AI Studio Image"
-                  )
-                }
-                data-tip="Share to WhatsApp / Apps"
-                className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-700 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 flex items-center gap-1 cursor-pointer transition-colors"
-              >
-                <Share2 className="w-3.5 h-3.5" />
-                <span>Share</span>
-              </button>
-
-              <button
-                type="button"
                 onClick={() => handleDownload(resultImage)}
-                className="px-3 py-1 rounded-lg bg-amber-700 hover:bg-amber-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Download PNG</span>
               </button>
+
+              <div ref={moreOutputActionsRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowMoreOutputActions((v) => !v)}
+                  aria-expanded={showMoreOutputActions}
+                  aria-haspopup="menu"
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
+                    showMoreOutputActions
+                      ? "border-amber-500 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                      : "border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-700 dark:text-zinc-200"
+                  }`}
+                >
+                  <span>Actions</span>
+                  <ChevronDown
+                    className={`w-3 h-3 transition-transform ${
+                      showMoreOutputActions ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+
+                {showMoreOutputActions && (
+                  <div
+                    role="menu"
+                    aria-label="More output image actions"
+                    className="studio-enter absolute right-0 top-full z-50 mt-1.5 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-zinc-800 dark:bg-zinc-900"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShowMoreOutputActions(false);
+                        handleUseResultAsSource();
+                      }}
+                      className="flex min-h-[36px] w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                    >
+                      <Wand2 className="h-3.5 w-3.5 text-amber-600" />
+                      <span>Edit Further</span>
+                    </button>
+
+                    {onSendToPassport && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setShowMoreOutputActions(false);
+                          handleSendToPassport();
+                        }}
+                        className="flex min-h-[36px] w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold text-amber-700 transition-colors hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/40"
+                      >
+                        {sentNotice ? (
+                          <>
+                            <Check className="h-3.5 w-3.5" />
+                            <span>Sent to Passport Maker</span>
+                          </>
+                        ) : (
+                          <>
+                            <Printer className="h-3.5 w-3.5" />
+                            <span>Use in Passport Maker</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShowMoreOutputActions(false);
+                        void shareOrDownloadDataUrl(
+                          resultImage,
+                          `ai_studio_${Date.now()}.png`,
+                          "AI Studio Image"
+                        );
+                      }}
+                      className="flex min-h-[36px] w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                    >
+                      <Share2 className="h-3.5 w-3.5 text-amber-600" />
+                      <span>Share to WhatsApp / Apps</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>

@@ -22,14 +22,17 @@ import {
   Keyboard,
   X,
   CornerDownLeft,
+  History,
 } from "lucide-react";
 import type { StudioLaunchTarget } from "./StudioHomeHub";
+import { listReprintJobs, type LocalReprintJob } from "../utils/draftStorage";
+import { formatReprintAgo, formatReprintBytes, printReprintJob } from "../utils/reprintActions";
 
 export interface CommandPaletteAction {
   id: string;
   label: string;
   subtitle: string;
-  group: "Workspaces" | "Quick Tools" | "Studio Actions";
+  group: "Recent Reprints" | "Workspaces" | "Quick Tools" | "Studio Actions";
   keywords: string;
   icon: React.ComponentType<{ className?: string }>;
   onSelect: () => void;
@@ -58,7 +61,24 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
 }) => {
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [recentJobs, setRecentJobs] = useState<LocalReprintJob[]>([]);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    listReprintJobs()
+      .then((jobs) => {
+        if (active) setRecentJobs(jobs.slice(0, 3));
+      })
+      .catch(() => {
+        // ignore storage errors
+      });
+    return () => {
+      active = false;
+    };
+  }, [open]);
 
   const actions = useMemo<CommandPaletteAction[]>(() => {
     const list: CommandPaletteAction[] = [];
@@ -66,13 +86,28 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     if (activeApp !== "home") {
       list.push({
         id: "close-tool-home",
-        label: "Close Tool & Return to All Tools",
-        subtitle: "Show main dashboard & top navigation bar",
+        label: "Return to All Tools Home",
+        subtitle: "Show main studio hub and recent print jobs",
         group: "Studio Actions",
         keywords: "home dashboard close exit back all tools menu",
         icon: LayoutGrid,
         onSelect: () => {
           onGoHome();
+          onClose();
+        },
+      });
+    }
+
+    for (const job of recentJobs) {
+      list.push({
+        id: `reprint-${job.id}`,
+        label: `Reprint: ${job.title}`,
+        subtitle: `${formatReprintAgo(job.createdAt)} · ${formatReprintBytes(job.sizeBytes)} · ${job.filename}`,
+        group: "Recent Reprints",
+        keywords: `reprint print recent ${job.title} ${job.filename} ${job.category}`,
+        icon: History,
+        onSelect: () => {
+          void printReprintJob(job);
           onClose();
         },
       });
@@ -238,7 +273,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     );
 
     return list;
-  }, [activeApp, theme, onLaunch, onGoHome, onToggleTheme, onOpenShortcuts, onClose]);
+  }, [activeApp, recentJobs, theme, onLaunch, onGoHome, onToggleTheme, onOpenShortcuts, onClose]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -247,7 +282,8 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       (a) =>
         a.label.toLowerCase().includes(q) ||
         a.subtitle.toLowerCase().includes(q) ||
-        a.keywords.toLowerCase().includes(q)
+        a.keywords.toLowerCase().includes(q) ||
+        a.group.toLowerCase().includes(q)
     );
   }, [actions, query]);
 
@@ -262,6 +298,12 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   useEffect(() => {
     setSelectedIndex(0);
   }, [query]);
+
+  // Keep active keyboard-selected item scrolled into view
+  useEffect(() => {
+    if (!open) return;
+    itemRefs.current[selectedIndex]?.scrollIntoView({ block: "nearest" });
+  }, [selectedIndex, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -290,89 +332,111 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-start justify-center pt-[10vh] px-4"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/60 px-4 pt-[10vh] backdrop-blur-xs"
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Quick Tool Switcher"
-        className="w-full max-w-lg bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl shadow-2xl overflow-hidden"
+        className="studio-enter w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-900"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-3.5 py-2.5 border-b border-slate-100 dark:border-zinc-800 flex items-center gap-2.5">
-          <Search className="w-4 h-4 text-slate-400 shrink-0" />
+        <div className="flex items-center gap-2.5 border-b border-slate-100 px-4 py-3 dark:border-zinc-800">
+          <Search className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
           <input
             ref={inputRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Jump to any tool or action (Passport, Merge PDF, Aadhaar, Compress...)"
-            className="flex-1 bg-transparent text-xs sm:text-sm text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none"
+            placeholder="Search tools, PDF, Passport, Aadhaar..."
+            className="flex-1 bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-zinc-100 dark:placeholder:text-zinc-500"
           />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery("")}
+              className="cursor-pointer rounded-md px-2 py-1 text-[11px] font-medium text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+            >
+              Clear
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
             aria-label="Close command palette"
-            className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
+            className="flex min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 cursor-pointer items-center justify-center rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
           >
-            <X className="w-4 h-4" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="max-h-[58vh] overflow-y-auto p-2 space-y-0.5">
+        <div className="max-h-[58vh] overflow-y-auto p-2">
           {filtered.length === 0 ? (
-            <div className="py-8 text-center text-xs text-slate-500 dark:text-zinc-400">
+            <div className="py-10 text-center text-xs text-slate-500 dark:text-zinc-400">
               No matching tool found for "{query}".
             </div>
           ) : (
             filtered.map((item, idx) => {
               const Icon = item.icon;
               const isSelected = idx === selectedIndex;
+              const prevGroup = idx > 0 ? filtered[idx - 1].group : null;
+              const showGroupHeader = item.group !== prevGroup;
+
               return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onMouseEnter={() => setSelectedIndex(idx)}
-                  onClick={item.onSelect}
-                  className={`w-full px-3 py-2 rounded-xl flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
-                    isSelected
-                      ? "bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200"
-                      : "text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800/70"
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
+                <React.Fragment key={item.id}>
+                  {showGroupHeader && (
                     <div
-                      className={`p-1.5 rounded-lg shrink-0 ${
-                        isSelected
-                          ? "bg-amber-700 text-white"
-                          : "bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400"
+                      className={`px-3 pb-1 text-[11px] font-semibold text-slate-500 dark:text-zinc-400 ${
+                        idx === 0 ? "pt-1" : "mt-2 border-t border-slate-100 pt-2.5 dark:border-zinc-800/80"
                       }`}
                     >
-                      <Icon className="w-3.5 h-3.5" />
+                      {item.group}
                     </div>
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold truncate">{item.label}</div>
-                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
-                        {item.subtitle}
+                  )}
+                  <button
+                    ref={(el) => {
+                      itemRefs.current[idx] = el;
+                    }}
+                    type="button"
+                    onMouseEnter={() => setSelectedIndex(idx)}
+                    onClick={item.onSelect}
+                    className={`flex min-h-[44px] sm:min-h-0 w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2.5 sm:py-2 text-left transition-colors ${
+                      isSelected
+                        ? "bg-amber-50 text-amber-900 dark:bg-amber-950/45 dark:text-amber-200"
+                        : "text-slate-700 hover:bg-slate-50 dark:text-zinc-200 dark:hover:bg-zinc-800/70"
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <div
+                        className={`shrink-0 rounded-lg p-1.5 transition-colors ${
+                          isSelected
+                            ? "bg-amber-600 text-white"
+                            : "bg-slate-100 text-slate-600 dark:bg-zinc-800 dark:text-zinc-400"
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-semibold">{item.label}</div>
+                        <div className="truncate text-[11px] text-slate-500 dark:text-zinc-400">
+                          {item.subtitle}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-[10px] font-medium text-slate-500 dark:text-zinc-400 hidden sm:inline">
-                      {item.group}
-                    </span>
-                    {isSelected && <CornerDownLeft className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />}
-                  </div>
-                </button>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {isSelected && <CornerDownLeft className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />}
+                    </div>
+                  </button>
+                </React.Fragment>
               );
             })
           )}
         </div>
 
-        <div className="px-3.5 py-2 border-t border-slate-100 dark:border-zinc-800 bg-slate-50/80 dark:bg-zinc-950/60 flex items-center justify-between text-[10.5px] text-slate-500 dark:text-zinc-400">
+        <div className="hidden sm:flex items-center justify-between border-t border-slate-100 bg-slate-50/80 px-4 py-2 text-[11px] text-slate-500 dark:border-zinc-800 dark:bg-zinc-950/60 dark:text-zinc-400">
           <span>↑↓ Navigate · Enter Open · Esc Close</span>
-          <span className="font-mono tabular-nums">Ctrl + K</span>
+          <span className="font-mono tabular-nums">{filtered.length} commands</span>
         </div>
       </div>
     </div>

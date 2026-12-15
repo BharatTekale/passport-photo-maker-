@@ -7,12 +7,15 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ArrowRight,
   Check,
+  ChevronDown,
+  ChevronUp,
   Crop,
   Loader2,
   Lock,
-  Move,
+  Printer,
   RotateCcw,
   RotateCw,
+  ScanFace,
   Sparkles,
   Unlock,
   X,
@@ -309,7 +312,7 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
   const [rotation, setRotation] = useState<Rotation>(0);
   const [crop, setCrop] = useState<CropRect | null>(null);
   const [lockAspect, setLockAspect] = useState<boolean>(false);
-  const [mode, setMode] = useState<InteractionMode>("frame");
+  const [mode, setMode] = useState<InteractionMode>("mouse-crop");
   const [hoverHandle, setHoverHandle] = useState<ResizeHandle | null>(null);
   const [stageSize, setStageSize] = useState({ w: 0, h: 0 });
   const [preparing, setPreparing] = useState(false);
@@ -318,6 +321,7 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
   const [manualColor, setManualColor] = useState(bgColor || "#D32F2F");
   const [hdOn, setHdOn] = useState(autoHdEnhance);
   const [copiesChoice, setCopiesChoice] = useState<QuickCropCopiesChoice>("auto");
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -634,7 +638,7 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
         w: crop.w * view.scale,
         h: crop.h * view.scale,
       });
-      const threshold = 14;
+      const threshold = 20;
       for (const key of Object.keys(points) as ResizeHandle[]) {
         const p = points[key];
         if (Math.abs(stageX - p.x) <= threshold && Math.abs(stageY - p.y) <= threshold) {
@@ -894,63 +898,330 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
         ? "crosshair"
         : "grab";
 
+  const nextPhotoNumber = existingPhotoCount + 1;
+
+  const toolsPanelContent = (
+    <div className="space-y-3.5">
+      {/* Background */}
+      <div>
+        <p className="mb-1.5 text-[11px] font-bold text-slate-700 dark:text-zinc-200">
+          Background
+        </p>
+        <div className="grid grid-cols-7 gap-1">
+          <button
+            type="button"
+            onClick={() => setBgMode("auto")}
+            aria-pressed={bgMode === "auto"}
+            className={`col-span-2 flex min-w-0 flex-col items-center justify-center gap-0.5 overflow-hidden rounded-xl border px-1.5 py-1.5 cursor-pointer transition-colors ${
+              bgMode === "auto"
+                ? "border-orange-500 bg-orange-500/15 text-orange-700 dark:text-orange-300"
+                : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            }`}
+            title="Smart Dress-Aware auto background colour"
+          >
+            <span className="inline-flex items-center gap-1 text-[10.5px] font-bold">
+              {bgMode === "auto" ? (
+                <Check className="h-3 w-3 shrink-0" />
+              ) : (
+                <Sparkles className="h-3 w-3 shrink-0" />
+              )}
+              Auto
+            </span>
+            <span className="w-full truncate text-center text-[9px] opacity-80">
+              Smart auto
+            </span>
+          </button>
+          {PRINT_BG_COLORS.map((option) => {
+            const active =
+              bgMode === "manual" &&
+              manualColor.toLowerCase() === option.val.toLowerCase();
+            return (
+              <button
+                key={option.val}
+                type="button"
+                onClick={() => {
+                  setManualColor(option.val);
+                  setBgMode("manual");
+                }}
+                aria-label={`${option.label} background`}
+                aria-pressed={active}
+                className={`flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl border px-1 py-1.5 cursor-pointer transition-colors ${
+                  active
+                    ? "border-orange-500 bg-orange-500/10"
+                    : "border-slate-200 bg-slate-50 hover:bg-slate-100 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:bg-zinc-800"
+                }`}
+              >
+                <span
+                  className="grid h-5 w-5 place-items-center rounded-full border border-black/10 dark:border-white/20"
+                  style={{ backgroundColor: option.val }}
+                >
+                  {active && <Check className="h-3 w-3 text-white drop-shadow" />}
+                </span>
+                <span className="truncate text-[9px] font-semibold text-slate-600 dark:text-zinc-300">
+                  {option.short}
+                </span>
+              </button>
+            );
+          })}
+          <label
+            className={`relative flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl border px-1 py-1.5 cursor-pointer transition-colors ${
+              customSwatchActive
+                ? "border-orange-500 bg-orange-500/10"
+                : "border-slate-200 bg-slate-50 hover:bg-slate-100 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:bg-zinc-800"
+            }`}
+            title="Pick a custom backdrop colour"
+          >
+            <span
+              className="grid h-5 w-5 place-items-center rounded-full border border-black/10 dark:border-white/20"
+              style={
+                customSwatchActive
+                  ? { backgroundColor: customColor }
+                  : {
+                      backgroundImage:
+                        "conic-gradient(#ef4444,#eab308,#22c55e,#06b6d4,#3b82f6,#a855f7,#ef4444)",
+                    }
+              }
+            >
+              {customSwatchActive && (
+                <Check className="h-3 w-3 text-white drop-shadow" />
+              )}
+            </span>
+            <span className="truncate text-[9px] font-semibold text-slate-600 dark:text-zinc-300">
+              Custom
+            </span>
+            <input
+              type="color"
+              value={customColor}
+              onChange={(e) => {
+                setCustomColor(e.target.value);
+                setManualColor(e.target.value);
+                setBgMode("manual");
+              }}
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              aria-label="Custom background colour"
+            />
+          </label>
+        </div>
+        <p className="mt-1 text-[10px] text-slate-500 dark:text-zinc-500">
+          {bgMode === "auto"
+            ? "Smart dress-aware colour is picked automatically."
+            : "Manual backdrop override for this photo."}
+        </p>
+      </div>
+
+      {/* Zoom */}
+      <div className="rounded-xl border border-slate-200 p-2.5 dark:border-zinc-800">
+        <div className="mb-1 flex items-center justify-between">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
+            Zoom ({zoomPct}%)
+          </span>
+          <span className="inline-flex items-center gap-1 text-slate-400">
+            <button
+              type="button"
+              onClick={() => setZoomPct(zoomPct - 10)}
+              aria-label="Zoom out"
+              className="grid h-6 w-6 place-items-center rounded hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
+            >
+              <ZoomOut className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoomPct(zoomPct + 10)}
+              aria-label="Zoom in"
+              className="grid h-6 w-6 place-items-center rounded hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
+            >
+              <ZoomIn className="h-3.5 w-3.5" />
+            </button>
+          </span>
+        </div>
+        <input
+          type="range"
+          aria-label="Quick crop zoom"
+          min={50}
+          max={300}
+          step={1}
+          value={zoomPct}
+          onChange={(e) => setZoomPct(parseInt(e.target.value, 10))}
+          className="h-1.5 w-full appearance-none rounded-lg bg-slate-200 accent-orange-500 cursor-pointer dark:bg-zinc-800"
+        />
+      </div>
+
+      {/* Toggles */}
+      <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-zinc-800 dark:border-zinc-800">
+        <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+          <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-200">
+            Auto HD Enhance
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={hdOn}
+            aria-label="Auto HD Enhance"
+            onClick={() => setHdOn((v) => !v)}
+            className={`relative h-5 w-9 shrink-0 rounded-full transition-colors cursor-pointer ${
+              hdOn ? "bg-orange-500" : "bg-slate-300 dark:bg-zinc-700"
+            }`}
+          >
+            <span
+              className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${
+                hdOn ? "left-[18px]" : "left-0.5"
+              }`}
+            />
+          </button>
+        </div>
+        <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+          <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-200">
+            2px Black Border
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={borderWidthPx > 0}
+            aria-label="2px Black Border"
+            onClick={() => onChangeBorder(borderWidthPx <= 0)}
+            className={`relative h-5 w-9 shrink-0 rounded-full transition-colors cursor-pointer ${
+              borderWidthPx > 0
+                ? "bg-orange-500"
+                : "bg-slate-300 dark:bg-zinc-700"
+            }`}
+          >
+            <span
+              className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${
+                borderWidthPx > 0 ? "left-[18px]" : "left-0.5"
+              }`}
+            />
+          </button>
+        </div>
+      </div>
+
+      {/* Sheet copies */}
+      <div className="rounded-xl border border-slate-200 p-2.5 dark:border-zinc-800">
+        <p className="mb-1.5 text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
+          Sheet Copies
+        </p>
+        <div className="flex flex-wrap gap-1.5">
+          {(
+            [
+              { key: "auto" as const, label: `Auto Split ${splitPreview}` },
+              { key: 2 as const, label: "2 Pcs" },
+              { key: 4 as const, label: "4 Pcs" },
+              { key: 6 as const, label: "6 Pcs" },
+              { key: "max" as const, label: `Max (${maxCopies})` },
+            ] as const
+          ).map((option) => {
+            const active = copiesChoice === option.key;
+            return (
+              <button
+                key={String(option.key)}
+                type="button"
+                onClick={() => setCopiesChoice(option.key)}
+                aria-pressed={active}
+                className={`rounded-lg border px-2.5 py-1.5 text-[10.5px] font-bold cursor-pointer transition-colors ${
+                  active
+                    ? "border-orange-500 bg-orange-500 text-white"
+                    : "border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                }`}
+              >
+                {option.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {error && (
+        <p className="rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-red-700 dark:text-red-300">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+
   return (
     <div
-      className="fixed inset-0 z-[120] flex items-center justify-center bg-black/70 p-2 backdrop-blur-[8px] sm:p-4"
+      className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-100 dark:bg-zinc-950 md:bg-black/70 md:p-4 md:backdrop-blur-[8px]"
       role="dialog"
       aria-modal="true"
-      aria-label="Quick crop photo for the print sheet"
+      aria-label="Crop and add photo to print sheet"
     >
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className="flex h-[min(86vh,760px)] w-[min(90vw,1100px)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl outline-none dark:border-zinc-800 dark:bg-[#141414]"
+        className="relative flex h-[100dvh] w-full flex-col overflow-hidden bg-slate-100 outline-none dark:bg-zinc-950 md:h-[min(88vh,780px)] md:w-[min(92vw,1120px)] md:rounded-2xl md:border md:border-slate-200 md:bg-white md:shadow-2xl md:dark:border-zinc-800 md:dark:bg-[#141414]"
       >
-        {/* Header */}
-        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-3 py-2.5 dark:border-zinc-800 sm:px-5 sm:py-3">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-orange-500/15 text-orange-600 dark:text-orange-400">
-              <Crop className="h-4 w-4" />
-            </span>
-            <div className="min-w-0">
-              <h2 className="truncate text-sm font-extrabold text-slate-900 dark:text-white sm:text-[15px]">
-                Add Photo — Quick Crop
+        {/* Top Stage Header — matches 1st-image Crop & Ready */}
+        <header className="shrink-0 border-b border-slate-200 bg-white px-3 py-2 dark:border-zinc-800 dark:bg-zinc-900/95 sm:px-5 sm:py-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <h2 className="truncate text-[14px] font-extrabold text-slate-900 dark:text-white sm:text-[15px]">
+                Crop &amp; Ready
               </h2>
-              <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                <span className="inline-flex items-center rounded-md border border-orange-500/50 bg-orange-500/10 px-1.5 py-0.5 text-[10px] font-bold text-orange-700 dark:text-orange-300">
-                  {photoWmm} × {photoHmm} mm {sizeLabel}
+              <span className="shrink-0 rounded-md border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                Photo #{nextPhotoNumber}
+              </span>
+              {queueRemaining > 1 && (
+                <span className="shrink-0 text-[10px] font-semibold text-slate-500 dark:text-zinc-400">
+                  1 of {queueRemaining}
                 </span>
-                {queueRemaining > 1 && (
-                  <span className="text-[10px] font-semibold text-slate-500 dark:text-zinc-400">
-                    1 of {queueRemaining} selected
-                  </span>
-                )}
-              </div>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="hidden rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[10.5px] tabular-nums text-slate-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300 sm:inline-flex">
+                {targetDims.width} × {targetDims.height} px • ~{targetDpi} DPI
+              </span>
+              <button
+                type="button"
+                onClick={onCancel}
+                aria-label="Close quick crop"
+                className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <span className="hidden rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[10.5px] tabular-nums text-slate-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 sm:inline-flex">
-              {targetDims.width} × {targetDims.height} px • ~{targetDpi} DPI
+
+          {/* Mode Toggle + mm spec — identical to 1st-image Crop & Ready */}
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 dark:border-zinc-800 dark:bg-zinc-950">
+              <button
+                type="button"
+                onClick={() => setMode("mouse-crop")}
+                aria-pressed={mode === "mouse-crop"}
+                className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-bold cursor-pointer transition-colors ${
+                  mode === "mouse-crop"
+                    ? "bg-amber-700 text-white"
+                    : "text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-200"
+                }`}
+              >
+                <Crop className="h-3 w-3" />
+                <span>Full Image Crop</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode("frame")}
+                aria-pressed={mode === "frame"}
+                className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-bold cursor-pointer transition-colors ${
+                  mode === "frame"
+                    ? "bg-amber-700 text-white"
+                    : "text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-200"
+                }`}
+              >
+                <ScanFace className="h-3 w-3" />
+                <span>Passport Frame</span>
+              </button>
+            </div>
+            <span className="font-mono text-[11px] font-semibold tabular-nums text-slate-500 dark:text-zinc-400 whitespace-nowrap">
+              {photoWmm} × {photoHmm} mm
+              <span className="hidden sm:inline"> · {sizeLabel}</span>
             </span>
-            <button
-              type="button"
-              onClick={onCancel}
-              aria-label="Close quick crop"
-              className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800 cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
           </div>
         </header>
 
-        {/* Body */}
-        <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-          {/* Left: large crop canvas */}
-          <section className="flex min-h-0 flex-1 flex-col border-b border-slate-200 dark:border-zinc-800 md:border-b-0 md:border-r">
-            <div
-              ref={stageRef}
-              className="relative min-h-[190px] flex-1 overflow-hidden bg-[#0c0c0e] [background-image:linear-gradient(rgba(255,255,255,0.045)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.045)_1px,transparent_1px)] [background-size:22px_22px]"
-            >
+        {/* Main Workspace Body */}
+        <div className="relative flex min-h-0 flex-1 flex-col md:flex-row">
+          {/* Left / Main: Full Spacious Crop Canvas + 1st-Image Action Dock */}
+          <section className="flex min-h-0 flex-1 flex-col bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] md:border-r md:border-slate-200 md:dark:border-zinc-800">
+            <div ref={stageRef} className="relative min-h-[240px] flex-1 overflow-hidden">
               <canvas
                 ref={canvasRef}
                 className="absolute inset-0 h-full w-full touch-none select-none"
@@ -962,324 +1233,123 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
                 onPointerLeave={() => setHoverHandle(null)}
               />
               {previewLoading && (
-                <div className="absolute inset-0 grid place-items-center bg-[#0c0c0e]/80">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-zinc-300">
-                    <Loader2 className="h-4 w-4 animate-spin text-orange-400" />
+                <div className="absolute inset-0 grid place-items-center bg-zinc-950/75">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
+                    <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
                     Preparing photo…
                   </div>
                 </div>
               )}
             </div>
 
-            <div className="shrink-0 border-t border-slate-200 px-3 py-2 dark:border-zinc-800">
-              <div className="flex flex-wrap items-center justify-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => rotate(-90)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800 cursor-pointer"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Rotate -90°
-                </button>
-                <button
-                  type="button"
-                  onClick={() => rotate(90)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800 cursor-pointer"
-                >
-                  <RotateCw className="h-3.5 w-3.5" />
-                  Rotate +90°
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nextLocked = !lockAspect;
-                    setLockAspect(nextLocked);
-                    if (nextLocked && crop && preview) {
-                      const cx = crop.x + crop.w / 2;
-                      const cy = crop.y + crop.h / 2;
-                      let w = crop.w;
-                      let h = w / photoAspect;
-                      if (h > preview.height) {
-                        h = preview.height;
-                        w = h * photoAspect;
-                      }
-                      applyCrop(
-                        clampCropRect(
-                          { x: cx - w / 2, y: cy - h / 2, w, h },
-                          preview.width,
-                          preview.height,
+            {/* Compact Floating Crop Controls + Primary CTA (matches 1st-image layout) */}
+            <div className="shrink-0 px-3 pb-2.5 pt-1.5 sm:px-4 sm:pb-3">
+              <div className="mx-auto max-w-md rounded-2xl border border-slate-200/90 bg-white/95 p-2 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/95">
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextLocked = !lockAspect;
+                      setLockAspect(nextLocked);
+                      if (nextLocked && crop && preview) {
+                        const cx = crop.x + crop.w / 2;
+                        const cy = crop.y + crop.h / 2;
+                        let w = crop.w;
+                        let h = w / photoAspect;
+                        if (h > preview.height) {
+                          h = preview.height;
+                          w = h * photoAspect;
+                        }
+                        applyCrop(
+                          clampCropRect(
+                            { x: cx - w / 2, y: cy - h / 2, w, h },
+                            preview.width,
+                            preview.height,
+                            true
+                          ),
                           true
-                        ),
-                        true
-                      );
-                    }
-                  }}
-                  aria-pressed={!lockAspect}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold cursor-pointer transition-colors ${
-                    !lockAspect
-                      ? "border-emerald-500/70 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                      : "border-amber-500/60 bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                  }`}
-                >
-                  {!lockAspect ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
-                  {!lockAspect ? "Free Crop" : `Lock ${photoWmm}×${photoHmm}mm`}
-                </button>
+                        );
+                      }
+                    }}
+                    aria-pressed={!lockAspect}
+                    className={`inline-flex min-h-[36px] items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold cursor-pointer transition-colors ${
+                      !lockAspect
+                        ? "border-emerald-500/70 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                        : "border-amber-500/60 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                    }`}
+                  >
+                    {!lockAspect ? (
+                      <Unlock className="h-3.5 w-3.5" />
+                    ) : (
+                      <Lock className="h-3.5 w-3.5" />
+                    )}
+                    <span>{!lockAspect ? "Free Crop" : "Locked"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => rotate(-90)}
+                    className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>-90°</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => rotate(90)}
+                    className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
+                  >
+                    <RotateCw className="h-3.5 w-3.5" />
+                    <span>+90°</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={resetCrop}
+                    className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>Reset</span>
+                  </button>
+                </div>
+
+                {/* Mobile Primary CTA right inside the crop action dock — matches 1st image */}
                 <button
                   type="button"
-                  onClick={() => setMode((prev) => (prev === "frame" ? "mouse-crop" : "frame"))}
-                  aria-pressed={mode === "mouse-crop"}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold cursor-pointer transition-colors ${
-                    mode === "mouse-crop"
-                      ? "border-orange-500/60 bg-orange-500/15 text-orange-700 dark:text-orange-300"
-                      : "border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
-                  }`}
+                  onClick={() => void handleAdd()}
+                  disabled={preparing || previewLoading || !crop}
+                  className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition-colors hover:bg-amber-500 disabled:opacity-70 cursor-pointer md:hidden"
                 >
-                  {mode === "mouse-crop" ? <Crop className="h-3.5 w-3.5" /> : <Move className="h-3.5 w-3.5" />}
-                  {mode === "mouse-crop" ? "Mouse Crop" : "Frame Mode"}
+                  {preparing ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span>Preparing photo…</span>
+                    </>
+                  ) : (
+                    <>
+                      <Check className="h-4 w-4" />
+                      <span>Add to Sheet / शीट में जोड़ें</span>
+                    </>
+                  )}
                 </button>
-                <button
-                  type="button"
-                  onClick={resetCrop}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800 cursor-pointer"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Reset
-                </button>
+                {error && (
+                  <p className="mt-2 rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 py-1 text-center text-[11px] font-semibold text-red-700 dark:text-red-300 md:hidden">
+                    {error}
+                  </p>
+                )}
               </div>
-              <p className="mt-1.5 text-center text-[10.5px] text-slate-500 dark:text-zinc-500">
-                Drag corners to adjust crop. Align face inside the center oval guide.
-              </p>
             </div>
           </section>
 
-          {/* Right: controls */}
-          <aside className="flex min-h-0 w-full shrink-0 flex-col md:w-[30%] md:min-w-[300px] md:max-w-[360px] max-h-[46%] md:max-h-none">
-            <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto p-3.5">
-              {/* Background */}
-              <div>
-                <p className="mb-1.5 text-[11px] font-bold text-slate-700 dark:text-zinc-200">Background</p>
-                <div className="flex gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setBgMode("auto")}
-                    aria-pressed={bgMode === "auto"}
-                    className={`flex min-w-0 flex-[1.45] flex-col items-center justify-center gap-0.5 rounded-xl border px-1 py-1.5 cursor-pointer transition-colors ${
-                      bgMode === "auto"
-                        ? "border-orange-500 bg-orange-500/15 text-orange-700 dark:text-orange-300"
-                        : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
-                    }`}
-                    title="Smart Dress-Aware auto background colour"
-                  >
-                    <span className="inline-flex items-center gap-1 text-[10.5px] font-bold">
-                      {bgMode === "auto" ? <Check className="h-3 w-3" /> : <Sparkles className="h-3 w-3" />}
-                      Auto
-                    </span>
-                    <span className="truncate text-[9px] opacity-80">Smart dress-aware</span>
-                  </button>
-                  {PRINT_BG_COLORS.map((option) => {
-                    const active = bgMode === "manual" && manualColor.toLowerCase() === option.val.toLowerCase();
-                    return (
-                      <button
-                        key={option.val}
-                        type="button"
-                        onClick={() => {
-                          setManualColor(option.val);
-                          setBgMode("manual");
-                        }}
-                        aria-label={`${option.label} background`}
-                        aria-pressed={active}
-                        className={`flex min-w-0 flex-1 flex-col items-center gap-1 rounded-xl border px-1 py-1.5 cursor-pointer transition-colors ${
-                          active
-                            ? "border-orange-500 bg-orange-500/10"
-                            : "border-slate-200 bg-slate-50 hover:bg-slate-100 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:bg-zinc-800"
-                        }`}
-                      >
-                        <span
-                          className="grid h-5 w-5 place-items-center rounded-full border border-black/10 dark:border-white/20"
-                          style={{ backgroundColor: option.val }}
-                        >
-                          {active && <Check className="h-3 w-3 text-white drop-shadow" />}
-                        </span>
-                        <span className="text-[9px] font-semibold text-slate-600 dark:text-zinc-300">
-                          {option.short}
-                        </span>
-                      </button>
-                    );
-                  })}
-                  <label
-                    className={`relative flex min-w-0 flex-1 flex-col items-center gap-1 rounded-xl border px-1 py-1.5 cursor-pointer transition-colors ${
-                      customSwatchActive
-                        ? "border-orange-500 bg-orange-500/10"
-                        : "border-slate-200 bg-slate-50 hover:bg-slate-100 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:bg-zinc-800"
-                    }`}
-                    title="Pick a custom backdrop colour"
-                  >
-                    <span
-                      className="grid h-5 w-5 place-items-center rounded-full border border-black/10 dark:border-white/20"
-                      style={
-                        customSwatchActive
-                          ? { backgroundColor: customColor }
-                          : {
-                              backgroundImage:
-                                "conic-gradient(#ef4444,#eab308,#22c55e,#06b6d4,#3b82f6,#a855f7,#ef4444)",
-                            }
-                      }
-                    >
-                      {customSwatchActive && <Check className="h-3 w-3 text-white drop-shadow" />}
-                    </span>
-                    <span className="text-[9px] font-semibold text-slate-600 dark:text-zinc-300">Custom</span>
-                    <input
-                      type="color"
-                      value={customColor}
-                      onChange={(e) => {
-                        setCustomColor(e.target.value);
-                        setManualColor(e.target.value);
-                        setBgMode("manual");
-                      }}
-                      className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                      aria-label="Custom background colour"
-                    />
-                  </label>
-                </div>
-                <p className="mt-1 text-[10px] text-slate-500 dark:text-zinc-500">
-                  {bgMode === "auto"
-                    ? "Smart dress-aware colour is picked automatically."
-                    : "Manual backdrop override for this photo."}
-                </p>
-              </div>
-
-              {/* Zoom */}
-              <div className="rounded-xl border border-slate-200 p-2.5 dark:border-zinc-800">
-                <div className="mb-1 flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
-                    Zoom ({zoomPct}%)
-                  </span>
-                  <span className="inline-flex items-center gap-0.5 text-slate-400">
-                    <button
-                      type="button"
-                      onClick={() => setZoomPct(zoomPct - 10)}
-                      aria-label="Zoom out"
-                      className="grid h-5 w-5 place-items-center rounded hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
-                    >
-                      <ZoomOut className="h-3 w-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setZoomPct(zoomPct + 10)}
-                      aria-label="Zoom in"
-                      className="grid h-5 w-5 place-items-center rounded hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
-                    >
-                      <ZoomIn className="h-3 w-3" />
-                    </button>
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  aria-label="Quick crop zoom"
-                  min={50}
-                  max={300}
-                  step={1}
-                  value={zoomPct}
-                  onChange={(e) => setZoomPct(parseInt(e.target.value, 10))}
-                  className="h-1.5 w-full appearance-none rounded-lg bg-slate-200 accent-orange-500 cursor-pointer dark:bg-zinc-800"
-                />
-              </div>
-
-              {/* Toggles */}
-              <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-zinc-800 dark:border-zinc-800">
-                <div className="flex items-center justify-between gap-2 px-2.5 py-2">
-                  <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
-                    Auto HD Enhance
-                  </span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={hdOn}
-                    aria-label="Auto HD Enhance"
-                    onClick={() => setHdOn((v) => !v)}
-                    className={`relative h-5 w-9 shrink-0 rounded-full transition-colors cursor-pointer ${
-                      hdOn ? "bg-orange-500" : "bg-slate-300 dark:bg-zinc-700"
-                    }`}
-                  >
-                    <span
-                      className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${
-                        hdOn ? "left-[18px]" : "left-0.5"
-                      }`}
-                    />
-                  </button>
-                </div>
-                <div className="flex items-center justify-between gap-2 px-2.5 py-2">
-                  <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
-                    2px Black Border
-                  </span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={borderWidthPx > 0}
-                    aria-label="2px Black Border"
-                    onClick={() => onChangeBorder(borderWidthPx <= 0)}
-                    className={`relative h-5 w-9 shrink-0 rounded-full transition-colors cursor-pointer ${
-                      borderWidthPx > 0 ? "bg-orange-500" : "bg-slate-300 dark:bg-zinc-700"
-                    }`}
-                  >
-                    <span
-                      className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${
-                        borderWidthPx > 0 ? "left-[18px]" : "left-0.5"
-                      }`}
-                    />
-                  </button>
-                </div>
-              </div>
-
-              {/* Sheet copies */}
-              <div className="rounded-xl border border-slate-200 p-2.5 dark:border-zinc-800">
-                <p className="mb-1.5 text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
-                  Sheet Copies
-                </p>
-                <div className="flex flex-wrap gap-1">
-                  {(
-                    [
-                      { key: "auto" as const, label: `Auto Split ${splitPreview}` },
-                      { key: 2 as const, label: "2 Pcs" },
-                      { key: 4 as const, label: "4 Pcs" },
-                      { key: 6 as const, label: "6 Pcs" },
-                      { key: "max" as const, label: `Max (${maxCopies})` },
-                    ] as const
-                  ).map((option) => {
-                    const active = copiesChoice === option.key;
-                    return (
-                      <button
-                        key={String(option.key)}
-                        type="button"
-                        onClick={() => setCopiesChoice(option.key)}
-                        aria-pressed={active}
-                        className={`rounded-lg border px-2 py-1 text-[10px] font-bold cursor-pointer transition-colors ${
-                          active
-                            ? "border-orange-500 bg-orange-500 text-white"
-                            : "border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
-                        }`}
-                      >
-                        {option.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {error && (
-                <p className="rounded-lg border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-[10.5px] font-semibold text-red-700 dark:text-red-300">
-                  {error}
-                </p>
-              )}
+          {/* Desktop Right Sidebar (always visible on md+) */}
+          <aside className="hidden min-h-0 shrink-0 flex-col md:flex md:w-[320px] lg:w-[350px] bg-white dark:bg-[#141414]">
+            <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
+              {toolsPanelContent}
             </div>
-
-            {/* Pinned CTA */}
             <div className="shrink-0 border-t border-slate-200 p-3 dark:border-zinc-800">
               <button
                 type="button"
                 onClick={() => void handleAdd()}
                 disabled={preparing || previewLoading || !crop}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-orange-500 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-orange-400 disabled:opacity-70 cursor-pointer"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition-colors hover:bg-amber-500 disabled:opacity-70 cursor-pointer"
               >
                 {preparing ? (
                   <>
@@ -1298,7 +1368,88 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
               </p>
             </div>
           </aside>
+
+          {/* Mobile Collapsible Tools Drawer — hidden by default, toggled by bottom Tools/Hide button */}
+          {mobileToolsOpen && (
+            <div className="md:hidden absolute inset-0 z-20 flex flex-col justify-end">
+              <button
+                type="button"
+                aria-label="Hide tools"
+                onClick={() => setMobileToolsOpen(false)}
+                className="flex-1 bg-black/45 backdrop-blur-[2px]"
+              />
+              <div className="studio-sheet-enter flex max-h-[64dvh] flex-col rounded-t-2xl border-t border-slate-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-900">
+                <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-2.5 dark:border-zinc-800">
+                  <div className="flex items-center gap-2">
+                    <span className="h-1 w-6 rounded-full bg-amber-500" />
+                    <span className="text-xs font-extrabold text-slate-900 dark:text-white">
+                      Photo Tools · Background &amp; Copies
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setMobileToolsOpen(false)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[10.5px] font-bold text-slate-600 dark:border-zinc-700 dark:text-zinc-300 cursor-pointer"
+                  >
+                    <ChevronDown className="h-3.5 w-3.5" />
+                    <span>Hide</span>
+                  </button>
+                </div>
+                <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
+                  {toolsPanelContent}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
+
+        {/* Mobile Bottom Dock — matches 1st-image [ 1. Crop | 2. Print | ^ Tools / Hide ] */}
+        <nav
+          aria-label="Add Photo Crop Controls"
+          className="md:hidden shrink-0 grid grid-cols-3 gap-0.5 rounded-t-xl border-t border-slate-200 bg-white/95 px-1 pt-1 pb-safe backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-900/95"
+        >
+          <button
+            type="button"
+            onClick={() => setMobileToolsOpen(false)}
+            className={`flex flex-col items-center justify-center rounded-lg py-1.5 transition-colors cursor-pointer ${
+              !mobileToolsOpen
+                ? "bg-amber-50/90 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400"
+                : "text-slate-500 dark:text-zinc-400"
+            }`}
+          >
+            <Crop className="mb-0.5 h-4 w-4" />
+            <span className="text-[10px] font-bold leading-none">1. Crop</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onCancel}
+            className="flex flex-col items-center justify-center rounded-lg py-1.5 text-slate-500 transition-colors hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200 cursor-pointer"
+          >
+            <Printer className="mb-0.5 h-4 w-4" />
+            <span className="text-[10px] font-bold leading-none">2. Print</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMobileToolsOpen((open) => !open)}
+            aria-expanded={mobileToolsOpen}
+            className={`flex flex-col items-center justify-center rounded-lg py-1.5 transition-colors cursor-pointer ${
+              mobileToolsOpen
+                ? "bg-amber-700 text-white"
+                : "bg-slate-100/80 text-slate-600 dark:bg-zinc-800/80 dark:text-zinc-300"
+            }`}
+          >
+            {mobileToolsOpen ? (
+              <ChevronDown className="mb-0.5 h-4 w-4" />
+            ) : (
+              <ChevronUp className="mb-0.5 h-4 w-4" />
+            )}
+            <span className="text-[10px] font-bold leading-none">
+              {mobileToolsOpen ? "Hide" : "Tools"}
+            </span>
+          </button>
+        </nav>
       </div>
     </div>
   );

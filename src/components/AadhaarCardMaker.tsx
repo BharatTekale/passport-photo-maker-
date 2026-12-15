@@ -47,10 +47,16 @@ import {
   loadWorkspaceDraft,
   clearWorkspaceDraft,
   saveReprintJob,
+  getDraftWriteToken,
+  DRAFT_WIPE_EVENT,
 } from "../utils/draftStorage";
 import { buildSheetPdfBlob } from "../utils/printSheetPdf";
 import { PrintStudioModal } from "./PrintStudioModal";
 import { useSimplePrintStudio } from "../hooks/useSimplePrintStudio";
+import {
+  autoDetectAadhaarCardBounds as detectAadhaarBoundsShared,
+  drawPrecisionCardCutMarks,
+} from "../utils/aadhaarAutoCapture";
 
 export interface SignatureFieldRect {
   id: string;
@@ -398,7 +404,8 @@ function renderPrintPageToCanvas(
   offsetXmm = 0,
   offsetYmm = 0,
   batchPairs?: Array<{ front: HTMLCanvasElement; back: HTMLCanvasElement }>,
-  scalePct = 100
+  scalePct = 100,
+  mirrorCards = false
 ): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(100, Math.round(plan.widthMm * pxPerMm));
@@ -438,32 +445,25 @@ function renderPrintPageToCanvas(
     if (item.rotate90) {
       ctx.save();
       ctx.translate(xPx + wPx / 2, yPx + hPx / 2);
+      if (mirrorCards) ctx.scale(-1, 1);
       ctx.rotate(-Math.PI / 2);
       ctx.drawImage(src, -hPx / 2, -wPx / 2, hPx, wPx);
+      ctx.restore();
+    } else if (mirrorCards) {
+      ctx.save();
+      ctx.translate(xPx + wPx, yPx);
+      ctx.scale(-1, 1);
+      ctx.drawImage(src, 0, 0, wPx, hPx);
       ctx.restore();
     } else {
       ctx.drawImage(src, xPx, yPx, wPx, hPx);
     }
 
     if (showCutMarks && plan.allowCutMarks) {
-      const markLen = 3.8 * pxPerMm;
-      const markGap = 1.4 * pxPerMm;
-      ctx.strokeStyle = "#64748b";
-      ctx.lineWidth = Math.max(1, 0.22 * pxPerMm);
-      const corners = [
-        { x: xPx, y: yPx, dx: -1, dy: -1 },
-        { x: xPx + wPx, y: yPx, dx: 1, dy: -1 },
-        { x: xPx, y: yPx + hPx, dx: -1, dy: 1 },
-        { x: xPx + wPx, y: yPx + hPx, dx: 1, dy: 1 },
-      ];
-      ctx.beginPath();
-      for (const c of corners) {
-        ctx.moveTo(c.x + c.dx * markGap, c.y);
-        ctx.lineTo(c.x + c.dx * (markGap + markLen), c.y);
-        ctx.moveTo(c.x, c.y + c.dy * markGap);
-        ctx.lineTo(c.x, c.y + c.dy * (markGap + markLen));
-      }
-      ctx.stroke();
+      drawPrecisionCardCutMarks(ctx, xPx, yPx, wPx, hPx, pxPerMm, {
+        color: "#0f172a",
+        includeMidSideTicks: true,
+      });
     }
   }
 
@@ -715,284 +715,7 @@ interface DetectedCardCrop {
  * (handles 2020–2026 bottom-aligned e-Aadhaar, 2016–2019 off-center classic e-Aadhaar, and landscape scans).
  */
 function autoDetectAadhaarCardBounds(srcCanvas: HTMLCanvasElement): DetectedCardCrop {
-  const fallback: DetectedCardCrop = {
-    front: { ...AADHAAR_PRESETS[1].front },
-    back: { ...AADHAAR_PRESETS[1].back },
-    confidence: "fallback",
-  };
-
-  try {
-    const w = srcCanvas.width;
-    const h = srcCanvas.height;
-    if (w < 100 || h < 100) return fallback;
-
-    const scale = Math.min(1, 700 / w);
-    const aw = Math.max(100, Math.round(w * scale));
-    const ah = Math.max(100, Math.round(h * scale));
-    const probe = document.createElement("canvas");
-    probe.width = aw;
-    probe.height = ah;
-    const pCtx = probe.getContext("2d", { willReadFrequently: true });
-    if (!pCtx) return fallback;
-    pCtx.drawImage(srcCanvas, 0, 0, aw, ah);
-    const data = pCtx.getImageData(0, 0, aw, ah).data;
-
-    const isInkPixel = (x: number, y: number): boolean => {
-      const idx = (y * aw + x) * 4;
-      return data[idx] < 232 || data[idx + 1] < 232 || data[idx + 2] < 232;
-    };
-
-    const isDarkBorderPixel = (x: number, y: number): boolean => {
-      const idx = (y * aw + x) * 4;
-      const lum = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
-      return lum < 150;
-    };
-
-    const isPortraitA4 = ah > aw * 1.12;
-
-    // Step 1: Detect real horizontal bounds of printed content (handles off-center classic PDFs like left=4.5%, right=87%)
-    const prelimYStart = isPortraitA4 ? Math.round(ah * 0.48) : Math.round(ah * 0.05);
-    const prelimYEnd = Math.round(ah * 0.98);
-    const prelimSpanY = Math.max(1, prelimYEnd - prelimYStart);
-    const prelimColInk = new Float32Array(aw);
-    const prelimColDark = new Float32Array(aw);
-
-    for (let x = 0; x < aw; x++) {
-      let ink = 0;
-      let dark = 0;
-      for (let y = prelimYStart; y < prelimYEnd; y++) {
-        if (isInkPixel(x, y)) {
-          ink++;
-          if (isDarkBorderPixel(x, y)) dark++;
-        }
-      }
-      prelimColInk[x] = ink / prelimSpanY;
-      prelimColDark[x] = dark / prelimSpanY;
-    }
-
-    let docLeftX = Math.round(aw * 0.04);
-    for (let x = Math.round(aw * 0.006); x <= Math.round(aw * 0.25); x++) {
-      if (prelimColDark[x] >= 0.14 || prelimColInk[x] >= 0.10) {
-        docLeftX = x;
-        break;
-      }
-    }
-
-    let docRightX = Math.round(aw * 0.95);
-    for (let x = Math.round(aw * 0.994); x >= Math.round(aw * 0.65); x--) {
-      if (prelimColDark[x] >= 0.14 || prelimColInk[x] >= 0.10) {
-        docRightX = x;
-        break;
-      }
-    }
-
-    if (docRightX - docLeftX < aw * 0.4) {
-      docLeftX = Math.round(aw * 0.045);
-      docRightX = Math.round(aw * 0.955);
-    }
-
-    const docWidth = docRightX - docLeftX;
-    const estHalfCardW = docWidth / 2;
-
-    // Step 2: Scan horizontal dark border & ink ratios strictly across [docLeftX .. docRightX]
-    const rowDarkRatio = new Float32Array(ah);
-    const rowInkRatio = new Float32Array(ah);
-    for (let y = 0; y < ah; y++) {
-      let dark = 0;
-      let ink = 0;
-      for (let x = docLeftX; x <= docRightX; x++) {
-        if (isInkPixel(x, y)) {
-          ink++;
-          if (isDarkBorderPixel(x, y)) dark++;
-        }
-      }
-      rowDarkRatio[y] = dark / Math.max(1, docWidth);
-      rowInkRatio[y] = ink / Math.max(1, docWidth);
-    }
-
-    // Group adjacent horizontal border / dashed scissor lines (threshold >= 0.20 catches dashed scissor cut lines too!)
-    const hLines: number[] = [];
-    let y = 0;
-    while (y < ah) {
-      if (rowDarkRatio[y] >= 0.20) {
-        let end = y;
-        let bestY = y;
-        let bestScore = rowDarkRatio[y];
-        while (end + 1 < ah && rowDarkRatio[end + 1] >= 0.16) {
-          end++;
-          if (rowDarkRatio[end] > bestScore) {
-            bestScore = rowDarkRatio[end];
-            bestY = end;
-          }
-        }
-        hLines.push(bestY);
-        y = end + 1;
-      } else {
-        y++;
-      }
-    }
-
-    let cardTopY = -1;
-    let cardBottomY = -1;
-    let confidence: "border" | "ink" | "fallback" = "fallback";
-
-    if (isPortraitA4 && hLines.length >= 2) {
-      // Search across [48%..99%] so BOTH classic (~54%..75%) AND modern (~69%..90%) e-Aadhaar cards match!
-      const candidateLines = hLines.filter((ly) => ly >= ah * 0.48 && ly <= ah * 0.99);
-
-      let bestPair: { top: number; bottom: number; score: number } | null = null;
-      for (let i = 0; i < candidateLines.length; i++) {
-        for (let j = i + 1; j < candidateLines.length; j++) {
-          const tY = candidateLines[i];
-          const bY = candidateLines[j];
-          const spanPx = bY - tY;
-          if (spanPx < ah * 0.13 || spanPx > ah * 0.28) continue;
-
-          // Physical CR80 ratio check: width / height of a real Aadhaar card is ~1.585 (accept 1.28..1.88)
-          const aspect = estHalfCardW / spanPx;
-          if (aspect < 1.25 || aspect > 1.92) continue;
-
-          // Verify real content exists inside [tY..bY] (rejects empty margins)
-          let interiorInkSum = 0;
-          const step = Math.max(1, Math.floor(spanPx / 18));
-          let samples = 0;
-          for (let ry = tY + step; ry < bY - step; ry += step) {
-            interiorInkSum += rowInkRatio[ry];
-            samples++;
-          }
-          const avgInteriorInk = samples > 0 ? interiorInkSum / samples : 0;
-          if (avgInteriorInk < 0.045) continue;
-
-          // Score strongly favors exact CR80 aspect ratio + lower half position + crisp top/bottom borders
-          const aspectScore = Math.max(0, 1 - Math.abs(aspect - CR80_RATIO) / 0.38);
-          const positionScore = (bY / ah) * 0.9 + (tY >= ah * 0.52 ? 0.5 : 0);
-          const borderScore = Math.min(1.5, rowDarkRatio[tY] + rowDarkRatio[bY]);
-          const contentScore = Math.min(0.6, avgInteriorInk * 2.5);
-          const totalScore = aspectScore * 4.2 + positionScore * 1.5 + borderScore * 1.4 + contentScore;
-
-          if (!bestPair || totalScore > bestPair.score) {
-            bestPair = { top: tY, bottom: bY, score: totalScore };
-          }
-        }
-      }
-
-      if (bestPair) {
-        cardTopY = bestPair.top;
-        cardBottomY = bestPair.bottom;
-        confidence = "border";
-      }
-    } else if (!isPortraitA4) {
-      let minInkY = -1;
-      let maxInkY = -1;
-      for (let ry = 0; ry < ah; ry++) {
-        if (rowInkRatio[ry] > 0.025) {
-          if (minInkY === -1) minInkY = ry;
-          maxInkY = ry;
-        }
-      }
-      if (minInkY !== -1 && maxInkY - minInkY > ah * 0.35) {
-        cardTopY = minInkY;
-        cardBottomY = maxInkY;
-        confidence = "ink";
-      }
-    }
-
-    // Smart CR80 ink fallback if dashed lines weren't detected
-    if (cardTopY === -1 || cardBottomY === -1) {
-      let maxInkY = -1;
-      for (let ry = ah - 1; ry >= Math.round(ah * 0.5); ry--) {
-        if (rowInkRatio[ry] > 0.03) {
-          maxInkY = ry;
-          break;
-        }
-      }
-      if (maxInkY !== -1) {
-        const idealH = Math.round(estHalfCardW / CR80_RATIO);
-        cardBottomY = maxInkY;
-        cardTopY = Math.max(0, maxInkY - idealH);
-        confidence = "ink";
-      } else {
-        return fallback;
-      }
-    }
-
-    // Step 3: Re-scan vertical columns strictly inside [cardTopY .. cardBottomY] for surgical Left / Center / Right edges
-    const ySpan = Math.max(1, cardBottomY - cardTopY);
-    const colDarkRatio = new Float32Array(aw);
-    const colInkRatio = new Float32Array(aw);
-    for (let x = 0; x < aw; x++) {
-      let dark = 0;
-      let ink = 0;
-      for (let ry = cardTopY; ry <= cardBottomY; ry++) {
-        if (isInkPixel(x, ry)) {
-          ink++;
-          if (isDarkBorderPixel(x, ry)) dark++;
-        }
-      }
-      colDarkRatio[x] = dark / ySpan;
-      colInkRatio[x] = ink / ySpan;
-    }
-
-    let leftX = docLeftX;
-    for (let x = Math.round(aw * 0.006); x <= Math.round(aw * 0.25); x++) {
-      if (colDarkRatio[x] >= 0.30 || colInkRatio[x] >= 0.14) {
-        leftX = x;
-        break;
-      }
-    }
-
-    let rightX = docRightX;
-    for (let x = Math.round(aw * 0.994); x >= Math.round(aw * 0.65); x--) {
-      if (colDarkRatio[x] >= 0.30 || colInkRatio[x] >= 0.14) {
-        rightX = x;
-        break;
-      }
-    }
-
-    // Search for central fold divider around the midpoint of [leftX .. rightX] (±6%)
-    const midX = Math.round((leftX + rightX) / 2);
-    const searchRad = Math.max(8, Math.round((rightX - leftX) * 0.06));
-    let centerX = midX;
-    let bestCenterDark = 0;
-    for (let x = Math.max(leftX + 10, midX - searchRad); x <= Math.min(rightX - 10, midX + searchRad); x++) {
-      if (colDarkRatio[x] > bestCenterDark) {
-        bestCenterDark = colDarkRatio[x];
-        centerX = x;
-      }
-    }
-
-    // Tiny inward trim so heavy outer black/dashed cut lines don't clutter the finished PVC card edges
-    const insetX = Math.max(1, Math.round(aw * 0.003));
-    const insetY = Math.max(1, Math.round(ah * 0.0025));
-    const cleanTopY = Math.min(ah - 10, cardTopY + insetY);
-    const cleanBottomY = Math.max(cleanTopY + 10, cardBottomY - insetY);
-
-    const fLeft = Math.max(0, leftX + insetX);
-    const fRight = Math.max(fLeft + 20, centerX - insetX * 2);
-    const bLeft = Math.min(aw - 20, centerX + insetX * 2);
-    const bRight = Math.max(bLeft + 20, rightX - insetX);
-
-    const yPct = roundTenth((cleanTopY / ah) * 100);
-    const hPct = roundTenth(((cleanBottomY - cleanTopY) / ah) * 100);
-
-    return {
-      front: clampBox({
-        x: (fLeft / aw) * 100,
-        y: yPct,
-        w: ((fRight - fLeft) / aw) * 100,
-        h: hPct,
-      }),
-      back: clampBox({
-        x: (bLeft / aw) * 100,
-        y: yPct,
-        w: ((bRight - bLeft) / aw) * 100,
-        h: hPct,
-      }),
-      confidence,
-    };
-  } catch {
-    return fallback;
-  }
+  return detectAadhaarBoundsShared(srcCanvas);
 }
 
 export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
@@ -1026,6 +749,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
   const [swapSides, setSwapSides] = useState<boolean>(false);
   const [showCardBorder, setShowCardBorder] = useState<boolean>(true);
   const [showCutMarks, setShowCutMarks] = useState<boolean>(true);
+  const [mirrorForPvc, setMirrorForPvc] = useState<boolean>(false);
   // 1-Click Masked Aadhaar (UIDAI privacy: masks first 8 digits as XXXX XXXX)
   const [maskAadhaar, setMaskAadhaar] = useState<boolean>(false);
   const [maskScope, setMaskScope] = useState<"both" | "front">("both");
@@ -1111,9 +835,28 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
       front: cloneCanvas(fSrc),
       back: cloneCanvas(bSrc),
     };
+    batchDirtyRef.current = true;
     setSavedBatchPairs((prev) => [...prev, newEntry]);
     setPrintCopies(Math.min(4, nextCount));
   }, [savedBatchPairs.length, activePage]);
+
+  const pvcMakerAutosaveTimerRef = useRef<number | null>(null);
+  const batchDirtyRef = useRef<boolean>(false);
+
+  // Clear local PVC batch state and cancel pending autosave immediately on global privacy wipe
+  useEffect(() => {
+    const onGlobalWipe = () => {
+      if (pvcMakerAutosaveTimerRef.current !== null) {
+        window.clearTimeout(pvcMakerAutosaveTimerRef.current);
+        pvcMakerAutosaveTimerRef.current = null;
+      }
+      batchDirtyRef.current = false;
+      setSavedBatchPairs([]);
+      setPrintCopies(1);
+    };
+    window.addEventListener(DRAFT_WIPE_EVENT, onGlobalWipe);
+    return () => window.removeEventListener(DRAFT_WIPE_EVENT, onGlobalWipe);
+  }, []);
 
   // Auto-restore saved Multi-Customer PVC Batch from IndexedDB on mount
   useEffect(() => {
@@ -1171,14 +914,17 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
     };
   }, []);
 
-  // Auto-save Multi-Customer PVC Batch to IndexedDB whenever pairs change
+  // Auto-save Multi-Customer PVC Batch to IndexedDB only when user mutates pairs (never on initial hydration)
   useEffect(() => {
-    if (!batchHydrated) return;
+    if (!batchHydrated || !batchDirtyRef.current) return;
     if (savedBatchPairs.length === 0) {
       void clearWorkspaceDraft("pvc-maker-batch");
       return;
     }
+    let cancelled = false;
     const timer = window.setTimeout(async () => {
+      pvcMakerAutosaveTimerRef.current = null;
+      const writeToken = getDraftWriteToken("pvc-maker-batch");
       try {
         const canvasToBlob = (canvas: HTMLCanvasElement) =>
           new Promise<Blob>((resolve, reject) =>
@@ -1195,17 +941,26 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
             backBlob: await canvasToBlob(pair.back),
           }))
         );
+        if (cancelled) return;
         await saveWorkspaceDraft(
           "pvc-maker-batch",
           `PDF-to-PVC Batch (${serialized.length} card${serialized.length > 1 ? "s" : ""})`,
           serialized.length,
-          serialized
+          serialized,
+          { writeToken }
         );
       } catch {
         // ignore quota errors
       }
     }, 900);
-    return () => window.clearTimeout(timer);
+    pvcMakerAutosaveTimerRef.current = timer;
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (pvcMakerAutosaveTimerRef.current === timer) {
+        pvcMakerAutosaveTimerRef.current = null;
+      }
+    };
   }, [savedBatchPairs, batchHydrated]);
 
   useStudioShortcuts({
@@ -1778,7 +1533,8 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
         printerCalib.offsetXmm,
         printerCalib.offsetYmm,
         savedBatchPairs.length > 0 ? savedBatchPairs : undefined,
-        printerCalib.scalePct
+        printerCalib.scalePct,
+        mirrorForPvc
       ).toDataURL("image/png")
     );
     setPrintPreviewUrls(urls);
@@ -1787,6 +1543,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
     cardsVersion,
     printPlan,
     showCutMarks,
+    mirrorForPvc,
     isRendering,
     selectedPaper.isDirectTray,
     printerCalib.offsetXmm,
@@ -1973,7 +1730,8 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
           printerCalib.offsetXmm,
           printerCalib.offsetYmm,
           savedBatchPairs.length > 0 ? savedBatchPairs : undefined,
-          printerCalib.scalePct
+          printerCalib.scalePct,
+          mirrorForPvc
         ).toDataURL("image/png"),
       }));
 
@@ -1993,6 +1751,15 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
         photoSizeLabel: "85.6×54 mm PVC",
         title: `e-Aadhaar PVC Smart Card Print (${selectedPaper.shortLabel})`,
         initialColorMode: colorMode === "color" ? "color" : "grayscale",
+        initialPaperTypePreset: mirrorForPvc ? "pvc" : "glossy",
+        initialCutMarks: showCutMarks,
+        initialMirrorHorizontal: false,
+        hasBakedCutMarks: showCutMarks && printPlan.pages.some((p) => p.allowCutMarks),
+        calibration: {
+          offsetXmm: printerCalib.offsetXmm,
+          offsetYmm: printerCalib.offsetYmm,
+          scalePct: printerCalib.scalePct,
+        },
         onError: setExportError,
         onAfterPrint: (pages) => {
           void buildSheetPdfBlob(pages)
@@ -2105,9 +1872,11 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
           }
 
           if (showCutMarks && pagePlan.allowCutMarks) {
-            const markLen = 3.8 * ptPerMm * calibScale;
-            const markGap = 1.4 * ptPerMm * calibScale;
-            const markColor = rgb(0.35, 0.38, 0.42);
+            const markLen = 4.0 * ptPerMm * calibScale;
+            const markGap = 1.0 * ptPerMm * calibScale;
+            const midTick = 2.4 * ptPerMm * calibScale;
+            const markColor = rgb(0.06, 0.09, 0.16);
+            const markThickness = 0.95; // Crisp ~2.5-4px at 300 DPI
             const corners = [
               { x: bx, y: by, dx: -1, dy: -1 },
               { x: bx + bw, y: by, dx: 1, dy: -1 },
@@ -2118,16 +1887,43 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
               page.drawLine({
                 start: { x: c.x + c.dx * markGap, y: c.y },
                 end: { x: c.x + c.dx * (markGap + markLen), y: c.y },
-                thickness: 0.6,
+                thickness: markThickness,
                 color: markColor,
               });
               page.drawLine({
                 start: { x: c.x, y: c.y + c.dy * markGap },
                 end: { x: c.x, y: c.y + c.dy * (markGap + markLen) },
-                thickness: 0.6,
+                thickness: markThickness,
                 color: markColor,
               });
             }
+            // Mid-side exterior ticks (top, bottom, left, right)
+            const midX = bx + bw / 2;
+            const midY = by + bh / 2;
+            page.drawLine({
+              start: { x: midX, y: by - markGap },
+              end: { x: midX, y: by - markGap - midTick },
+              thickness: markThickness,
+              color: markColor,
+            });
+            page.drawLine({
+              start: { x: midX, y: by + bh + markGap },
+              end: { x: midX, y: by + bh + markGap + midTick },
+              thickness: markThickness,
+              color: markColor,
+            });
+            page.drawLine({
+              start: { x: bx - markGap, y: midY },
+              end: { x: bx - markGap - midTick, y: midY },
+              thickness: markThickness,
+              color: markColor,
+            });
+            page.drawLine({
+              start: { x: bx + bw + markGap, y: midY },
+              end: { x: bx + bw + markGap + midTick, y: midY },
+              thickness: markThickness,
+              color: markColor,
+            });
           }
         }
       }
@@ -2346,8 +2142,8 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
           </button>
         </div>
 
-        {/* Zone 3: Undo/Redo, Multi-Card Batch, Calibration, Print & Save Actions */}
-        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 flex-wrap w-full xl:w-auto justify-end">
+        {/* Zone 3: Undo/Redo, Multi-Card Batch, Print & Save Actions */}
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 flex-wrap justify-end">
           {stageMode === "crop" && (
             <div className="inline-flex items-center gap-0.5 mr-0.5">
               <button
@@ -2384,25 +2180,6 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
             <span>+ Batch ({savedBatchPairs.length}/4)</span>
           </button>
 
-          {savedBatchPairs.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setSavedBatchPairs([]);
-                setPrintCopies(1);
-              }}
-              aria-label="Clear batch queue"
-              data-tip="Clear PVC Batch Queue"
-              className="p-1.5 rounded-lg border border-red-200 dark:border-red-900/50 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          )}
-
-          <div className="hidden md:block">
-            <PrinterCalibrationControl compact align="right" />
-          </div>
-
           <button
             type="button"
             disabled={isRendering || isExporting || !!renderError}
@@ -2420,16 +2197,6 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
           >
             {isPrinting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Printer className="w-3.5 h-3.5" />}
             <span>Print</span>
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close PVC Card Maker"
-            data-tip="Close PVC Maker"
-            data-tip-align="right"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer transition-colors"
-          >
-            <X className="w-4 h-4" />
           </button>
         </div>
       </header>
@@ -3250,6 +3017,25 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
               </div>
             ) : (
               <div className="space-y-4">
+                {/* Printer Calibration & Batch Reset Utility Row */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-2.5 py-2 dark:border-zinc-800 dark:bg-zinc-950/60">
+                  <PrinterCalibrationControl compact align="left" />
+                  {savedBatchPairs.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        batchDirtyRef.current = true;
+                        setSavedBatchPairs([]);
+                        setPrintCopies(1);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2 py-1 text-[11px] font-semibold text-red-600 hover:bg-red-50 dark:border-red-900/50 dark:text-red-400 dark:hover:bg-red-950/30 cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>Clear Batch ({savedBatchPairs.length})</span>
+                    </button>
+                  )}
+                </div>
+
                 {/* 1. Paper Size & Orientation (Clean Single Row!) */}
                 <div className="space-y-1.5">
                   <label
@@ -3482,6 +3268,22 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                       <span className="text-[10px] font-mono">{showCardBorder ? "ON" : "OFF"}</span>
                     </button>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setMirrorForPvc((v) => !v)}
+                    className={`w-full px-2.5 py-2 rounded-lg border text-[11px] font-semibold flex items-center justify-between gap-1.5 cursor-pointer transition-colors ${
+                      mirrorForPvc
+                        ? "border-violet-500/60 bg-violet-50 dark:bg-violet-950/30 text-violet-700 dark:text-violet-300"
+                        : "border-slate-200 dark:border-zinc-800 text-slate-600 dark:text-zinc-400 hover:bg-slate-50 dark:hover:bg-zinc-800"
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <ArrowLeftRight className="w-3.5 h-3.5" />
+                      <span>PVC Dragon Sheet Mirror Print</span>
+                    </span>
+                    <span className="text-[10px] font-mono">{mirrorForPvc ? "ON" : "OFF"}</span>
+                  </button>
 
                   <label className="flex items-center justify-between gap-2 px-1 py-1 cursor-pointer">
                     <span className="text-xs font-medium text-slate-700 dark:text-zinc-200">

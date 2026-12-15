@@ -612,7 +612,7 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
                 <button
                   type="button"
                   onClick={onRequestEnableDopStrip}
-                  className="px-2 py-1 rounded-md bg-amber-700 hover:bg-amber-700 text-white font-semibold shrink-0 cursor-pointer"
+                  className="px-2 py-1 rounded-md bg-amber-700 hover:bg-amber-800 text-white font-semibold shrink-0 cursor-pointer transition-colors"
                 >
                   Add DOP
                 </button>
@@ -1000,7 +1000,7 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
                     <button
                       type="button"
                       onClick={() => setAutoFitForKb(true)}
-                      className="px-2.5 py-1 rounded-lg bg-amber-700 hover:bg-amber-700 text-white text-[11px] font-semibold flex items-center justify-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-semibold flex items-center justify-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                     >
                       <Sparkles className="w-3 h-3" />
                       <span>Auto-Fit to ≤ {targetKb} KB</span>

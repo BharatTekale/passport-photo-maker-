@@ -180,6 +180,11 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
   const [showPasswordText, setShowPasswordText] = useState(false);
   const [secResultBytes, setSecResultBytes] = useState<Uint8Array | null>(null);
   const [secResultName, setSecResultName] = useState<string>("");
+  const [pendingLockedPdf, setPendingLockedPdf] = useState<{
+    name: string;
+    bytes: Uint8Array;
+    size: number;
+  } | null>(null);
 
   // Revoke extracted image blob URLs on unmount
   useEffect(() => {
@@ -193,6 +198,24 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
   const clearFeedback = () => {
     setErrorMsg(null);
     setSuccessMsg(null);
+    setPendingLockedPdf(null);
+  };
+
+  const handleUnlockPendingPdf = () => {
+    if (!pendingLockedPdf) return;
+    setSecFile({
+      name: pendingLockedPdf.name,
+      bytes: pendingLockedPdf.bytes,
+      size: pendingLockedPdf.size,
+      isEncrypted: true,
+      pageCount: 0,
+    });
+    setSecMode("unlock");
+    setSecResultBytes(null);
+    setSecResultName("");
+    setUnlockPassword("");
+    setActiveTool("security");
+    clearFeedback();
   };
 
   const handoffToSignStudio = (bytes: Uint8Array, filename: string) => {
@@ -217,6 +240,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
       try {
         const info = await inspectPdfBytes(bytes);
         if (info.isEncrypted && info.pageCount === 0) {
+          setPendingLockedPdf({ name: file.name, bytes, size: bytes.byteLength });
           setErrorMsg(`"${file.name}" is password-protected. Unlock it first in Lock / Unlock tab.`);
           continue;
         }
@@ -281,6 +305,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
       const bytes = new Uint8Array(await file.arrayBuffer());
       const info = await inspectPdfBytes(bytes);
       if (info.isEncrypted && info.pageCount === 0) {
+        setPendingLockedPdf({ name: file.name, bytes, size: bytes.byteLength });
         setErrorMsg("This PDF is password-protected. Unlock it first in Lock / Unlock.");
         setBusy(false);
         return;
@@ -353,6 +378,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
       const bytes = new Uint8Array(await file.arrayBuffer());
       const info = await inspectPdfBytes(bytes);
       if (info.isEncrypted && info.pageCount === 0) {
+        setPendingLockedPdf({ name: file.name, bytes, size: bytes.byteLength });
         setErrorMsg("Password-protected PDF detected. Unlock it first in Lock / Unlock.");
         return;
       }
@@ -468,6 +494,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
       const bytes = new Uint8Array(await file.arrayBuffer());
       const info = await inspectPdfBytes(bytes);
       if (info.isEncrypted && info.pageCount === 0) {
+        setPendingLockedPdf({ name: file.name, bytes, size: bytes.byteLength });
         setErrorMsg("This PDF is locked. Unlock it first in Lock / Unlock.");
         return;
       }
@@ -520,6 +547,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
       const bytes = new Uint8Array(await file.arrayBuffer());
       const info = await inspectPdfBytes(bytes);
       if (info.isEncrypted && info.pageCount === 0) {
+        setPendingLockedPdf({ name: file.name, bytes, size: bytes.byteLength });
         setErrorMsg("This PDF is password-protected. Unlock it first in Lock / Unlock.");
         setBusy(false);
         return;
@@ -707,79 +735,83 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
       : { label: "Weak", color: "text-red-600 dark:text-red-400" };
 
   return (
-    <div className="flex flex-col md:flex-row gap-1.5 md:gap-3 w-full flex-1 min-h-0 overflow-hidden">
+    <div className="studio-enter flex min-h-0 w-full flex-1 flex-col gap-1.5 overflow-hidden md:flex-row md:gap-3">
       {/* LEFT TOOLKIT NAVIGATION SIDEBAR (Compact horizontal tool strip on mobile; vertical sidebar on md:+) */}
-      <aside className="md:w-[235px] lg:w-[270px] xl:w-[290px] shrink-0 md:h-full md:min-h-0 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex flex-col overflow-hidden">
-        <div className="hidden md:block px-4 py-3 border-b border-slate-100 dark:border-zinc-800 shrink-0">
-          <h2 className="text-xs font-bold text-slate-900 dark:text-zinc-100">
-            Complete PDF Toolkit
-          </h2>
-          <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
-            100% local · Zero watermarks · No file limits
-          </p>
+      <aside className="flex shrink-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-zinc-800 dark:bg-zinc-900 md:h-full md:min-h-0 md:w-[235px] lg:w-[270px] xl:w-[290px]">
+        <div className="relative md:flex md:min-h-0 md:flex-1 md:flex-col">
+          <nav
+            className="no-scrollbar flex min-h-0 flex-1 flex-row gap-1.5 overflow-x-auto p-1.5 pr-8 md:flex-col md:space-y-1 md:overflow-x-hidden md:overflow-y-auto md:p-2"
+            aria-label="PDF Toolkit Tools"
+          >
+            {TOOL_TABS.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTool === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-current={isActive ? "page" : undefined}
+                  onClick={() => {
+                    setActiveTool(tab.id);
+                    clearFeedback();
+                  }}
+                  className={`flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 md:min-h-0 md:w-full md:items-start md:gap-2.5 md:px-3 md:py-2.5 ${
+                    isActive
+                      ? "border-amber-300 bg-amber-50/90 text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/35 dark:text-amber-200"
+                      : "border-transparent text-slate-700 hover:bg-slate-50 dark:text-zinc-300 dark:hover:bg-zinc-800/60"
+                  }`}
+                >
+                  <Icon
+                    className={`h-3.5 w-3.5 shrink-0 md:mt-0.5 md:h-4 md:w-4 ${
+                      isActive ? "text-amber-600 dark:text-amber-400" : "text-slate-500 dark:text-zinc-400"
+                    }`}
+                  />
+                  <div className="min-w-0">
+                    <div className="whitespace-nowrap text-xs font-semibold leading-tight md:truncate">
+                      {tab.label}
+                    </div>
+                    <div className="mt-0.5 hidden truncate text-[10.5px] text-slate-500 dark:text-zinc-400 md:block">
+                      {tab.shortDesc}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </nav>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-white via-white/85 to-transparent dark:from-zinc-900 dark:via-zinc-900/85 md:hidden"
+          />
         </div>
 
-        <nav
-          className="p-1.5 md:p-2 flex flex-row md:flex-col gap-1 md:space-y-1 flex-1 min-h-0 overflow-x-auto md:overflow-x-hidden md:overflow-y-auto no-scrollbar"
-          aria-label="PDF Toolkit Tools"
-        >
-          {TOOL_TABS.map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeTool === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setActiveTool(tab.id);
-                  clearFeedback();
-                }}
-                className={`shrink-0 md:w-full text-left px-2.5 md:px-3 py-1.5 md:py-2.5 rounded-xl border transition-colors cursor-pointer flex items-center md:items-start gap-1.5 md:gap-2.5 ${
-                  isActive
-                    ? "bg-amber-50/90 border-amber-300 text-amber-900 dark:bg-amber-950/35 dark:border-amber-800/70 dark:text-amber-200"
-                    : "border-transparent text-slate-700 hover:bg-slate-50 dark:text-zinc-300 dark:hover:bg-zinc-800/60"
-                }`}
-              >
-                <Icon
-                  className={`w-3.5 h-3.5 md:w-4 md:h-4 md:mt-0.5 shrink-0 ${
-                    isActive ? "text-amber-600 dark:text-amber-400" : "text-slate-500 dark:text-zinc-400"
-                  }`}
-                />
-                <div className="min-w-0">
-                  <div className="text-[11px] md:text-xs font-semibold leading-tight whitespace-nowrap md:truncate">
-                    {tab.label}
-                  </div>
-                  <div className="hidden md:block text-[10.5px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
-                    {tab.shortDesc}
-                  </div>
-                </div>
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="hidden md:block px-4 py-2.5 border-t border-slate-100 dark:border-zinc-800 text-[10.5px] text-slate-500 dark:text-zinc-400 leading-relaxed shrink-0">
+        <div className="hidden shrink-0 border-t border-slate-100 px-4 py-2.5 text-[10.5px] leading-relaxed text-slate-500 dark:border-zinc-800 dark:text-zinc-400 md:block">
           All Aadhaar, PAN, salary slip, and bank statement PDFs stay strictly on your device.
         </div>
       </aside>
 
       {/* RIGHT ACTIVE WORKBENCH */}
-      <section className="flex-1 min-w-0 h-full min-h-0 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex flex-col overflow-hidden">
+      <section className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
         {/* Global Status / Progress / Feedback Bar */}
         {(busy || errorMsg || successMsg) && (
-          <div className="px-4 py-2.5 border-b border-slate-100 dark:border-zinc-800 shrink-0">
+          <div className="shrink-0 border-b border-slate-100 px-4 py-2.5 dark:border-zinc-800">
             {busy && (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-zinc-200">
                   <span className="flex items-center gap-2">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-600" />
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-600" />
                     {progressText || "Processing..."}
                   </span>
-                  <span className="font-mono tabular-nums text-amber-600 dark:text-amber-400">
+                  <span className="font-mono text-amber-600 tabular-nums dark:text-amber-400">
                     {progressPct}%
                   </span>
                 </div>
-                <div className="w-full h-1.5 bg-slate-100 dark:bg-zinc-800 rounded-full overflow-hidden">
+                <div
+                  role="progressbar"
+                  aria-valuenow={progressPct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-zinc-800"
+                >
                   <div
                     className="h-full bg-amber-600 transition-all duration-200"
                     style={{ width: `${Math.max(5, progressPct)}%` }}
@@ -789,18 +821,33 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
             )}
 
             {!busy && errorMsg && (
-              <div className="flex items-center justify-between gap-2 text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 rounded-lg px-3 py-2">
-                <span className="flex items-center gap-2">
+              <div className="studio-enter flex flex-wrap items-center justify-between gap-2 text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 rounded-lg px-3 py-2">
+                <span className="flex items-center gap-2 min-w-0">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
-                  {errorMsg}
+                  <span>{errorMsg}</span>
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setErrorMsg(null)}
-                  className="text-red-500 hover:underline text-[11px] font-semibold cursor-pointer"
-                >
-                  Dismiss
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  {pendingLockedPdf && (
+                    <button
+                      type="button"
+                      onClick={handleUnlockPendingPdf}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-bold cursor-pointer transition-colors"
+                    >
+                      <Unlock className="w-3 h-3" />
+                      Unlock PDF Now →
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setErrorMsg(null);
+                      setPendingLockedPdf(null);
+                    }}
+                    className="text-red-500 hover:underline text-[11px] font-semibold cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                </div>
               </div>
             )}
 
@@ -848,7 +895,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
                     Combine unlimited PDFs into a single vector document · Drag rows to change page order
                   </p>
                 </div>
-                <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-700 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap">
+                <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap">
                   <Plus className="w-3.5 h-3.5" />
                   <span>Add PDF Files</span>
                   <input
@@ -978,7 +1025,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
                       type="button"
                       disabled={busy || mergeItems.length < 2}
                       onClick={handleRunMerge}
-                      className="px-5 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                      className="px-5 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
                     >
                       <Combine className="w-4 h-4" />
                       <span>Merge &amp; Download PDF</span>
@@ -1014,7 +1061,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
                     Extract specific pages, split every N pages into a ZIP, or burst every page separately
                   </p>
                 </div>
-                <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-700 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap">
+                <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap">
                   <Upload className="w-3.5 h-3.5" />
                   <span>{splitFile ? "Change PDF" : "Select PDF"}</span>
                   <input
@@ -1186,7 +1233,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
                       type="button"
                       disabled={busy}
                       onClick={handleRunSplit}
-                      className="px-5 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                      className="px-5 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors disabled:opacity-50"
                     >
                       <Scissors className="w-4 h-4" />
                       <span>
@@ -1225,7 +1272,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
                     Hit strict upload limits for EPFO, Income Tax, Tender, Scholarship &amp; Exam portals
                   </p>
                 </div>
-                <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-700 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap">
+                <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap">
                   <Upload className="w-3.5 h-3.5" />
                   <span>{compressFile ? "Change PDF" : "Select PDF"}</span>
                   <input
@@ -1357,7 +1404,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
                       type="button"
                       disabled={busy}
                       onClick={handleRunCompress}
-                      className="px-5 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                      className="px-5 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors disabled:opacity-50"
                     >
                       <Minimize2 className="w-4 h-4" />
                       <span>Compress &amp; Download PDF</span>
@@ -1662,7 +1709,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
                           type="button"
                           disabled={busy}
                           onClick={handleBuildImagesPdf}
-                          className="px-5 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                          className="px-5 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors disabled:opacity-50"
                         >
                           <Download className="w-4 h-4" />
                           <span>Create &amp; Download PDF ({imgItems.length} pages)</span>
@@ -1765,7 +1812,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
                           type="button"
                           disabled={busy}
                           onClick={handleRunPdfToImg}
-                          className="px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-700 text-white font-bold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                          className="px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-bold cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
                         >
                           Extract Images
                         </button>
@@ -1832,7 +1879,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
                     Drag-and-drop cards to reorder pages, straighten upside-down scans, or remove blank pages losslessly
                   </p>
                 </div>
-                <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-700 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap">
+                <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap">
                   <Upload className="w-3.5 h-3.5" />
                   <span>{orgFile ? "Change PDF" : "Select PDF"}</span>
                   <input
@@ -1983,7 +2030,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
                       type="button"
                       disabled={busy}
                       onClick={handleSaveOrganizedPdf}
-                      className="px-5 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                      className="px-5 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors disabled:opacity-50"
                     >
                       <Download className="w-4 h-4" />
                       <span>Save Organized PDF</span>
@@ -2190,7 +2237,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
                         type="button"
                         disabled={busy}
                         onClick={handleRunProtect}
-                        className="px-5 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                        className="px-5 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors disabled:opacity-50"
                       >
                         <Lock className="w-4 h-4" />
                         <span>Encrypt &amp; Download Locked PDF</span>
@@ -2232,7 +2279,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
                           type="button"
                           disabled={busy || !unlockPassword}
                           onClick={handleRunUnlock}
-                          className="px-5 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                          className="px-5 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors disabled:opacity-50"
                         >
                           <Unlock className="w-4 h-4" />
                           <span>Unlock &amp; Download PDF</span>

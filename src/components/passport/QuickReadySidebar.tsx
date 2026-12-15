@@ -7,6 +7,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Wand2,
+  X,
 } from "lucide-react";
 import type { PassportSize } from "../../types";
 import { PRINT_BG_COLORS } from "../../constants/passportStudio";
@@ -62,16 +63,26 @@ function ToggleSwitch({
       role="switch"
       aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className="w-full flex items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-950/60 px-2.5 py-2 hover:border-slate-300 dark:hover:border-zinc-700 transition-colors cursor-pointer text-left"
+      className={`flex w-full cursor-pointer items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+        checked
+          ? "border-amber-300/80 bg-amber-50/45 dark:border-amber-800/60 dark:bg-amber-950/20"
+          : "border-slate-200 bg-slate-50/70 hover:border-slate-300 dark:border-zinc-800 dark:bg-zinc-950/60 dark:hover:border-zinc-700"
+      }`}
     >
-      <span className="flex items-center gap-2 min-w-0">
-        <span className="text-slate-500 dark:text-zinc-400 shrink-0">{icon}</span>
+      <span className="flex min-w-0 items-center gap-2.5">
+        <span
+          className={`shrink-0 ${
+            checked ? "text-amber-600 dark:text-amber-400" : "text-slate-500 dark:text-zinc-400"
+          }`}
+        >
+          {icon}
+        </span>
         <span className="min-w-0">
-          <span className="block text-[11.5px] font-semibold text-slate-800 dark:text-zinc-100 truncate">
+          <span className="block truncate text-xs font-semibold text-slate-900 dark:text-zinc-100">
             {label}
           </span>
           {hint && (
-            <span className="block text-[9.5px] text-slate-500 dark:text-zinc-400 truncate">
+            <span className="block truncate text-[10px] text-slate-500 dark:text-zinc-400">
               {hint}
             </span>
           )}
@@ -84,7 +95,7 @@ function ToggleSwitch({
         aria-hidden="true"
       >
         <span
-          className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+          className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${
             checked ? "translate-x-[19px]" : "translate-x-[3px]"
           }`}
         />
@@ -140,6 +151,8 @@ export function QuickReadySidebar({
 
   const widthMm = selectedSize.id === "custom" ? customSize.widthMm : selectedSize.widthMm;
   const heightMm = selectedSize.id === "custom" ? customSize.heightMm : selectedSize.heightMm;
+  const pxW = Math.round((widthMm / 25.4) * 300);
+  const pxH = Math.round((heightMm / 25.4) * 300);
   const isPresetColor = PRINT_BG_COLORS.some(
     (color) => color.val.toLowerCase() === backgroundColor.toLowerCase()
   );
@@ -153,54 +166,62 @@ export function QuickReadySidebar({
   const toggleAdvanced = () => {
     const next = !advancedOpen;
     setAdvancedOpen(next);
-    onAdvancedStepChange(next ? (advancedTab === "bg" ? "bg-clothes" : advancedTab === "adjust" ? "adjust" : "crop") : "crop");
+    onAdvancedStepChange(
+      next ? (advancedTab === "bg" ? "bg-clothes" : advancedTab === "adjust" ? "adjust" : "crop") : "crop"
+    );
   };
 
   return (
     <div
       className={`${
         currentStep === "print" ? "hidden" : mobileToolsOpen ? "flex" : "hidden md:flex"
-      } order-2 md:order-1 max-h-[46dvh] md:max-h-none md:w-[268px] lg:w-[300px] xl:w-[324px] shrink-0 md:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex-col overflow-hidden`}
+      } order-2 max-h-[46dvh] shrink-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-zinc-800 dark:bg-zinc-900 md:order-1 md:h-full md:max-h-none md:w-[272px] lg:w-[304px] xl:w-[328px]`}
     >
       {/* Mobile docked header */}
-      <div className="flex md:hidden items-center justify-between px-3 py-1.5 border-b border-slate-100 dark:border-zinc-800 bg-slate-50/90 dark:bg-zinc-950/60 shrink-0">
-        <span className="text-[11px] font-bold text-slate-800 dark:text-zinc-100">
-          1. Crop &amp; Ready
-        </span>
+      <div className="flex shrink-0 items-center justify-between border-b border-slate-100 bg-slate-50/90 px-3 py-1.5 dark:border-zinc-800 dark:bg-zinc-950/60 md:hidden">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-xs font-bold text-slate-800 dark:text-zinc-100">
+            1. Crop &amp; Ready
+          </span>
+          <span className="font-mono text-[10.5px] text-slate-500 tabular-nums dark:text-zinc-400">
+            {widthMm}×{heightMm} mm
+          </span>
+        </div>
         <button
           type="button"
           onClick={onHideMobile}
-          className="px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-zinc-800 text-[10px] font-bold text-slate-700 dark:text-zinc-200 flex items-center gap-0.5 cursor-pointer"
+          aria-label="Close tools drawer"
+          className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-200/80 hover:text-slate-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
         >
-          <ChevronDown className="w-3 h-3" />
-          <span>Hide</span>
+          <X className="h-4 w-4" />
         </button>
       </div>
 
       {/* Fixed headline */}
-      <div className="hidden md:block px-3.5 pt-3.5 pb-2.5 border-b border-slate-100 dark:border-zinc-800 shrink-0">
-        <h2 className="text-[13px] font-extrabold tracking-tight text-slate-900 dark:text-white">
-          STEP 1: CROP &amp; READY
-        </h2>
-        <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-0.5">
-          Crop photo and set basic options
-        </p>
-        <p className="mt-1 inline-flex items-center gap-1 text-[9.5px] font-semibold text-amber-700 dark:text-amber-400">
-          <Check className="w-3 h-3" />
-          {widthMm}×{heightMm} mm · 300 DPI print ready
+      <div className="hidden shrink-0 border-b border-slate-100 px-4 pb-3 pt-3.5 dark:border-zinc-800 md:block">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-extrabold tracking-tight text-slate-900 dark:text-white">
+            1. Crop &amp; Ready
+          </h2>
+          <span className="font-mono text-[10.5px] font-semibold text-amber-700 tabular-nums dark:text-amber-400">
+            300 DPI
+          </span>
+        </div>
+        <p className="mt-1 font-mono text-[10.5px] text-slate-500 tabular-nums dark:text-zinc-400">
+          {widthMm}×{heightMm} mm · {pxW}×{pxH} px
         </p>
       </div>
 
-      <div className="p-3 sm:p-3.5 space-y-3.5 flex-1 overflow-y-auto">
+      <div className="flex-1 space-y-4 overflow-y-auto p-3.5">
         {/* Background Colour */}
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 min-w-0">
+            <div className="flex min-w-0 items-center gap-2">
               <span
-                className="w-3.5 h-3.5 rounded-full border border-slate-300 dark:border-zinc-600 shadow-inner shrink-0"
+                className="h-3.5 w-3.5 shrink-0 rounded-full border border-slate-300 shadow-inner dark:border-zinc-600"
                 style={{ backgroundColor }}
               />
-              <span className="text-[11.5px] font-bold text-slate-800 dark:text-zinc-100 truncate">
+              <span className="truncate text-xs font-bold text-slate-800 dark:text-zinc-100">
                 Background Color
               </span>
             </div>
@@ -210,22 +231,16 @@ export function QuickReadySidebar({
               aria-label="Smart Auto background"
               aria-pressed={bgAutoMode}
               title="Automatically choose contrasting Studio Blue or Red from outfit colour"
-              className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-[10px] font-bold border transition-all cursor-pointer shrink-0 ${
+              className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-[10.5px] font-bold transition-all ${
                 bgAutoMode
-                  ? "border-amber-500 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 ring-2 ring-amber-500/20"
-                  : "border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 text-slate-600 dark:text-zinc-400 hover:border-slate-300 dark:hover:border-zinc-600"
+                  ? "border-amber-500 bg-amber-50 text-amber-800 ring-1 ring-amber-500/20 dark:bg-amber-950/40 dark:text-amber-200"
+                  : "border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-400 dark:hover:border-zinc-600"
               }`}
             >
-              <Sparkles className="w-3 h-3 shrink-0" />
+              <Sparkles className="h-3 w-3 shrink-0" />
               <span>
                 {bgAutoMode ? `Auto (${getStudioBgDisplayName(backgroundColor)})` : "Smart Auto"}
               </span>
-              {bgAutoMode && (
-                <span
-                  className="w-2.5 h-2.5 rounded-full border border-white/80 dark:border-zinc-900 shadow-xs shrink-0"
-                  style={{ backgroundColor }}
-                />
-              )}
             </button>
           </div>
           <div className="grid grid-cols-5 gap-1.5">
@@ -242,19 +257,19 @@ export function QuickReadySidebar({
                   }}
                   aria-label={`${color.label} background`}
                   aria-pressed={active}
-                  className="flex flex-col items-center gap-1 cursor-pointer group"
+                  className="group flex cursor-pointer flex-col items-center gap-1 rounded-lg py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                 >
                   <span
-                    className={`relative w-9 h-9 rounded-full border-2 transition-all flex items-center justify-center ${
+                    className={`relative flex h-9 w-9 items-center justify-center rounded-full border-2 transition-transform ${
                       active
-                        ? "border-amber-500 ring-2 ring-amber-500/25 scale-105"
-                        : "border-slate-200 dark:border-zinc-700 group-hover:scale-105"
+                        ? "scale-105 border-amber-500 ring-2 ring-amber-500/25"
+                        : "border-slate-200 group-hover:scale-105 dark:border-zinc-700"
                     }`}
                     style={{ backgroundColor: color.val }}
                   >
                     {active && (
                       <Check
-                        className={`w-4 h-4 ${
+                        className={`h-4 w-4 ${
                           color.val === "#ffffff" || color.val === "#9ca3af"
                             ? "text-slate-900"
                             : "text-white"
@@ -262,7 +277,7 @@ export function QuickReadySidebar({
                       />
                     )}
                   </span>
-                  <span className="text-[9.5px] font-semibold text-slate-600 dark:text-zinc-400">
+                  <span className="text-[10px] font-semibold text-slate-600 dark:text-zinc-400">
                     {color.label}
                   </span>
                 </button>
@@ -270,19 +285,19 @@ export function QuickReadySidebar({
             })}
 
             {/* Custom colour picker */}
-            <label className="flex flex-col items-center gap-1 cursor-pointer group">
+            <label className="group flex cursor-pointer flex-col items-center gap-1 py-0.5">
               <span
-                className={`relative w-9 h-9 rounded-full border-2 flex items-center justify-center overflow-hidden transition-all ${
+                className={`relative flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border-2 transition-transform ${
                   !bgAutoMode && !isPresetColor
-                    ? "border-amber-500 ring-2 ring-amber-500/25 scale-105"
-                    : "border-slate-200 dark:border-zinc-700 group-hover:scale-105"
+                    ? "scale-105 border-amber-500 ring-2 ring-amber-500/25"
+                    : "border-slate-200 group-hover:scale-105 dark:border-zinc-700"
                 }`}
                 style={{
                   background:
                     "conic-gradient(from 0deg, #ef4444, #f59e0b, #22c55e, #06b6d4, #3b82f6, #a855f7, #ef4444)",
                 }}
               >
-                <span className="w-5 h-5 rounded-full bg-white dark:bg-zinc-900 flex items-center justify-center text-slate-700 dark:text-zinc-200 text-[13px] font-bold leading-none">
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white text-[13px] font-bold leading-none text-slate-700 dark:bg-zinc-900 dark:text-zinc-200">
                   +
                 </span>
                 <input
@@ -293,10 +308,10 @@ export function QuickReadySidebar({
                     setBackgroundColor(e.target.value);
                   }}
                   aria-label="Pick a custom background colour"
-                  className="absolute inset-0 opacity-0 cursor-pointer"
+                  className="absolute inset-0 cursor-pointer opacity-0"
                 />
               </span>
-              <span className="text-[9.5px] font-semibold text-slate-600 dark:text-zinc-400">
+              <span className="text-[10px] font-semibold text-slate-600 dark:text-zinc-400">
                 Custom
               </span>
             </label>
@@ -304,13 +319,13 @@ export function QuickReadySidebar({
         </div>
 
         {/* Smart toggles */}
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           <ToggleSwitch
             checked={autoBgRemove}
             onChange={setAutoBgRemove}
             label="Auto BG Remove"
             hint="Runs automatically on 1-Click Preview"
-            icon={<Wand2 className="w-4 h-4" />}
+            icon={<Wand2 className="h-4 w-4" />}
           />
           <ToggleSwitch
             checked={borderOn}
@@ -320,7 +335,7 @@ export function QuickReadySidebar({
             }}
             label="2px Black Border"
             hint={borderOn ? "Solid outline around every photo" : "No outline"}
-            icon={<span className="block w-4 h-4 border-2 border-current rounded-[3px]" />}
+            icon={<span className="block h-4 w-4 rounded-[3px] border-2 border-current" />}
           />
           <ToggleSwitch
             checked={autoHdEnhance}
@@ -331,32 +346,32 @@ export function QuickReadySidebar({
                 ? "Upscales tight crops (600×771+ px) & sharpens"
                 : "Original crop sharpness only"
             }
-            icon={<Sparkles className="w-4 h-4" />}
+            icon={<Sparkles className="h-4 w-4" />}
           />
         </div>
 
-        {/* Advanced Edit accordion (closed by default) */}
-        <div className="pt-1 border-t border-slate-100 dark:border-zinc-800">
+        {/* Advanced Edit accordion */}
+        <div className="border-t border-slate-100 pt-2 dark:border-zinc-800">
           <button
             type="button"
             onClick={toggleAdvanced}
             aria-expanded={advancedOpen}
-            className="w-full flex items-center justify-between gap-2 py-1.5 cursor-pointer text-left"
+            className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg py-1.5 text-left transition-colors hover:text-amber-700 dark:hover:text-amber-300"
           >
-            <span className="flex items-center gap-1.5 text-[11.5px] font-bold text-slate-800 dark:text-zinc-100">
-              <SlidersHorizontal className="w-3.5 h-3.5 text-amber-600" />
-              Advanced Edit
+            <span className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-zinc-100">
+              <SlidersHorizontal className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+              <span>Advanced Edit</span>
             </span>
             <ChevronDown
-              className={`w-4 h-4 text-slate-400 transition-transform ${
+              className={`h-4 w-4 text-slate-400 transition-transform ${
                 advancedOpen ? "rotate-180" : ""
               }`}
             />
           </button>
 
           {advancedOpen && (
-            <div className="pt-1.5 space-y-2">
-              <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800">
+            <div className="studio-enter space-y-2.5 pt-2">
+              <div className="grid grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-zinc-800 dark:bg-zinc-950">
                 {(
                   [
                     { id: "crop" as const, label: "Crop" },
@@ -368,10 +383,10 @@ export function QuickReadySidebar({
                     key={tab.id}
                     type="button"
                     onClick={() => selectTab(tab.id)}
-                    className={`py-1 px-1 rounded-md text-[10px] font-bold cursor-pointer transition-colors whitespace-nowrap ${
+                    className={`cursor-pointer whitespace-nowrap rounded-lg px-1 py-1.5 text-[10.5px] font-bold transition-colors ${
                       advancedTab === tab.id
-                        ? "bg-amber-700 text-white shadow-xs"
-                        : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
+                        ? "bg-amber-600 text-white shadow-xs"
+                        : "text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100"
                     }`}
                   >
                     {tab.label}
@@ -379,15 +394,14 @@ export function QuickReadySidebar({
                 ))}
               </div>
 
-              <div className="rounded-xl border border-slate-100 dark:border-zinc-800 bg-white/60 dark:bg-zinc-950/40 p-2">
+              <div className="rounded-xl border border-slate-200/70 bg-slate-50/40 p-2.5 dark:border-zinc-800 dark:bg-zinc-950/40">
                 {advancedTab === "crop" && advancedPanels.crop}
                 {advancedTab === "bg" && advancedPanels.bg}
                 {advancedTab === "adjust" && advancedPanels.adjust}
               </div>
 
-              <p className="text-[9.5px] leading-snug text-slate-500 dark:text-zinc-400 flex items-start gap-1">
-                <Sparkles className="w-3 h-3 shrink-0 mt-0.5 text-emerald-500" />
-                Manual brushes, defringe and colour grading stay 100% offline.
+              <p className="text-[10px] leading-snug text-slate-500 dark:text-zinc-400">
+                Manual brushes, defringe and colour grading run 100% offline.
               </p>
             </div>
           )}
@@ -395,14 +409,14 @@ export function QuickReadySidebar({
       </div>
 
       {/* Primary CTA pinned to the bottom */}
-      <div className="px-3 py-2.5 border-t border-slate-100 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-900 shrink-0">
+      <div className="shrink-0 border-t border-slate-100 bg-slate-50/80 px-3.5 py-2.5 dark:border-zinc-800 dark:bg-zinc-900 sm:py-3">
         <button
           type="button"
           onClick={onOneClickPrintPreview}
           disabled={isAiLoading}
-          className="w-full py-2.5 px-3 bg-amber-600 hover:bg-amber-500 active:scale-[0.99] disabled:opacity-70 text-white font-bold rounded-xl text-[12.5px] shadow-sm shadow-amber-600/20 flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+          className="flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-amber-600 px-3 py-2.5 text-[13px] font-bold text-white shadow-xs transition-all hover:bg-amber-700 active:scale-[0.99] disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:focus-within:ring-offset-zinc-900"
         >
-          {isAiLoading && <Loader2 className="w-4 h-4 animate-spin" />}
+          {isAiLoading && <Loader2 className="h-4 w-4 animate-spin" />}
           <span>
             {isAiLoading
               ? isEditingSheetPhoto
@@ -412,7 +426,7 @@ export function QuickReadySidebar({
               ? "Update & Return to Preview"
               : "1-Click Print Preview"}
           </span>
-          {!isAiLoading && <ArrowRight className="w-4 h-4" />}
+          {!isAiLoading && <ArrowRight className="h-4 w-4" />}
         </button>
       </div>
     </div>

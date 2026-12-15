@@ -23,7 +23,18 @@ import {
   Layers,
   ZoomIn,
   ZoomOut,
+  FlipHorizontal2,
 } from "lucide-react";
+import {
+  PAPER_MEDIA_SPECS,
+  SHOP_PRINTER_PROFILES,
+  buildPrintMediaCssFilter,
+  buildPrintRequirementsSummary,
+  detectPrinterFamilyProfile,
+  getShopPrinterProfile,
+  type PrintMediaPresetId,
+  type ShopPrinterProfileId,
+} from "../utils/printMediaProfiles";
 import {
   PAPER_TYPE_QUICK_PILLS,
   PRINT_QUALITY_PILLS,
@@ -76,6 +87,8 @@ export interface PrintStudioSubmitPayload {
   paperWidthMm: number;
   paperHeightMm: number;
   orientation: "portrait" | "landscape";
+  printerProfileId: ShopPrinterProfileId;
+  mirrorHorizontal: boolean;
   rememberDefault: boolean;
 }
 
@@ -83,12 +96,20 @@ export interface PrintBrowserFallbackOptions {
   selectedPageIndices: number[];
   sheetsCount: number;
   copies: number;
+  collate: boolean;
   duplex: PrintDuplexMode;
   borderless: boolean;
   cutMarks: boolean;
   scaleMode: PrintScaleMode;
   paperSizeId: PrintPaperSizeId;
   orientation: "portrait" | "landscape";
+  paperTypePreset: PaperTypePresetKey;
+  driverMediaType: string;
+  printerProfileId: ShopPrinterProfileId;
+  printerName: string;
+  printQuality: PrintQualityPresetKey;
+  mirrorHorizontal: boolean;
+  rememberDefault: boolean;
 }
 
 export interface PrintStudioLayoutChangePayload {
@@ -113,8 +134,11 @@ interface PrintStudioModalProps {
   orientation: "portrait" | "landscape";
   initialColorMode: PrintColorMode;
   initialPaperSizeId?: PrintPaperSizeId;
+  initialPaperTypePreset?: PaperTypePresetKey;
   initialCutMarks?: boolean;
   initialBorderless?: boolean;
+  initialMirrorHorizontal?: boolean;
+  hasBakedCutMarks?: boolean;
   isRegeneratingPages?: boolean;
   totalPhotosCount: number;
   photoSizeLabel: string;
@@ -130,7 +154,7 @@ interface PrintStudioModalProps {
   onClose: () => void;
 }
 
-type ShopPresetKey = "a6-glossy" | "4x6-photo" | "a4-sheet";
+type ShopPresetKey = "a6-glossy" | "4x6-photo" | "a4-sheet" | "pvc-card";
 
 const PAPER_PILLS: Array<{ id: Exclude<PrintPaperSizeId, "custom">; label: string }> = [
   { id: "a6", label: "A6" },
@@ -144,13 +168,17 @@ const HorizontalMmRuler: React.FC<{
 }> = ({ widthMm, widthPx }) => {
   const safeMm = Math.max(20, Math.round(widthMm));
   const pxPerMm = widthPx / safeMm;
-  const ticks: Array<{ mm: number; left: number; major: boolean; mid: boolean }> = [];
+  const labelStep = pxPerMm < 0.9 ? 50 : pxPerMm < 1.65 ? 20 : 10;
+  const rightSafeMm = Math.max(18, Math.ceil(40 / Math.max(0.35, pxPerMm)));
+  const ticks: Array<{ mm: number; left: number; major: boolean; mid: boolean; showLabel: boolean }> = [];
   for (let mm = 0; mm <= safeMm; mm += 2) {
+    const isMajor = mm % 10 === 0;
     ticks.push({
       mm,
       left: mm * pxPerMm,
-      major: mm % 10 === 0,
-      mid: mm % 10 !== 0 && mm % 5 === 0,
+      major: isMajor,
+      mid: !isMajor && mm % 5 === 0,
+      showLabel: mm % labelStep === 0 && mm <= safeMm - rightSafeMm,
     });
   }
 
@@ -175,7 +203,7 @@ const HorizontalMmRuler: React.FC<{
                 : "w-px h-1 bg-slate-300 dark:bg-zinc-700"
             }
           />
-          {t.major && t.mm <= safeMm - 15 && (
+          {t.showLabel && (
             <span className="absolute -top-3.5 -translate-x-1/2 leading-none tabular-nums">
               {t.mm}
             </span>
@@ -195,13 +223,17 @@ const VerticalMmRuler: React.FC<{
 }> = ({ heightMm, heightPx }) => {
   const safeMm = Math.max(20, Math.round(heightMm));
   const pxPerMm = heightPx / safeMm;
-  const ticks: Array<{ mm: number; top: number; major: boolean; mid: boolean }> = [];
+  const labelStep = pxPerMm < 0.85 ? 50 : pxPerMm < 1.55 ? 20 : 10;
+  const bottomSafeMm = Math.max(16, Math.ceil(26 / Math.max(0.35, pxPerMm)));
+  const ticks: Array<{ mm: number; top: number; major: boolean; mid: boolean; showLabel: boolean }> = [];
   for (let mm = 0; mm <= safeMm; mm += 2) {
+    const isMajor = mm % 10 === 0;
     ticks.push({
       mm,
       top: mm * pxPerMm,
-      major: mm % 10 === 0,
-      mid: mm % 10 !== 0 && mm % 5 === 0,
+      major: isMajor,
+      mid: !isMajor && mm % 5 === 0,
+      showLabel: mm > 0 && mm % labelStep === 0 && mm <= safeMm - bottomSafeMm,
     });
   }
 
@@ -226,7 +258,7 @@ const VerticalMmRuler: React.FC<{
                 : "h-px w-1 bg-slate-300 dark:bg-zinc-700"
             }
           />
-          {t.major && t.mm > 0 && t.mm <= safeMm - 16 && (
+          {t.showLabel && (
             <span className="absolute right-2.5 -translate-y-1/2 leading-none tabular-nums">
               {t.mm}
             </span>
@@ -257,8 +289,11 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
   orientation,
   initialColorMode,
   initialPaperSizeId,
+  initialPaperTypePreset,
   initialCutMarks = true,
   initialBorderless = true,
+  initialMirrorHorizontal = false,
+  hasBakedCutMarks = false,
   isRegeneratingPages = false,
   totalPhotosCount,
   photoSizeLabel,
@@ -283,13 +318,16 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
   const [selectedPrinterName, setSelectedPrinterName] = useState<string>(
     () => initialPrinter?.name || ""
   );
+  const [selectedPrinterProfileId, setSelectedPrinterProfileId] = useState<ShopPrinterProfileId>(
+    () => savedPreset?.printerProfileId || "epson-ecotank"
+  );
   const [paperSizeId, setPaperSizeId] = useState<PrintPaperSizeId>(() => detectedInitialPaperId);
   const [localOrientation, setLocalOrientation] = useState<"portrait" | "landscape">(
     () => orientation
   );
   const [paperTypePreset, setPaperTypePreset] = useState<PaperTypePresetKey>(() => {
     const mediaList = initialPrinter?.mediaTypes || [];
-    const desired = savedPreset?.paperTypePreset || "glossy";
+    const desired = initialPaperTypePreset || savedPreset?.paperTypePreset || "glossy";
     if (
       mediaList.length > 0 &&
       desired !== "custom" &&
@@ -324,9 +362,15 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
   const [duplex, setDuplex] = useState<PrintDuplexMode>("simplex");
   const [borderless, setBorderless] = useState<boolean>(() => initialBorderless);
   const [cutMarks, setCutMarks] = useState<boolean>(() => initialCutMarks);
+  const [mirrorHorizontal, setMirrorHorizontal] = useState<boolean>(
+    () => initialMirrorHorizontal
+  );
   const [showSafeMargin, setShowSafeMargin] = useState<boolean>(false);
-  const [scaleMode, setScaleMode] = useState<PrintScaleMode>("exact100");
+  const [scaleMode, setScaleMode] = useState<PrintScaleMode>(
+    () => savedPreset?.scaleMode || "exact100"
+  );
   const [rememberDefault, setRememberDefault] = useState<boolean>(true);
+  const [showBridgeSetup, setShowBridgeSetup] = useState<boolean>(false);
 
   const [previewIdx, setPreviewIdx] = useState<number>(0);
   const [previewZoomMode, setPreviewZoomMode] = useState<"fit" | "custom">("fit");
@@ -358,6 +402,18 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
     setLocalOrientation(orientation);
     setCutMarks(initialCutMarks);
     setBorderless(initialBorderless);
+    setMirrorHorizontal(initialMirrorHorizontal);
+    if (initialPaperTypePreset) {
+      setPaperTypePreset(initialPaperTypePreset);
+    } else if (savedPreset?.paperTypePreset) {
+      setPaperTypePreset(savedPreset.paperTypePreset);
+    }
+    if (savedPreset?.printerProfileId) {
+      setSelectedPrinterProfileId(savedPreset.printerProfileId);
+    }
+    if (savedPreset?.scaleMode) {
+      setScaleMode(savedPreset.scaleMode);
+    }
     setPreviewZoomMode("fit");
     setPreviewZoomPct(100);
   }, [
@@ -367,6 +423,9 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
     orientation,
     initialCutMarks,
     initialBorderless,
+    initialMirrorHorizontal,
+    initialPaperTypePreset,
+    savedPreset,
     sheetPages.length,
   ]);
 
@@ -430,13 +489,60 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
 
   const selectedPrinter =
     printers.find((p) => p.name === selectedPrinterName) || initialPrinter || null;
+  const activePrinterProfile = useMemo(
+    () =>
+      bridgeConnected && selectedPrinter
+        ? detectPrinterFamilyProfile(selectedPrinter.name)
+        : getShopPrinterProfile(selectedPrinterProfileId),
+    [bridgeConnected, selectedPrinter, selectedPrinterProfileId]
+  );
+
   const driverMediaTypes = selectedPrinter?.mediaTypes || [];
-  const isUsingDriverMedia = driverMediaTypes.length > 0;
-  const mediaTypes = isUsingDriverMedia ? driverMediaTypes : UNIVERSAL_FALLBACK_MEDIA_TYPES;
+  const isUsingDriverMedia = bridgeConnected && driverMediaTypes.length > 0;
+  const profileFallbackMediaTypes = useMemo(() => {
+    const base = activePrinterProfile.availableMedia.map((mId) => ({
+      name: activePrinterProfile.driverMediaNames[mId],
+      displayName: `${activePrinterProfile.driverMediaNames[mId]} (${PAPER_MEDIA_SPECS[mId].gsmRange})`,
+    }));
+    return base.length > 0 ? base : UNIVERSAL_FALLBACK_MEDIA_TYPES;
+  }, [activePrinterProfile]);
+
+  const mediaTypes = isUsingDriverMedia ? driverMediaTypes : profileFallbackMediaTypes;
   const driverPaperSources = selectedPrinter?.paperSources || [];
   const paperSources =
     driverPaperSources.length > 0 ? driverPaperSources : UNIVERSAL_FALLBACK_PAPER_SOURCES;
-  const supportsGlossy = hasDriverMediaSupport("glossy", driverMediaTypes);
+  const supportsGlossy = isUsingDriverMedia
+    ? hasDriverMediaSupport("glossy", driverMediaTypes)
+    : activePrinterProfile.availableMedia.includes("glossy");
+
+  const resolvedMediaPresetForFilter: PrintMediaPresetId =
+    paperTypePreset === "matte" ||
+    paperTypePreset === "plain" ||
+    paperTypePreset === "pvc"
+      ? paperTypePreset
+      : "glossy";
+
+  const livePreviewFilter = useMemo(
+    () =>
+      buildPrintMediaCssFilter({
+        paperTypePreset: resolvedMediaPresetForFilter,
+        colorMode,
+        printerProfileId: activePrinterProfile.id,
+      }),
+    [resolvedMediaPresetForFilter, colorMode, activePrinterProfile.id]
+  );
+
+  const printRequirements = useMemo(
+    () =>
+      buildPrintRequirementsSummary({
+        printerProfile: activePrinterProfile,
+        paperTypePreset: resolvedMediaPresetForFilter,
+        borderless,
+        mirrorHorizontal,
+        colorMode,
+      }),
+    [activePrinterProfile, resolvedMediaPresetForFilter, borderless, mirrorHorizontal, colorMode]
+  );
 
   const dims = useMemo(
     () =>
@@ -477,8 +583,8 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
 
   const selectedSourceDisplay = useMemo(() => {
     const found = paperSources.find((s) => s.name === paperSource);
-    return found?.displayName || "Main Tray";
-  }, [paperSources, paperSource]);
+    return found?.displayName || activePrinterProfile.recommendedFeedTray;
+  }, [paperSources, paperSource, activePrinterProfile.recommendedFeedTray]);
 
   const shortMediaBadge =
     paperTypePreset === "glossy"
@@ -487,9 +593,14 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
       ? "Matte"
       : paperTypePreset === "plain"
       ? "Plain"
+      : paperTypePreset === "pvc"
+      ? "PVC Sheet"
       : selectedMediaDisplay.split(" ")[0] || "Custom";
 
   const activeShopPreset: ShopPresetKey | null = useMemo(() => {
+    if (paperTypePreset === "pvc" && scaleMode === "exact100") {
+      return "pvc-card";
+    }
     if (
       paperSizeId === "a6" &&
       localOrientation === "landscape" &&
@@ -575,35 +686,85 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
               ? "Glossy Photo Paper"
               : presetId === "matte"
               ? "Matte Paper"
+              : presetId === "pvc"
+              ? "PVC / Dragon Sheet"
               : "Plain Paper"
-          } — using "${actualDisplay}". Attach an HP/Canon/Epson Inkjet printer for Glossy options.`
+          } — using "${actualDisplay}".`
         );
       }
       return;
     }
     setPaperTypePreset(presetId);
-    setDriverMediaType(matchDriverMediaType(presetId, driverMediaTypes));
+    if (isUsingDriverMedia) {
+      setDriverMediaType(matchDriverMediaType(presetId, driverMediaTypes));
+    } else {
+      setDriverMediaType(activePrinterProfile.driverMediaNames[presetId]);
+    }
+    const spec = PAPER_MEDIA_SPECS[presetId];
+    if (presetId === "pvc") {
+      setMirrorHorizontal(true);
+      setPrintQuality("best");
+    } else if (mirrorHorizontal && !initialMirrorHorizontal) {
+      setMirrorHorizontal(false);
+    }
+    if (presetId === "plain" && printQuality === "best" && !silent) {
+      setPrintQuality(spec.recommendedQuality);
+    }
+  };
+
+  const handleShopPrinterProfileChange = (nextProfileId: ShopPrinterProfileId) => {
+    setSelectedPrinterProfileId(nextProfileId);
+    setMediaNotice(null);
+    const prof = getShopPrinterProfile(nextProfileId);
+    setPaperTypePreset(prof.defaultMedia);
+    setDriverMediaType(prof.driverMediaNames[prof.defaultMedia]);
+    setMirrorHorizontal(prof.defaultMirror);
+    setPrintQuality(PAPER_MEDIA_SPECS[prof.defaultMedia].recommendedQuality);
+    if (!prof.supportsBorderless) {
+      setBorderless(false);
+      onSheetLayoutChange?.({ borderless: false });
+    }
+    if (prof.defaultColorMode === "grayscale" && colorMode !== "grayscale") {
+      setColorMode("grayscale");
+      onSheetLayoutChange?.({ colorMode: "grayscale" });
+    } else if (prof.defaultColorMode === "color" && colorMode !== "color") {
+      setColorMode("color");
+      onSheetLayoutChange?.({ colorMode: "color" });
+    }
   };
 
   const handleApplyShopPreset = (preset: ShopPresetKey) => {
     setMediaNotice(null);
     setScaleMode("exact100");
-    if (preset === "a6-glossy") {
+    if (preset === "pvc-card") {
+      setPaperSizeId("a4");
+      setLocalOrientation("portrait");
+      setSelectedPrinterProfileId("pvc-dragon");
+      setPaperTypePreset("pvc");
+      setDriverMediaType(getShopPrinterProfile("pvc-dragon").driverMediaNames.pvc);
+      setMirrorHorizontal(true);
+      setPrintQuality("best");
+      setCutMarks(true);
+      onSheetLayoutChange?.({ paperSizeId: "a4", orientation: "portrait", cutMarks: true });
+    } else if (preset === "a6-glossy") {
       setPaperSizeId("a6");
       setLocalOrientation("landscape");
       applyPaperType("glossy", true);
+      setMirrorHorizontal(false);
       setPrintQuality("best");
       onSheetLayoutChange?.({ paperSizeId: "a6", orientation: "landscape" });
     } else if (preset === "4x6-photo") {
       setPaperSizeId("4x6");
       setLocalOrientation("landscape");
       applyPaperType("glossy", true);
+      setMirrorHorizontal(false);
       setPrintQuality("best");
       onSheetLayoutChange?.({ paperSizeId: "4x6", orientation: "landscape" });
     } else {
       setPaperSizeId("a4");
       setLocalOrientation("portrait");
       applyPaperType("plain", true);
+      setMirrorHorizontal(false);
       setPrintQuality("normal");
       onSheetLayoutChange?.({ paperSizeId: "a4", orientation: "portrait" });
     }
@@ -710,9 +871,10 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
       ? "Fit to Page"
       : "Shrink to Fit";
 
-  const shortPrinterLabel = selectedPrinter?.name
-    ? selectedPrinter.name.replace(/\s*\([^)]*\)/g, "").slice(0, 32)
-    : "Shop Default";
+  const shortPrinterLabel =
+    bridgeConnected && selectedPrinter?.name
+      ? selectedPrinter.name.replace(/\s*\([^)]*\)/g, "").slice(0, 28)
+      : activePrinterProfile.shortName;
 
   const handleDownloadBridgeBat = () => {
     const batContent = generateWindowsPrintBridgeBat();
@@ -729,12 +891,20 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
     selectedPageIndices,
     sheetsCount,
     copies,
+    collate,
     duplex,
     borderless,
     cutMarks,
     scaleMode,
     paperSizeId,
     orientation: localOrientation,
+    paperTypePreset,
+    driverMediaType,
+    printerProfileId: activePrinterProfile.id,
+    printerName: bridgeConnected && selectedPrinter ? selectedPrinter.name : activePrinterProfile.name,
+    printQuality,
+    mirrorHorizontal,
+    rememberDefault,
   });
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -747,6 +917,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
     setLocalError(null);
     void onConfirmPrint({
       printerName: selectedPrinter.name,
+      printerProfileId: activePrinterProfile.id,
       paperTypePreset,
       driverMediaType,
       paperTypeDisplay: selectedMediaDisplay,
@@ -768,16 +939,17 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
       paperWidthMm: effectiveWidthMm,
       paperHeightMm: effectiveHeightMm,
       orientation: localOrientation,
+      mirrorHorizontal,
       rememberDefault,
     });
   };
 
-  const safeMarginInsetX = (3 / effectiveWidthMm) * 100;
-  const safeMarginInsetY = (3 / effectiveHeightMm) * 100;
+  const safeMarginInsetX = (activePrinterProfile.safeMarginMm / effectiveWidthMm) * 100;
+  const safeMarginInsetY = (activePrinterProfile.safeMarginMm / effectiveHeightMm) * 100;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-2 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-1.5 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="print-studio-modal-title"
@@ -786,12 +958,12 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
       }}
     >
       <div
-        style={{ width: "min(94vw, 1220px)" }}
-        className="mx-auto max-h-[92dvh] flex flex-col rounded-2xl bg-white dark:bg-[#171717] border border-slate-200 dark:border-zinc-800 shadow-2xl overflow-hidden text-slate-900 dark:text-zinc-100"
+        style={{ width: "min(96vw, 1220px)" }}
+        className="mx-auto max-h-[94dvh] flex flex-col rounded-2xl bg-white dark:bg-[#171717] border border-slate-200 dark:border-zinc-800 shadow-2xl overflow-hidden text-slate-900 dark:text-zinc-100"
       >
         {/* Top Header Bar */}
-        <div className="px-4 py-2.5 border-b border-slate-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2.5 bg-slate-50 dark:bg-[#1C1C1C] shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="px-3 sm:px-4 py-2.5 border-b border-slate-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50 dark:bg-[#1C1C1C] shrink-0">
+          <div className="order-1 flex-1 lg:flex-initial flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-[#F97316]/15 border border-[#F97316]/40 text-[#F97316] flex items-center justify-center shrink-0">
               <Printer className="w-4 h-4" />
             </div>
@@ -803,14 +975,16 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                 Print Studio
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-tight truncate">
-                • Direct Windows Printing
+                {bridgeConnected
+                  ? "• Direct Windows Printing Active"
+                  : `• ${activePrinterProfile.shortName} Profile • Ready`}
               </p>
             </div>
           </div>
 
           {/* Center 1-Click Shop Presets */}
           <div
-            className="flex items-center gap-1.5 flex-wrap"
+            className="order-3 lg:order-2 w-full lg:w-auto flex items-center gap-1.5 flex-wrap"
             role="group"
             aria-label="1-Click Shop Presets"
           >
@@ -819,6 +993,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                 { id: "a6-glossy", label: "A6 Glossy" },
                 { id: "4x6-photo", label: "4×6 Photo" },
                 { id: "a4-sheet", label: "A4 Sheet" },
+                { id: "pvc-card", label: "PVC Card" },
               ] as const
             ).map((preset) => {
               const active = activeShopPreset === preset.id;
@@ -828,13 +1003,13 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                   type="button"
                   aria-pressed={active}
                   onClick={() => handleApplyShopPreset(preset.id)}
-                  className={`h-8 px-3 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                  className={`h-7 sm:h-8 px-2.5 sm:px-3 rounded-lg border text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 transition-all cursor-pointer ${
                     active
                       ? "bg-[#F97316] border-[#F97316] text-white shadow-sm"
                       : "bg-white dark:bg-[#242424] border-slate-300 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800"
                   }`}
                 >
-                  {active && <Check className="w-3.5 h-3.5 shrink-0" />}
+                  {active && <Check className="w-3 h-3 shrink-0" />}
                   <span>{preset.label}</span>
                 </button>
               );
@@ -846,7 +1021,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
             disabled={isSubmitting}
             onClick={onClose}
             aria-label="Close Print Studio"
-            className="w-8 h-8 rounded-full border border-slate-200 dark:border-zinc-700/80 bg-white dark:bg-[#242424] flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-40"
+            className="order-2 lg:order-3 shrink-0 w-8 h-8 rounded-full border border-slate-200 dark:border-zinc-700/80 bg-white dark:bg-[#242424] flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-40"
           >
             <X className="w-4 h-4" />
           </button>
@@ -916,31 +1091,49 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                   <div
                     data-testid="print-studio-preview-sheet"
                     className="relative bg-white shadow-[0_18px_46px_-10px_rgba(15,23,42,0.45)] dark:shadow-[0_22px_55px_-10px_rgba(0,0,0,0.9)] ring-1 ring-slate-900/15 dark:ring-white/15 overflow-hidden shrink-0 transition-all duration-150"
-                    style={{ width: `${paperPxW}px`, height: `${paperPxH}px` }}
+                    style={{
+                      width: `${paperPxW}px`,
+                      height: `${paperPxH}px`,
+                      padding:
+                        scaleMode === "shrink" ||
+                        (!borderless || !activePrinterProfile.supportsBorderless)
+                          ? `${Math.round(activePrinterProfile.safeMarginMm * activePxPerMm)}px`
+                          : "0px",
+                    }}
                   >
                     {activePage ? (
                       <img
                         src={activePage.dataUrl}
                         alt={`Sheet preview ${safePreviewIdx + 1}`}
-                        className={`w-full h-full block transition-all duration-150 ${
-                          scaleMode === "shrink"
-                            ? "p-[3%] object-contain"
-                            : scaleMode === "fit"
-                            ? "object-contain"
-                            : "object-contain"
-                        } ${colorMode === "grayscale" ? "grayscale contrast-110" : ""}`}
+                        className="w-full h-full block object-contain transition-all duration-150"
+                        style={{
+                          filter: livePreviewFilter,
+                          transform: mirrorHorizontal ? "scaleX(-1)" : undefined,
+                        }}
                       />
                     ) : null}
 
-                    {/* Screen-Only Optional Border / Cut Marks overlay when static sheet is toggled */}
-                    {!borderless && !onSheetLayoutChange && (
-                      <div
-                        className="pointer-events-none absolute inset-[2%] border border-slate-900/70"
-                        aria-hidden="true"
-                      />
+                    {/* Live 2px Exterior Corner Cut Marks overlay when Cut Marks is ON & caller didn't pre-bake them */}
+                    {cutMarks && !onSheetLayoutChange && !hasBakedCutMarks && (
+                      <>
+                        <span className="pointer-events-none absolute top-1 left-1 w-3.5 h-3.5 border-t-2 border-l-2 border-slate-900" aria-hidden="true" />
+                        <span className="pointer-events-none absolute top-1 right-1 w-3.5 h-3.5 border-t-2 border-r-2 border-slate-900" aria-hidden="true" />
+                        <span className="pointer-events-none absolute bottom-1 left-1 w-3.5 h-3.5 border-b-2 border-l-2 border-slate-900" aria-hidden="true" />
+                        <span className="pointer-events-none absolute bottom-1 right-1 w-3.5 h-3.5 border-b-2 border-r-2 border-slate-900" aria-hidden="true" />
+                      </>
                     )}
 
-                    {/* Screen-Only 3mm Non-Printable Safe Margin Dashed Guide */}
+                    {/* Mirror Print active badge */}
+                    {mirrorHorizontal && (
+                      <span
+                        data-testid="print-mirror-active-badge"
+                        className="pointer-events-none absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-violet-600/90 text-[9px] font-bold text-white shadow-xs"
+                      >
+                        MIRRORED (PVC)
+                      </span>
+                    )}
+
+                    {/* Screen-Only Printer Safe Margin Dashed Guide */}
                     {showSafeMargin && (
                       <div
                         data-testid="print-safe-margin-guide"
@@ -954,7 +1147,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                         aria-hidden="true"
                       >
                         <span className="absolute top-0.5 left-1 px-1 rounded bg-[#F97316]/90 text-[8px] font-mono font-bold text-white leading-tight">
-                          3mm Safe Margin
+                          {activePrinterProfile.safeMarginMm}mm Safe Margin
                         </span>
                       </div>
                     )}
@@ -1188,33 +1381,61 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                     </button>
                   </div>
                 ) : (
-                  <div className="h-9 px-3 rounded-lg border border-amber-500/40 bg-amber-500/10 flex items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
-                      <span className="font-semibold text-amber-800 dark:text-amber-300 truncate">
-                        Bridge Offline — Direct USB profiles require Windows Print Bridge
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        id="print-studio-printer-select"
+                        aria-label="Shop Printer Profile"
+                        value={selectedPrinterProfileId}
+                        onChange={(e) =>
+                          handleShopPrinterProfileChange(e.target.value as ShopPrinterProfileId)
+                        }
+                        className="flex-1 min-w-0 h-9 px-3 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-[#121212] text-xs font-semibold text-slate-900 dark:text-zinc-100 outline-none focus:border-[#F97316] cursor-pointer truncate"
+                      >
+                        {SHOP_PRINTER_PROFILES.map((prof) => (
+                          <option key={prof.id} value={prof.id}>
+                            {prof.name}
+                          </option>
+                        ))}
+                      </select>
                       <button
                         type="button"
-                        onClick={() => void handleRefresh()}
-                        disabled={isRefreshing || isSubmitting}
-                        className="h-6 px-2 rounded border border-amber-500/40 bg-white dark:bg-[#242424] hover:bg-amber-50 dark:hover:bg-zinc-800 text-amber-900 dark:text-amber-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                        onClick={() => setShowBridgeSetup((v) => !v)}
+                        title="Connect Windows USB Print Bridge for silent direct printing"
+                        className="h-9 px-2.5 shrink-0 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-[#242424] hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                       >
-                        <RefreshCw className={`w-3 h-3 ${isRefreshing ? "animate-spin" : ""}`} />
-                        <span>{isRefreshing ? "..." : "Retry"}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleDownloadBridgeBat}
-                        aria-label="Download Windows Print Bridge (.bat)"
-                        className="h-6 px-2.5 rounded bg-[#F97316] hover:bg-[#EA580C] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                      >
-                        <Download className="w-3 h-3 shrink-0" />
-                        <span>Setup .bat</span>
+                        <Settings className="w-3.5 h-3.5 shrink-0" />
+                        <span>USB Bridge</span>
                       </button>
                     </div>
+
+                    {showBridgeSetup && (
+                      <div className="px-2.5 py-2 rounded-lg border border-amber-500/40 bg-amber-500/10 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <span className="font-medium text-amber-900 dark:text-amber-200">
+                          Optional Windows USB Bridge skips OS dialog for 1-click silent printing.
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => void handleRefresh()}
+                            disabled={isRefreshing || isSubmitting}
+                            className="h-6 px-2 rounded border border-amber-500/40 bg-white dark:bg-[#242424] hover:bg-amber-50 dark:hover:bg-zinc-800 text-amber-900 dark:text-amber-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                          >
+                            <RefreshCw className={`w-3 h-3 ${isRefreshing ? "animate-spin" : ""}`} />
+                            <span>{isRefreshing ? "..." : "Detect"}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleDownloadBridgeBat}
+                            aria-label="Download Windows Print Bridge (.bat)"
+                            className="h-6 px-2.5 rounded bg-[#F97316] hover:bg-[#EA580C] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                          >
+                            <Download className="w-3 h-3 shrink-0" />
+                            <span>Setup .bat</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -1292,7 +1513,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                 </label>
 
                 <div
-                  className="grid grid-cols-3 gap-1.5"
+                  className="grid grid-cols-2 sm:grid-cols-4 gap-1.5"
                   role="group"
                   aria-label="Paper Type Quick Presets"
                 >
@@ -1304,7 +1525,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                         type="button"
                         aria-pressed={active}
                         onClick={() => applyPaperType(pill.id)}
-                        className={`h-8 px-2.5 rounded-lg border text-xs font-bold flex items-center justify-center transition-colors cursor-pointer ${
+                        className={`h-8 px-2 rounded-lg border text-[11.5px] font-bold flex items-center justify-center transition-colors cursor-pointer ${
                           active
                             ? "bg-[#F97316] border-[#F97316] text-white shadow-xs"
                             : "bg-slate-100 dark:bg-[#242424] border-slate-300 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-800"
@@ -1316,33 +1537,62 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                   })}
                 </div>
 
-                <div className="relative">
-                  <FileText className="pointer-events-none w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <select
-                    id="print-studio-media-select"
-                    value={driverMediaType}
-                    onChange={(e) => handleDriverMediaSelect(e.target.value)}
-                    className="w-full h-9 pl-8 pr-6 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-[#121212] text-xs font-medium text-slate-800 dark:text-zinc-200 outline-none focus:border-[#F97316] cursor-pointer truncate"
+                <div className="flex items-center gap-1.5">
+                  <div className="relative flex-1 min-w-0">
+                    <FileText className="pointer-events-none w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <select
+                      id="print-studio-media-select"
+                      value={driverMediaType}
+                      onChange={(e) => handleDriverMediaSelect(e.target.value)}
+                      className="w-full h-9 pl-8 pr-6 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-[#121212] text-xs font-medium text-slate-800 dark:text-zinc-200 outline-none focus:border-[#F97316] cursor-pointer truncate"
+                    >
+                      {mediaTypes.map((m) => (
+                        <option key={m.name} value={m.name}>
+                          {m.displayName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    aria-pressed={mirrorHorizontal}
+                    onClick={() => setMirrorHorizontal((v) => !v)}
+                    title="Flip sheet horizontally for Inkjet PVC Dragon Sheet heat-lamination"
+                    className={`h-9 px-2.5 shrink-0 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                      mirrorHorizontal
+                        ? "bg-violet-600 border-violet-600 text-white shadow-xs"
+                        : "bg-slate-100 dark:bg-[#242424] border-slate-300 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-800"
+                    }`}
                   >
-                    {mediaTypes.map((m) => (
-                      <option key={m.name} value={m.name}>
-                        {m.displayName}
-                      </option>
-                    ))}
-                  </select>
+                    <FlipHorizontal2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Mirror {mirrorHorizontal ? "ON" : "OFF"}</span>
+                  </button>
                 </div>
 
-                {mediaNotice || (isUsingDriverMedia && !supportsGlossy) ? (
-                  <p className="text-[11px] leading-snug text-amber-700 dark:text-amber-300">
-                    {mediaNotice ||
-                      `${selectedPrinter?.name} is a Laser/Mono driver (no Glossy option in driver). On HP Smart Tank, Canon, or Epson photo printers, Glossy Photo profiles appear automatically.`}
-                  </p>
-                ) : (
-                  <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
-                    <Check className="w-3 h-3 shrink-0" />
-                    <span>Recommended for photo paper &amp; high-gloss passport sheets</span>
-                  </p>
-                )}
+                {/* Live Printer & Paper Requirements Summary (Real Applied Profile) */}
+                <div
+                  data-testid="print-requirements-card"
+                  className="rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50/90 dark:bg-[#141414] px-2.5 py-2 space-y-1"
+                >
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] font-semibold text-slate-700 dark:text-zinc-300">
+                    <span>Paper: <strong className="text-slate-900 dark:text-white">{printRequirements.paperGsm}</strong></span>
+                    <span className="text-slate-300 dark:text-zinc-700">•</span>
+                    <span>Feed: <strong className="text-slate-900 dark:text-white">{printRequirements.feedTray}</strong></span>
+                    <span className="text-slate-300 dark:text-zinc-700">•</span>
+                    <span>Margin: <strong className="text-slate-900 dark:text-white">{printRequirements.safeMarginLabel}</strong></span>
+                  </div>
+                  <div className="flex items-start gap-1.5 text-[10.5px] leading-snug text-emerald-700 dark:text-emerald-400">
+                    <Check className="w-3 h-3 shrink-0 mt-0.5" />
+                    <span>
+                      <strong>{printRequirements.inkTuningLabel}</strong> — {printRequirements.tip}
+                    </span>
+                  </div>
+                  {mediaNotice && (
+                    <p className="text-[10.5px] leading-snug text-amber-700 dark:text-amber-300">
+                      {mediaNotice}
+                    </p>
+                  )}
+                </div>
               </div>
 
               {/* 4. PRINT QUALITY & TRAY */}

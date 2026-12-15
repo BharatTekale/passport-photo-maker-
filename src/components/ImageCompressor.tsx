@@ -167,6 +167,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
   queueRef.current = queue;
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const emptyDragDepthRef = useRef<number>(0);
 
   // Compression Settings
   const [activePreset, setActivePreset] = useState<PresetId>("web-balanced");
@@ -181,9 +182,14 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
 
   // Optional Resize
   const [resizeEnabled, setResizeEnabled] = useState<boolean>(false);
+  const [showAdvancedResize, setShowAdvancedResize] = useState<boolean>(false);
   const [lockAspect, setLockAspect] = useState<boolean>(true);
   const [targetWidth, setTargetWidth] = useState<number>(0);
   const [targetHeight, setTargetHeight] = useState<number>(0);
+
+  useEffect(() => {
+    if (resizeEnabled) setShowAdvancedResize(true);
+  }, [resizeEnabled]);
 
   // UI / Status states
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -495,6 +501,16 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
   // Global Ctrl+V / Clipboard Paste support (Single or Multiple clipboard images)
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
       const items = e.clipboardData?.items;
       if (!items) return;
       const pastedFiles: File[] = [];
@@ -993,7 +1009,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
   // =========================================================================
   if (!activeItem) {
     return (
-      <div className="flex-1 flex flex-col justify-center items-center w-full py-6 px-2">
+      <div className="studio-enter flex w-full flex-1 flex-col items-center justify-center px-2 py-3 sm:py-6">
         <input
           ref={fileInputRef}
           type="file"
@@ -1008,14 +1024,42 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
           }}
         />
 
-        <div className="w-full max-w-2xl space-y-5">
-          <div className="text-center space-y-1.5">
-            <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+        <div className="w-full max-w-2xl space-y-4 sm:space-y-5">
+          <div className="space-y-1 sm:space-y-1.5 text-center">
+            <p className="text-[11px] sm:text-xs font-semibold text-amber-700 dark:text-amber-400">
+              Exact KB Target · Batch ZIP · 100% Offline
+            </p>
+            <h2 className="text-xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
               Image Compressor (MB → KB)
             </h2>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-zinc-400">
-              Shrink single or multiple photos from MB to KB without losing crisp visual quality · Background Worker · 100% Offline
+            <p className="text-xs text-slate-500 dark:text-zinc-400 sm:text-sm">
+              Shrink single or multiple photos to exact Government portal KB limits without losing crisp visual quality.
             </p>
+          </div>
+
+          {/* Quick Preset Pre-Selector before Upload (Clean 2x2 grid on mobile, inline flex on sm+) */}
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-center sm:gap-1.5">
+            {SMART_PRESETS.map((preset) => {
+              const isSelected = activePreset === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => applySmartPreset(preset.id)}
+                  className={`flex min-h-[44px] sm:min-h-0 flex-col sm:flex-row sm:items-center justify-center sm:justify-start cursor-pointer rounded-xl sm:rounded-lg border px-3 py-2 sm:py-1.5 text-left sm:text-center text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                    isSelected
+                      ? "border-amber-600 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+                      : "border-slate-200 bg-white text-slate-600 hover:border-amber-400 hover:text-slate-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+                  }`}
+                >
+                  <span className="truncate">{preset.label}</span>
+                  <span className="sm:ml-1.5 font-mono text-[10px] tabular-nums opacity-75">
+                    {preset.hint}
+                  </span>
+                </button>
+              );
+            })}
           </div>
 
           <div
@@ -1028,39 +1072,60 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
                 fileInputRef.current?.click();
               }
             }}
+            onDragEnter={(e) => {
+              e.preventDefault();
+              emptyDragDepthRef.current += 1;
+              setIsDragOver(true);
+            }}
             onDragOver={(e) => {
               e.preventDefault();
               setIsDragOver(true);
             }}
-            onDragLeave={() => setIsDragOver(false)}
+            onDragLeave={(e) => {
+              e.preventDefault();
+              emptyDragDepthRef.current = Math.max(0, emptyDragDepthRef.current - 1);
+              if (emptyDragDepthRef.current === 0) setIsDragOver(false);
+            }}
             onDrop={(e) => {
               e.preventDefault();
+              emptyDragDepthRef.current = 0;
               setIsDragOver(false);
               if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
                 addFilesToQueue(e.dataTransfer.files);
               }
             }}
-            className={`group rounded-2xl border-2 border-dashed p-10 sm:p-14 text-center transition-colors cursor-pointer bg-white dark:bg-zinc-900 ${
+            className={`group cursor-pointer rounded-2xl border-2 border-dashed bg-white p-6 text-center transition-all dark:bg-zinc-900 sm:p-12 ${
               isDragOver
-                ? "border-amber-500 bg-amber-50/40 dark:bg-amber-950/20"
-                : "border-slate-300 dark:border-zinc-700 hover:border-amber-500 dark:hover:border-amber-500"
+                ? "border-amber-500 bg-amber-50/45 ring-4 ring-amber-500/15 dark:bg-amber-950/25"
+                : "border-slate-300 hover:border-amber-500 dark:border-zinc-700 dark:hover:border-amber-500"
             }`}
           >
-            <div className="mx-auto w-14 h-14 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-800/60 flex items-center justify-center text-amber-600 dark:text-amber-400 mb-4 group-hover:scale-105 transition-transform">
-              <Minimize2 className="w-7 h-7" />
+            <div className="mx-auto mb-3 sm:mb-4 flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-2xl border border-amber-200/70 bg-amber-50 text-amber-600 transition-transform group-hover:scale-105 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-400">
+              <Minimize2 className="h-6 w-6 sm:h-7 sm:w-7" />
             </div>
-            <p className="text-base font-bold text-slate-900 dark:text-white">
-              Drop, Browse, or Paste 1 or Multiple Images
+            <p className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+              {isDragOver ? (
+                "Release to start compressing immediately"
+              ) : (
+                <>
+                  <span className="sm:hidden">Upload 1 or Multiple Images</span>
+                  <span className="hidden sm:inline">Drop, Browse, or Paste 1 or Multiple Images</span>
+                </>
+              )}
             </p>
-            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">
-              Supports JPG, PNG, WebP, AVIF · Press{" "}
-              <span className="font-mono font-semibold text-slate-700 dark:text-zinc-300">Ctrl+V</span> to paste · Drop multiple for Batch ZIP
+            <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">
+              Supports JPG, PNG, WebP, AVIF
+              <span className="hidden sm:inline">
+                {" "}· Press{" "}
+                <span className="font-mono font-semibold text-slate-700 dark:text-zinc-300">Ctrl+V</span> to paste · Drop multiple for Batch ZIP
+              </span>
+              <span className="sm:hidden"> · Select multiple for Batch ZIP</span>
             </p>
 
-            <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
-              <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 group-hover:bg-amber-500 text-white text-xs font-bold transition-colors">
-                <Upload className="w-3.5 h-3.5" />
-                Choose Image(s) / फ़ोटो चुनें
+            <div className="mt-4 sm:mt-5 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-center gap-2.5">
+              <span className="inline-flex min-h-[44px] sm:min-h-0 items-center justify-center gap-1.5 rounded-xl bg-amber-600 px-5 py-2.5 text-xs font-bold text-white shadow-xs transition-colors group-hover:bg-amber-700">
+                <Upload className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                Choose Image(s)
               </span>
 
               {currentPassportImage && (
@@ -1070,9 +1135,9 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
                     e.stopPropagation();
                     handleLoadFromPassport();
                   }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 text-xs font-semibold transition-colors cursor-pointer"
+                  className="inline-flex min-h-[44px] sm:min-h-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-800"
                 >
-                  <ImageIcon className="w-3.5 h-3.5 text-amber-600" />
+                  <ImageIcon className="h-4 w-4 sm:h-3.5 sm:w-3.5 text-amber-600" />
                   Use Active Passport Photo
                 </button>
               )}
@@ -1080,17 +1145,17 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
           </div>
 
           {errorMsg && (
-            <div className="px-3.5 py-2.5 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-xs font-medium text-red-700 dark:text-red-300 text-center">
+            <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-center text-xs font-medium text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
               {errorMsg}
             </div>
           )}
 
           {/* Clean unboxed workflow summary */}
-          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] text-slate-500 dark:text-zinc-400">
+          <div className="flex flex-wrap items-center justify-center gap-x-3 sm:gap-x-4 gap-y-1.5 text-[11px] sm:text-xs text-slate-500 dark:text-zinc-400">
             <span>1-Click Presets &amp; Exact KB Target</span>
-            <span aria-hidden="true">·</span>
+            <span className="hidden sm:inline" aria-hidden="true">·</span>
             <span>Batch Queue + ZIP Download</span>
-            <span aria-hidden="true">·</span>
+            <span className="hidden sm:inline" aria-hidden="true">·</span>
             <span>Send to Passport / Secure PDF</span>
           </div>
         </div>
@@ -1242,7 +1307,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
           {/* Format Selector */}
           <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-zinc-800">
             <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-400 block">
-              Output Format / फ़ॉर्मेट
+              Output Format
             </span>
             <div className={`grid gap-1.5 ${avifSupported ? "grid-cols-4" : "grid-cols-3"}`}>
               {(
@@ -1323,7 +1388,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="text-slate-600 dark:text-zinc-400 font-semibold">
-                      Quality / गुणवत्ता
+                      Quality
                     </span>
                     <span className="font-mono font-bold text-amber-600 dark:text-amber-400 tabular-nums">
                       {quality}%
@@ -1410,83 +1475,110 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
             </div>
           )}
 
-          {/* Optional Resize */}
-          <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-zinc-800">
-            <label className="flex items-center justify-between cursor-pointer">
-              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
-                Resize Dimensions / रिसाइज़
+          {/* Collapsible Advanced Resize Dimensions */}
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 dark:border-zinc-800 dark:bg-zinc-950/60 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowAdvancedResize((v) => !v)}
+              aria-expanded={showAdvancedResize}
+              className="flex min-h-[38px] w-full cursor-pointer items-center justify-between gap-2 px-2.5 py-2 text-left transition-colors hover:bg-slate-100/70 dark:hover:bg-zinc-900/70"
+            >
+              <span className="text-[11px] font-bold text-slate-800 dark:text-zinc-200 shrink-0">
+                Advanced Resize
               </span>
-              <input
-                type="checkbox"
-                checked={resizeEnabled}
-                onChange={(e) => {
-                  const checked = e.target.checked;
-                  setResizeEnabled(checked);
-                  if (!checked) {
-                    setTargetWidth(activeItem.width);
-                    setTargetHeight(activeItem.height);
-                  }
-                }}
-                className="w-4 h-4 accent-amber-600 cursor-pointer"
-              />
-            </label>
+              <span className="flex min-w-0 items-center gap-1.5 font-mono text-[10px] font-semibold text-slate-500 dark:text-zinc-400">
+                <span className="truncate">
+                  {resizeEnabled
+                    ? `${targetWidth || activeItem.width}×${targetHeight || activeItem.height}px`
+                    : `Original (${activeItem.width}×${activeItem.height})`}
+                </span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 shrink-0 transition-transform ${
+                    showAdvancedResize ? "rotate-180" : ""
+                  }`}
+                />
+              </span>
+            </button>
 
-            {resizeEnabled && (
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-1.5">
-                  <div className="flex-1">
-                    <label className="text-[10px] text-slate-500 block mb-0.5">Width (px)</label>
-                    <input
-                      type="number"
-                      min={16}
-                      max={8000}
-                      value={targetWidth || ""}
-                      onChange={(e) => handleWidthChange(e.target.value)}
-                      className="w-full px-2 py-1 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 text-xs font-mono font-bold tabular-nums focus:outline-none focus:ring-1 focus:ring-amber-500"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setLockAspect((prev) => !prev)}
-                    title={lockAspect ? "Aspect ratio locked" : "Aspect ratio unlocked"}
-                    className={`mt-4 p-1.5 rounded-lg border cursor-pointer transition-colors ${
-                      lockAspect
-                        ? "border-amber-500/60 bg-amber-50 dark:bg-amber-950/30 text-amber-600 dark:text-amber-400"
-                        : "border-slate-200 dark:border-zinc-700 text-slate-400"
-                    }`}
-                  >
-                    {lockAspect ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-                  </button>
-                  <div className="flex-1">
-                    <label className="text-[10px] text-slate-500 block mb-0.5">Height (px)</label>
-                    <input
-                      type="number"
-                      min={16}
-                      max={8000}
-                      value={targetHeight || ""}
-                      onChange={(e) => handleHeightChange(e.target.value)}
-                      className="w-full px-2 py-1 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 text-xs font-mono font-bold tabular-nums focus:outline-none focus:ring-1 focus:ring-amber-500"
-                    />
-                  </div>
-                </div>
+            {showAdvancedResize && (
+              <div className="space-y-2 border-t border-slate-200/70 px-2.5 pb-2.5 pt-2 dark:border-zinc-800">
+                <label className="flex items-center justify-between cursor-pointer">
+                  <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                    Enable Custom Dimensions
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={resizeEnabled}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setResizeEnabled(checked);
+                      if (!checked) {
+                        setTargetWidth(activeItem.width);
+                        setTargetHeight(activeItem.height);
+                      }
+                    }}
+                    className="w-4 h-4 accent-amber-600 cursor-pointer"
+                  />
+                </label>
 
-                <div className="grid grid-cols-4 gap-1">
-                  {[
-                    { label: "100%", action: () => applyScalePreset({ scale: 1 }) },
-                    { label: "75%", action: () => applyScalePreset({ scale: 0.75 }) },
-                    { label: "50%", action: () => applyScalePreset({ scale: 0.5 }) },
-                    { label: "1280px", action: () => applyScalePreset({ maxEdge: 1280 }) },
-                  ].map((preset) => (
-                    <button
-                      key={preset.label}
-                      type="button"
-                      onClick={preset.action}
-                      className="py-1 rounded-md border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 hover:border-amber-500 text-[10px] font-mono font-semibold text-slate-700 dark:text-zinc-300 cursor-pointer transition-colors"
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
-                </div>
+                {resizeEnabled && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <div className="flex-1">
+                        <label className="text-[10px] text-slate-500 block mb-0.5">Width (px)</label>
+                        <input
+                          type="number"
+                          min={16}
+                          max={8000}
+                          value={targetWidth || ""}
+                          onChange={(e) => handleWidthChange(e.target.value)}
+                          className="w-full px-2 py-1 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-mono font-bold tabular-nums focus:outline-none focus:ring-1 focus:ring-amber-500"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setLockAspect((prev) => !prev)}
+                        title={lockAspect ? "Aspect ratio locked" : "Aspect ratio unlocked"}
+                        className={`mt-4 p-1.5 rounded-lg border cursor-pointer transition-colors ${
+                          lockAspect
+                            ? "border-amber-500/60 bg-amber-50 dark:bg-amber-950/30 text-amber-600 dark:text-amber-400"
+                            : "border-slate-200 dark:border-zinc-700 text-slate-400"
+                        }`}
+                      >
+                        {lockAspect ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                      </button>
+                      <div className="flex-1">
+                        <label className="text-[10px] text-slate-500 block mb-0.5">Height (px)</label>
+                        <input
+                          type="number"
+                          min={16}
+                          max={8000}
+                          value={targetHeight || ""}
+                          onChange={(e) => handleHeightChange(e.target.value)}
+                          className="w-full px-2 py-1 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-mono font-bold tabular-nums focus:outline-none focus:ring-1 focus:ring-amber-500"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-4 gap-1">
+                      {[
+                        { label: "100%", action: () => applyScalePreset({ scale: 1 }) },
+                        { label: "75%", action: () => applyScalePreset({ scale: 0.75 }) },
+                        { label: "50%", action: () => applyScalePreset({ scale: 0.5 }) },
+                        { label: "1280px", action: () => applyScalePreset({ maxEdge: 1280 }) },
+                      ].map((preset) => (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={preset.action}
+                          className="py-1 rounded-md border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:border-amber-500 text-[10px] font-mono font-semibold text-slate-700 dark:text-zinc-300 cursor-pointer transition-colors"
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1506,7 +1598,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
                   setQuality(75);
                   setActivePreset("custom");
                 }}
-                className="w-full py-1 px-2 rounded-lg bg-amber-700 hover:bg-amber-700 text-white text-[11px] font-semibold cursor-pointer transition-colors"
+                className="w-full py-1 px-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-semibold cursor-pointer transition-colors"
               >
                 Auto-Optimize with WebP (75%)
               </button>
@@ -1581,7 +1673,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
               onClick={handleDownloadActive}
               data-tip="Download compressed image (Ctrl+S)"
               data-tip-pos="top"
-              className="flex-1 py-2.5 px-3 bg-amber-700 hover:bg-amber-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+              className="flex-1 py-2.5 px-3 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
             >
               {isEncodingActive ? (
                 <>
@@ -1688,21 +1780,9 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
       {/* RIGHT WORKSPACE: Interactive Split Comparator + Progressive Batch Filmstrip (Pinned on top on mobile) */}
       <div className="order-1 md:order-2 flex-1 min-w-0 min-h-0 h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex flex-col overflow-hidden">
         {/* Stage Header Bar */}
-        <div className="px-3 sm:px-3.5 py-1.5 sm:py-2 border-b border-slate-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 shrink-0">
+        <div className="px-2.5 sm:px-3.5 py-1.5 sm:py-2 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between gap-1.5 sm:gap-2 shrink-0">
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 text-xs">
-            <button
-              type="button"
-              onClick={() => setMobileToolsOpen((v) => !v)}
-              className={`md:hidden px-2 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer ${
-                mobileToolsOpen
-                  ? "bg-amber-600 border-amber-600 text-white"
-                  : "bg-slate-50 dark:bg-zinc-950 border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-200"
-              }`}
-            >
-              {mobileToolsOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
-              <span>{mobileToolsOpen ? "Hide" : "Compress"}</span>
-            </button>
-            <span className="font-bold text-slate-800 dark:text-zinc-100 truncate max-w-[140px] sm:max-w-[180px]">
+            <span className="font-bold text-slate-800 dark:text-zinc-100 truncate max-w-[110px] sm:max-w-[180px]">
               {activeItem.name}
             </span>
             <span className="hidden sm:inline text-slate-300 dark:text-zinc-700" aria-hidden="true">·</span>
@@ -1711,7 +1791,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             {activeItem.exifMetadata && (
               <PhotoMetadataPanel
                 metadata={activeItem.exifMetadata}
@@ -1728,15 +1808,16 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
               onPointerDown={() => setIsHoldingOriginal(true)}
               onPointerUp={() => setIsHoldingOriginal(false)}
               onPointerLeave={() => setIsHoldingOriginal(false)}
-              className={`px-2 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap select-none ${
+              className={`min-h-[32px] sm:min-h-0 px-2 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap select-none ${
                 isHoldingOriginal
-                  ? "border-amber-600 bg-amber-700 text-white"
+                  ? "border-amber-600 bg-amber-600 text-white"
                   : "border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800"
               }`}
               data-tip="Hold (or Spacebar) to see Original"
             >
               <Eye className="w-3.5 h-3.5" />
-              <span>Hold: Original</span>
+              <span className="sm:hidden">Original</span>
+              <span className="hidden sm:inline">Hold: Original</span>
             </button>
 
             {/* Split View Toggle */}
@@ -1744,7 +1825,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
               type="button"
               onClick={() => setSplitView((prev) => !prev)}
               data-tip={splitView ? "Turn Off Split Compare" : "Before / After Split Compare"}
-              className={`px-2 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
+              className={`min-h-[32px] sm:min-h-0 px-2 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
                 splitView
                   ? "border-amber-600 bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300"
                   : "border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800"
@@ -1755,7 +1836,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
             </button>
 
             {/* Zoom Controls */}
-            <div className="flex items-center gap-0.5 bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-lg p-0.5">
+            <div className="hidden sm:flex items-center gap-0.5 bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-lg p-0.5">
               <button
                 type="button"
                 aria-label="Zoom out"
@@ -1798,6 +1879,31 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
           </div>
         </div>
 
+        {/* Dedicated Non-Overlapping Mobile Size Comparison Strip (keeps badges completely clear of the split handle) */}
+        <div className="flex md:hidden items-center justify-between gap-2 px-2.5 py-1.5 border-b border-slate-200/80 dark:border-zinc-800 bg-slate-50/90 dark:bg-zinc-950/70 text-[11px] font-mono tabular-nums shrink-0">
+          <span className="inline-flex items-center gap-1 rounded-md bg-slate-900 dark:bg-zinc-800 px-2 py-0.5 text-white">
+            Orig · {formatBytes(activeItem.sourceBytes)}
+          </span>
+          <span className="inline-flex items-center gap-1 rounded-md bg-amber-600 px-2 py-0.5 text-white font-semibold">
+            {isEncodingActive ? (
+              <>
+                <Loader2 className="w-3 h-3 animate-spin" />
+                <span>Encoding...</span>
+              </>
+            ) : activeResult ? (
+              <span>
+                Out · {formatBytes(activeResult.bytes)} (
+                {savingsPct >= 0
+                  ? `-${savingsPct.toFixed(0)}%`
+                  : `+${Math.abs(savingsPct).toFixed(0)}%`}
+                )
+              </span>
+            ) : (
+              <span>Preparing...</span>
+            )}
+          </span>
+        </div>
+
         {/* Interactive Split-Screen Viewport */}
         <div
           ref={stageRef}
@@ -1815,15 +1921,15 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
             backgroundSize: "16px 16px",
           }}
         >
-          {/* Floating Corner Readouts */}
+          {/* Floating Corner Readouts (Desktop md+ only, raised to z-30 above split line) */}
           {(splitView || isHoldingOriginal) && (
-            <div className="absolute top-3 left-3 z-20 px-2.5 py-1 rounded-lg bg-black/75 text-white text-[11px] font-mono tabular-nums pointer-events-none">
+            <div className="hidden md:block absolute top-3 left-3 z-30 px-2.5 py-1 rounded-lg bg-black/75 text-white text-[11px] font-mono tabular-nums pointer-events-none">
               Original · {formatBytes(activeItem.sourceBytes)}
             </div>
           )}
 
           {!isHoldingOriginal && (
-            <div className="absolute top-3 right-3 z-20 px-2.5 py-1 rounded-lg bg-amber-600/95 text-white text-[11px] font-mono tabular-nums pointer-events-none flex items-center gap-1.5">
+            <div className="hidden md:flex absolute top-3 right-3 z-30 px-2.5 py-1 rounded-lg bg-amber-600/95 text-white text-[11px] font-mono tabular-nums pointer-events-none items-center gap-1.5">
               {isEncodingActive ? (
                 <>
                   <Loader2 className="w-3 h-3 animate-spin" />
@@ -1983,7 +2089,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
                   type="button"
                   disabled={isExportingZip || isBatchRunning}
                   onClick={handleDownloadAllZip}
-                  className="px-2.5 py-1 rounded-lg bg-amber-700 hover:bg-amber-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
+                  className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
                 >
                   {isExportingZip ? (
                     <>
@@ -2084,6 +2190,60 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
             </div>
           </div>
         )}
+        {/* Sticky Mobile Quick-Action Bar (Immediate Settings + Download + Share access without hunting) */}
+        <div className="flex md:hidden items-center gap-1.5 px-2.5 py-2 border-t border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMobileToolsOpen((v) => !v)}
+            className={`min-h-[42px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
+              mobileToolsOpen
+                ? "bg-amber-50 border-amber-500 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+                : "bg-slate-50 dark:bg-zinc-950 border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-200"
+            }`}
+          >
+            {mobileToolsOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <Sliders className="w-3.5 h-3.5 text-amber-600" />}
+            <span>{mobileToolsOpen ? "Hide" : "Settings"}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={!activeResult || isEncodingActive}
+            onClick={handleDownloadActive}
+            className="flex-1 min-h-[42px] px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 shadow-xs min-w-0"
+          >
+            {isEncodingActive ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                <span>Compressing...</span>
+              </>
+            ) : (
+              <>
+                <Download className="w-4 h-4 shrink-0" />
+                <span className="truncate">
+                  Download {activeResult ? formatBytes(activeResult.bytes) : "Image"}
+                </span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            disabled={!activeResult || isEncodingActive}
+            onClick={() => {
+              if (!activeResult || !activeItem) return;
+              const base = activeItem.name.replace(/\.[^.]+$/, "");
+              shareOrDownloadBlob(
+                activeResult.blob,
+                `${base}_${Math.round(activeResult.bytes / 1024)}KB.${activeResult.extension}`,
+                "Compressed Photo"
+              );
+            }}
+            aria-label="Share compressed image"
+            className="min-h-[42px] min-w-[42px] rounded-xl border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 text-slate-700 dark:text-zinc-200 flex items-center justify-center cursor-pointer disabled:opacity-50 shrink-0"
+          >
+            <Share2 className="w-4 h-4" />
+          </button>
+        </div>
       </div>
     </div>
   );
