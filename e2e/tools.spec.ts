@@ -5,7 +5,7 @@ const TOOLS = [
   { slug: "pdf", marker: /Edit, Merge, Split, Compress/i },
   { slug: "id-scan", marker: /CR80 PVC Card/i },
   { slug: "compress", marker: /Exact MB to KB Optimizer/i },
-  { slug: "image-studio", marker: /Generate & Retouch Studio Graphics/i },
+  { slug: "image-studio", marker: /Generate & Retouch Studio Portraits/i },
 ];
 
 for (const tool of TOOLS) {

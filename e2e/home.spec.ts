@@ -22,7 +22,7 @@ test.describe("home hub", () => {
     const errors = trackPageErrors(page);
     await page.goto("/");
 
-    await expect(page).toHaveTitle(/Passport Photo Maker/i);
+    await expect(page).toHaveTitle(/Sunil Xerox Studio/i);
     await expect(page.getByText("Photo, PDF & ID Print Studio")).toBeVisible();
     await expect(page.getByText(/Passport Photo/i).first()).toBeVisible();
     await expect(page.locator("#root")).not.toBeEmpty();

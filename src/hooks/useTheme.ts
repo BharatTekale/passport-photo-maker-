@@ -19,7 +19,8 @@ export function useTheme() {
     }
     const themeMeta = document.querySelector('meta[name="theme-color"]');
     if (themeMeta) {
-      themeMeta.setAttribute("content", theme === "dark" ? "#09090b" : "#ffffff");
+      // Installed PWA window title bar stays brand yellow in both themes.
+      themeMeta.setAttribute("content", "#fbbf24");
     }
     try {
       window.localStorage.setItem("studio-theme", theme);

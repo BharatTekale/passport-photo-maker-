@@ -83,7 +83,18 @@ test("2-step 1-click print preview, header re-entry, border options & multi-phot
   await expect(page.getByText(/A6 Landscape/i)).toBeVisible({ timeout: 45_000 });
   await expect(page.getByText(/Grid 4×2/i)).toBeVisible();
   await expect(page.getByText(/8 Photos/i)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Smart Auto background" })).toHaveText(
+
+  // Backdrop smart auto + border controls live in the Sheet Settings popover
+  const previewPanel = page.locator("#print-layout-component");
+  const sheetSettingsBtn = previewPanel
+    .getByRole("button", { name: /^Settings\b/i })
+    .first();
+  const sheetSettingsDialog = page.getByRole("dialog", {
+    name: "Sheet formatting and printer settings",
+  });
+  await sheetSettingsBtn.click();
+  await expect(sheetSettingsDialog).toBeVisible();
+  await expect(sheetSettingsDialog.getByRole("button", { name: "Smart Auto background" })).toHaveText(
     /Auto \(Red\)/i
   );
   // 192x192 low-res source triggers Tier 1 Auto-HD badge & >= 600x771 upscaling
@@ -113,17 +124,17 @@ test("2-step 1-click print preview, header re-entry, border options & multi-phot
   expect(firstCell!.b).toBeLessThan(80);
 
   // Border group supports Off / 1px / 2px
-  const borderGroup = page.getByRole("group", { name: "Photo outline border" });
+  const borderGroup = sheetSettingsDialog.getByRole("group", { name: "Photo outline border" });
   await borderGroup.getByRole("button", { name: "1px" }).click();
   await expect(borderGroup.getByRole("button", { name: "1px" })).toHaveAttribute("aria-pressed", "true");
   await borderGroup.getByRole("button", { name: "2px" }).click();
   await expect(borderGroup.getByRole("button", { name: "2px" })).toHaveAttribute("aria-pressed", "true");
 
   // Custom paper size reveals inline W x H inputs
-  await page.getByRole("button", { name: "Custom", exact: true }).click();
+  await previewPanel.getByRole("button", { name: "Custom", exact: true }).click();
   await expect(page.getByRole("spinbutton", { name: "Custom paper width mm" })).toBeVisible();
   await expect(page.getByRole("spinbutton", { name: "Custom paper height mm" })).toBeVisible();
-  await page.getByRole("button", { name: "A6", exact: true }).click();
+  await previewPanel.getByRole("button", { name: "A6", exact: true }).click();
 
   // Header Step 2 re-entry must preserve flattened Studio Red backdrop
   await page.getByRole("button", { name: /Back to Crop/i }).click();
@@ -139,14 +150,14 @@ test("2-step 1-click print preview, header re-entry, border options & multi-phot
   await page
     .locator('#print-layout-component input[type="file"]')
     .setInputFiles("public/pwa-192x192.png");
-  const dialog = page.getByRole("dialog", { name: /Quick crop photo/i });
+  const dialog = page.getByRole("dialog", { name: /Crop and add photo to print sheet/i });
   await expect(dialog).toBeVisible({ timeout: 10_000 });
   // Large split-pane crop editor: Free Crop default + frame toolbar + pipeline controls.
   await expect(dialog.getByRole("button", { name: "Free Crop" })).toHaveAttribute(
     "aria-pressed",
     "true"
   );
-  await expect(dialog.getByRole("button", { name: /Rotate \+90°/ })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "+90°" })).toBeVisible();
   await expect(dialog.getByRole("slider", { name: "Quick crop zoom" })).toBeVisible();
   await expect(dialog.getByRole("button", { name: /Auto Split 4\+4/ })).toHaveAttribute(
     "aria-pressed",
@@ -194,7 +205,10 @@ test("2-step 1-click print preview, header re-entry, border options & multi-phot
     "false"
   );
   await page.getByRole("button", { name: /1-Click Print Preview/i }).first().click();
-  await expect(borderGroup.getByRole("button", { name: "Off" })).toHaveAttribute(
+  await expect(page.getByText(/A6 Landscape/i)).toBeVisible({ timeout: 45_000 });
+  await sheetSettingsBtn.click();
+  await expect(sheetSettingsDialog).toBeVisible();
+  await expect(sheetSettingsDialog.getByRole("group", { name: "Photo outline border" }).getByRole("button", { name: "Off" })).toHaveAttribute(
     "aria-pressed",
     "true"
   );
@@ -411,15 +425,24 @@ test("print studio modal shows Paper Type & .bat Print Bridge download even when
   const modal = page.getByRole("dialog", { name: /Print Studio/i });
   await expect(modal).toBeVisible({ timeout: 15_000 });
 
-  await expect(modal.getByText(/Bridge Offline/i)).toBeVisible();
+  await expect(modal.locator("#print-studio-printer-select")).toBeVisible();
+  await expect(modal.locator("#print-studio-printer-select")).toHaveValue("epson-ecotank");
+  // Offline shop-profile fallback lets users pick a printer family and reveal the .bat bridge setup
+  await modal.getByRole("button", { name: "USB Bridge" }).click();
+  await expect(modal.getByText(/Optional Windows USB Bridge/i)).toBeVisible();
   await expect(modal.getByRole("button", { name: /Download Windows Print Bridge/i })).toBeVisible();
-  await expect(modal.getByRole("button", { name: "Glossy Photo" })).toBeVisible();
+  await expect(modal.getByRole("button", { name: "Glossy Photo" })).toHaveAttribute(
+    "aria-pressed",
+    "true"
+  );
   await expect(modal.getByRole("button", { name: /^Matte$/ })).toBeVisible();
   await expect(modal.getByRole("button", { name: /^Plain$/ })).toBeVisible();
+  await expect(modal.getByRole("button", { name: "PVC / Dragon" })).toBeVisible();
   await expect(modal.locator("#print-studio-media-select")).toBeVisible();
   await expect(modal.locator("#print-studio-source-select")).toBeVisible();
+  await expect(modal.locator("#print-studio-media-select")).toHaveValue("Epson Premium Glossy");
   await expect(
-    modal.locator('#print-studio-media-select option[value="HP Glossy Brochure"]')
+    modal.locator('#print-studio-media-select option[value="Epson Premium Glossy"]')
   ).toHaveCount(1);
   await expect(modal.getByRole("button", { name: /Print via Browser/i })).toBeVisible();
 

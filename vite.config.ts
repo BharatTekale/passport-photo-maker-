@@ -52,7 +52,7 @@ export default defineConfig(({ command }) => {
           name: 'Sunil Xerox Studio',
           short_name: 'Sunil Xerox',
           description: 'Professional passport photo maker with AI background removal, Govt form KB compressor, 300 DPI print sheets, and offline e-Aadhaar PDF signature studio.',
-          theme_color: '#ffffff',
+          theme_color: '#fbbf24',
           background_color: '#ffffff',
           display: 'standalone',
           start_url: '/',

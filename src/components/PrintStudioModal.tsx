@@ -384,6 +384,8 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
 
   const wasOpenRef = useRef<boolean>(false);
+  const selectedPrinter =
+    printers.find((p) => p.name === selectedPrinterName) || initialPrinter || null;
 
   // Initialize modal controls once each time the dialog opens
   useEffect(() => {
@@ -403,13 +405,33 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
     setCutMarks(initialCutMarks);
     setBorderless(initialBorderless);
     setMirrorHorizontal(initialMirrorHorizontal);
-    if (initialPaperTypePreset) {
-      setPaperTypePreset(initialPaperTypePreset);
-    } else if (savedPreset?.paperTypePreset) {
-      setPaperTypePreset(savedPreset.paperTypePreset);
+    setShowBridgeSetup(false);
+    const nextOpenPreset = initialPaperTypePreset ?? savedPreset?.paperTypePreset;
+    if (nextOpenPreset) {
+      setPaperTypePreset(nextOpenPreset);
     }
+    const nextOpenProfileId = savedPreset?.printerProfileId || selectedPrinterProfileId;
     if (savedPreset?.printerProfileId) {
       setSelectedPrinterProfileId(savedPreset.printerProfileId);
+    }
+    // Offline/fallback mode has no Windows driver media list, so "Glossy" etc.
+    // from mount-time defaults would not match any option in the profile media select.
+    const openPrinter = selectedPrinter || initialPrinter;
+    const openUsesDriverMedia = Boolean(
+      bridgeConnected && openPrinter && openPrinter.mediaTypes.length > 0
+    );
+    if (!openUsesDriverMedia) {
+      const openProfile =
+        bridgeConnected && openPrinter
+          ? detectPrinterFamilyProfile(openPrinter.name)
+          : getShopPrinterProfile(nextOpenProfileId);
+      const openPreset: PrintMediaPresetId =
+        nextOpenPreset && nextOpenPreset !== "custom"
+          ? nextOpenPreset
+          : paperTypePreset === "custom"
+          ? "glossy"
+          : paperTypePreset;
+      setDriverMediaType(openProfile.driverMediaNames[openPreset]);
     }
     if (savedPreset?.scaleMode) {
       setScaleMode(savedPreset.scaleMode);
@@ -427,6 +449,11 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
     initialPaperTypePreset,
     savedPreset,
     sheetPages.length,
+    selectedPrinter,
+    selectedPrinterProfileId,
+    bridgeConnected,
+    initialPrinter,
+    paperTypePreset,
   ]);
 
   // Sync printer selection when modal opens or printer inventory refreshes
@@ -487,8 +514,6 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
     return () => window.removeEventListener("keydown", onKey);
   }, [isOpen, isSubmitting, onClose]);
 
-  const selectedPrinter =
-    printers.find((p) => p.name === selectedPrinterName) || initialPrinter || null;
   const activePrinterProfile = useMemo(
     () =>
       bridgeConnected && selectedPrinter
@@ -500,10 +525,18 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
   const driverMediaTypes = selectedPrinter?.mediaTypes || [];
   const isUsingDriverMedia = bridgeConnected && driverMediaTypes.length > 0;
   const profileFallbackMediaTypes = useMemo(() => {
-    const base = activePrinterProfile.availableMedia.map((mId) => ({
-      name: activePrinterProfile.driverMediaNames[mId],
-      displayName: `${activePrinterProfile.driverMediaNames[mId]} (${PAPER_MEDIA_SPECS[mId].gsmRange})`,
-    }));
+    const presetOrder: PrintMediaPresetId[] = ["glossy", "matte", "plain", "pvc"];
+    const seenNames = new Set<string>();
+    const base: Array<{ name: string; displayName: string }> = [];
+    for (const mId of presetOrder) {
+      const mediaName = activePrinterProfile.driverMediaNames[mId];
+      if (!mediaName || seenNames.has(mediaName)) continue;
+      seenNames.add(mediaName);
+      base.push({
+        name: mediaName,
+        displayName: `${mediaName} (${PAPER_MEDIA_SPECS[mId].gsmRange})`,
+      });
+    }
     return base.length > 0 ? base : UNIVERSAL_FALLBACK_MEDIA_TYPES;
   }, [activePrinterProfile]);
 

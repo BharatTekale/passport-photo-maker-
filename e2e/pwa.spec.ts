@@ -38,6 +38,25 @@ test("manifest is installable and declares icons + shortcuts", async ({ request 
   expect((manifest.shortcuts ?? []).length).toBeGreaterThanOrEqual(3);
 });
 
+test("installed app title bar theme color stays brand yellow in light and dark themes", async ({
+  page,
+  request,
+}) => {
+  const res = await request.get("/manifest.webmanifest");
+  expect(res.status()).toBe(200);
+  const manifest = await res.json();
+  expect(manifest.theme_color).toBe("#fbbf24");
+
+  await page.goto("/");
+  const themeMeta = page.locator('meta[name="theme-color"]');
+  await expect(themeMeta).toHaveAttribute("content", "#fbbf24");
+
+  await page.evaluate(() => window.localStorage.setItem("studio-theme", "dark"));
+  await page.reload();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  await expect(themeMeta).toHaveAttribute("content", "#fbbf24");
+});
+
 test("favicon.ico is a real icon so Windows shortcuts get an app icon", async ({ request }) => {
   // Regression guard: /favicon.ico used to fall through to the SPA and answer
   // 200 + text/html, which makes Windows/Chrome cache a broken icon.

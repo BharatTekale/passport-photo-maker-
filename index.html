@@ -51,7 +51,7 @@
         ]
       }
     </script>
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="theme-color" content="#fbbf24" />
     <script>
       (function () {
         try {
@@ -62,15 +62,17 @@
           if (isDark) {
             document.documentElement.classList.add("dark");
           }
+          // Keep the installed app title bar (minimize/maximize/close strip) brand yellow
+          // in both light and dark themes instead of reverting to white/zinc.
           var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute("content", isDark ? "#09090b" : "#ffffff");
+          if (meta) meta.setAttribute("content", "#fbbf24");
         } catch (e) {}
       })();
     </script>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="PhotoStudio" />
+    <meta name="apple-mobile-web-app-title" content="Sunil Xerox" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2" />
     <!-- Windows desktop shortcuts / Start Menu tiles need a real .ico; the ?v=
          suffix busts the browser + Windows shell icon cache after an icon change. -->
