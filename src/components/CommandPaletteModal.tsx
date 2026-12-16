@@ -25,6 +25,7 @@ import {
   History,
 } from "lucide-react";
 import type { StudioLaunchTarget } from "./StudioHomeHub";
+import { Modal } from "./ui/Modal";
 import { listReprintJobs, type LocalReprintJob } from "../utils/draftStorage";
 import { formatReprintAgo, formatReprintBytes, printReprintJob } from "../utils/reprintActions";
 
@@ -291,8 +292,6 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     if (!open) return;
     setQuery("");
     setSelectedIndex(0);
-    const id = window.setTimeout(() => inputRef.current?.focus(), 10);
-    return () => window.clearTimeout(id);
   }, [open]);
 
   useEffect(() => {
@@ -308,10 +307,10 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
-      } else if (e.key === "ArrowDown") {
+      if (e.defaultPrevented) return;
+      const target = e.target as HTMLElement | null;
+      const isSearchInput = target === inputRef.current;
+      if (e.key === "ArrowDown") {
         e.preventDefault();
         setSelectedIndex((prev) => (filtered.length > 0 ? (prev + 1) % filtered.length : 0));
       } else if (e.key === "ArrowUp") {
@@ -319,44 +318,43 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         setSelectedIndex((prev) =>
           filtered.length > 0 ? (prev - 1 + filtered.length) % filtered.length : 0
         );
-      } else if (e.key === "Enter" && filtered[selectedIndex]) {
+      } else if (e.key === "Enter" && isSearchInput && filtered[selectedIndex]) {
         e.preventDefault();
         filtered[selectedIndex].onSelect();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, filtered, selectedIndex, onClose]);
+  }, [open, filtered, selectedIndex]);
 
   if (!open) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/60 px-4 pt-[10vh] backdrop-blur-xs"
-      onClick={onClose}
+    <Modal
+      open={open}
+      onClose={onClose}
+      label="Quick Tool Switcher"
+      initialFocus={inputRef}
+      overlayClassName="items-start justify-center bg-slate-950/60 px-4 pt-[10vh] backdrop-blur-xs"
+      panelClassName="studio-enter w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-900"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Quick Tool Switcher"
-        className="studio-enter w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-900"
-        onClick={(e) => e.stopPropagation()}
-      >
         <div className="flex items-center gap-2.5 border-b border-slate-100 px-4 py-3 dark:border-zinc-800">
-          <Search className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <Search className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
           <input
             ref={inputRef}
             type="text"
+            aria-label="Search tools and shortcuts"
+            autoComplete="off"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search tools, PDF, Passport, Aadhaar..."
-            className="flex-1 bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-zinc-100 dark:placeholder:text-zinc-500"
+            className="min-h-[36px] flex-1 rounded-lg bg-transparent px-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus-visible:ring-offset-1 dark:focus-visible:ring-offset-zinc-900"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery("")}
-              className="cursor-pointer rounded-md px-2 py-1 text-[11px] font-medium text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+              className="min-h-[36px] cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
             >
               Clear
             </button>
@@ -365,7 +363,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close command palette"
-            className="flex min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 cursor-pointer items-center justify-center rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+            className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 sm:h-9 sm:w-9 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
           >
             <X className="h-4 w-4" />
           </button>
@@ -373,7 +371,11 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
 
         <div className="max-h-[58vh] overflow-y-auto p-2">
           {filtered.length === 0 ? (
-            <div className="py-10 text-center text-xs text-slate-500 dark:text-zinc-400">
+            <div
+              role="status"
+              aria-live="polite"
+              className="py-10 text-center text-xs text-slate-500 dark:text-zinc-400"
+            >
               No matching tool found for "{query}".
             </div>
           ) : (
@@ -411,7 +413,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                       <div
                         className={`shrink-0 rounded-lg p-1.5 transition-colors ${
                           isSelected
-                            ? "bg-amber-600 text-white"
+                            ? "bg-amber-700 text-white"
                             : "bg-slate-100 text-slate-600 dark:bg-zinc-800 dark:text-zinc-400"
                         }`}
                       >
@@ -438,7 +440,6 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           <span>↑↓ Navigate · Enter Open · Esc Close</span>
           <span className="font-mono tabular-nums">{filtered.length} commands</span>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 };

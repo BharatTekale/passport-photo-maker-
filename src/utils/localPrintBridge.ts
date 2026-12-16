@@ -10,6 +10,63 @@ import {
   type ShopPrinterProfileId,
 } from "./printMediaProfiles";
 
+export const PRINT_BRIDGE_TOKEN_STORAGE_KEY = "sunil_xerox_print_bridge_token_v1";
+export const PRINT_BRIDGE_TOKEN_HEADER = "X-Print-Bridge-Token";
+export const PRINT_BRIDGE_CLIENT_HEADER = "X-Print-Bridge-Client";
+export const PRINT_BRIDGE_CLIENT_ID = "sunil-xerox-studio";
+
+function safeLocalStorage(): Storage | null {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) return window.localStorage;
+    if (typeof globalThis !== "undefined" && "localStorage" in globalThis) {
+      return (globalThis as unknown as { localStorage?: Storage }).localStorage ?? null;
+    }
+  } catch {
+    // Restricted storage environment
+  }
+  return null;
+}
+
+function generateBridgePairingToken(): string {
+  const bytes = new Uint8Array(24);
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Per-browser pairing token shared with the downloaded Windows Print Bridge .bat.
+ * The bridge rejects requests that do not present this token, preventing other
+ * sites or scripts from driving the local print spooler.
+ */
+export function getOrCreatePrintBridgeToken(): string {
+  const storage = safeLocalStorage();
+  if (storage) {
+    try {
+      const existing = storage.getItem(PRINT_BRIDGE_TOKEN_STORAGE_KEY);
+      if (existing && /^[a-f0-9]{32,128}$/i.test(existing)) return existing;
+      const token = generateBridgePairingToken();
+      storage.setItem(PRINT_BRIDGE_TOKEN_STORAGE_KEY, token);
+      return token;
+    } catch {
+      // Fall through to an ephemeral token when storage is unavailable.
+    }
+  }
+  return generateBridgePairingToken();
+}
+
+function getPrintBridgeClientHeaders(): Record<string, string> {
+  return {
+    [PRINT_BRIDGE_TOKEN_HEADER]: getOrCreatePrintBridgeToken(),
+    [PRINT_BRIDGE_CLIENT_HEADER]: PRINT_BRIDGE_CLIENT_ID,
+  };
+}
+
 export interface WindowsPrinterCapabilityOption {
   name: string;
   displayName: string;
@@ -547,6 +604,7 @@ async function fetchPrintersFromBase(
     const prefix = baseUrl ? baseUrl.replace(/\/+$/, "") : "";
     const res = await fetch(`${prefix}/api/print/printers`, {
       method: "GET",
+      headers: getPrintBridgeClientHeaders(),
       cache: "no-store",
       signal: controller.signal,
     });
@@ -648,7 +706,7 @@ export async function openPrinterDriverProperties(
   const prefix = baseUrl ? baseUrl.replace(/\/+$/, "") : "";
   const res = await fetch(`${prefix}/api/print/open-driver-properties`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...getPrintBridgeClientHeaders() },
     body: JSON.stringify({ printerName }),
   });
   if (!res.ok) {
@@ -673,7 +731,7 @@ export async function executeNativePrintJob(
   try {
     const res = await fetch(`${prefix}/api/print/execute`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...getPrintBridgeClientHeaders() },
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
@@ -967,7 +1025,11 @@ export async function printSheetsViaBrowserFallback(options: {
  * starts the Local Windows Print Bridge on http://127.0.0.1:3100 using PowerShell -Sta
  * + .NET System.Printing / WPF FixedDocument for exact 100%-scale Glossy/Photo/Matte printing.
  */
-export function generateWindowsPrintBridgeBat(): string {
+export function generateWindowsPrintBridgeBat(pairingToken?: string): string {
+  const bridgeToken =
+    pairingToken && /^[a-zA-Z0-9_-]{16,128}$/.test(pairingToken)
+      ? pairingToken
+      : getOrCreatePrintBridgeToken();
   const lines = [
     "@echo off",
     "title Sunil Xerox Studio - Windows Print Bridge (Port 3100)",
@@ -989,9 +1051,11 @@ export function generateWindowsPrintBridgeBat(): string {
     "Add-Type -AssemblyName WindowsBase",
     "",
     "$port = 3100",
+    "$bridgeToken = '" + bridgeToken + "'",
     "$listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $port)",
     "$listener.Start()",
     "Write-Host \"[READY] Windows Print Bridge active at http://127.0.0.1:$port\" -ForegroundColor Green",
+    "Write-Host \"[SECURE] Pairing token enabled for https://sunilxerox.onrender.com and local Studio tabs.\" -ForegroundColor DarkGreen",
     "Write-Host \"Now click 'Retry Connection' or 'Print Now' in the browser.\" -ForegroundColor Cyan",
     "",
     "function Get-PrintersPayload {",
@@ -1171,13 +1235,12 @@ export function generateWindowsPrintBridgeBat(): string {
     "function Test-AllowedOrigin([string]$orig) {",
     "  if ([string]::IsNullOrEmpty($orig)) { return $true }",
     "  if ($orig -match '^https?://(localhost|127\\.0\\.0\\.1)(:\\d+)?$') { return $true }",
-    "  if ($orig -match '^https://[a-z0-9-]+\\.onrender\\.com$') { return $true }",
-    "  if ($orig -match '^https://[a-z0-9.-]+\\.run\\.app$') { return $true }",
+    "  if ($orig -eq 'https://sunilxerox.onrender.com') { return $true }",
     "  return $false",
     "}",
     "",
     "function Send-Resp($stream, [int]$code, [string]$reason, [string]$ct, [byte[]]$body, [string]$origin) {",
-    "  $hdr = \"HTTP/1.1 $code $reason`r`nAccess-Control-Allow-Origin: $origin`r`nVary: Origin`r`nAccess-Control-Allow-Methods: GET, POST, OPTIONS`r`nAccess-Control-Allow-Headers: Content-Type`r`nAccess-Control-Allow-Private-Network: true`r`nCache-Control: no-store`r`nContent-Type: $ct`r`nContent-Length: $($body.Length)`r`nConnection: close`r`n`r`n\"",
+    "  $hdr = \"HTTP/1.1 $code $reason`r`nAccess-Control-Allow-Origin: $origin`r`nVary: Origin`r`nAccess-Control-Allow-Methods: GET, POST, OPTIONS`r`nAccess-Control-Allow-Headers: Content-Type, X-Print-Bridge-Token, X-Print-Bridge-Client`r`nAccess-Control-Allow-Private-Network: true`r`nCache-Control: no-store`r`nContent-Type: $ct`r`nContent-Length: $($body.Length)`r`nConnection: close`r`n`r`n\"",
     "  $hb = [System.Text.Encoding]::ASCII.GetBytes($hdr)",
     "  $stream.Write($hb, 0, $hb.Length)",
     "  if ($body.Length -gt 0) { $stream.Write($body, 0, $body.Length) }",
@@ -1200,10 +1263,11 @@ export function generateWindowsPrintBridgeBat(): string {
     "    $hText = [System.Text.Encoding]::ASCII.GetString($all, 0, $headerEnd)",
     "    $hLines = $hText -split \"`r`n\"",
     "    $req = $hLines[0] -split ' '; $method = $req[0].ToUpper(); $path = ($req[1] -split '\\?')[0].ToLower()",
-    "    $cLen = 0; $orig = ''",
-    "    foreach ($hl in $hLines) { if ($hl -match '^Content-Length:\\s*(\\d+)') { $cLen = [int]$matches[1] }; if ($hl -match '^Origin:\\s*(.+)$') { $orig = $matches[1].Trim() } }",
+    "    $cLen = 0; $orig = ''; $reqToken = ''",
+    "    foreach ($hl in $hLines) { if ($hl -match '^Content-Length:\\s*(\\d+)') { $cLen = [int]$matches[1] }; if ($hl -match '^Origin:\\s*(.+)$') { $orig = $matches[1].Trim() }; if ($hl -match '^X-Print-Bridge-Token:\\s*(.+)$') { $reqToken = $matches[1].Trim() } }",
     "    if (-not (Test-AllowedOrigin $orig)) { Send-Resp $stream 403 'Forbidden' 'application/json' ([System.Text.Encoding]::UTF8.GetBytes('{\"error\":\"Origin denied\"}')) 'null'; $client.Close(); continue }",
-    "    $cors = if ($orig) { $orig } else { '*' }",
+    "    if ($method -ne 'OPTIONS' -and $reqToken -ne $bridgeToken) { Send-Resp $stream 403 'Forbidden' 'application/json' ([System.Text.Encoding]::UTF8.GetBytes('{\"error\":\"Print bridge pairing token missing or invalid. Download the Setup .bat again from the app.\"}')) 'null'; $client.Close(); continue }",
+    "    $cors = if ($orig) { $orig } else { 'https://sunilxerox.onrender.com' }",
     "    $bStart = $headerEnd + 4; $bodyText = ''",
     "    if ($cLen -gt 0) {",
     "      while (($ms.Length - $bStart) -lt $cLen) { $r = $stream.Read($buf, 0, $buf.Length); if ($r -le 0) { break }; $ms.Write($buf, 0, $r) }",
@@ -1232,7 +1296,7 @@ export function generateWindowsPrintBridgeBat(): string {
     "    } else { Send-Resp $stream 404 'Not Found' 'application/json' ([System.Text.Encoding]::UTF8.GetBytes('{\"error\":\"Not found\"}')) $cors }",
     "  } catch {",
     "    $err = (@{ error = $_.Exception.Message } | ConvertTo-Json -Compress)",
-    "    try { Send-Resp $client.GetStream() 500 'Error' 'application/json' ([System.Text.Encoding]::UTF8.GetBytes($err)) '*' } catch {}",
+    "    try { Send-Resp $client.GetStream() 500 'Error' 'application/json' ([System.Text.Encoding]::UTF8.GetBytes($err)) 'https://sunilxerox.onrender.com' } catch {}",
     "  } finally { $client.Close() }",
     "}",
   ];

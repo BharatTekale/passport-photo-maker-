@@ -919,7 +919,7 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
             }`}
             title="Smart Dress-Aware auto background colour"
           >
-            <span className="inline-flex items-center gap-1 text-[10.5px] font-bold">
+            <span className="inline-flex items-center gap-1 text-[11px] font-bold">
               {bgMode === "auto" ? (
                 <Check className="h-3 w-3 shrink-0" />
               ) : (
@@ -927,7 +927,7 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
               )}
               Auto
             </span>
-            <span className="w-full truncate text-center text-[9px] opacity-80">
+            <span className="w-full truncate text-center text-[11px] opacity-80">
               Smart auto
             </span>
           </button>
@@ -957,7 +957,7 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
                 >
                   {active && <Check className="h-3 w-3 text-white drop-shadow" />}
                 </span>
-                <span className="truncate text-[9px] font-semibold text-slate-600 dark:text-zinc-300">
+                <span className="truncate text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
                   {option.short}
                 </span>
               </button>
@@ -986,7 +986,7 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
                 <Check className="h-3 w-3 text-white drop-shadow" />
               )}
             </span>
-            <span className="truncate text-[9px] font-semibold text-slate-600 dark:text-zinc-300">
+            <span className="truncate text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
               Custom
             </span>
             <input
@@ -1002,7 +1002,7 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
             />
           </label>
         </div>
-        <p className="mt-1 text-[10px] text-slate-500 dark:text-zinc-500">
+        <p className="mt-1 text-[11px] text-slate-500 dark:text-zinc-500">
           {bgMode === "auto"
             ? "Smart dress-aware colour is picked automatically."
             : "Manual backdrop override for this photo."}
@@ -1116,7 +1116,7 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
                 type="button"
                 onClick={() => setCopiesChoice(option.key)}
                 aria-pressed={active}
-                className={`rounded-lg border px-2.5 py-1.5 text-[10.5px] font-bold cursor-pointer transition-colors ${
+                className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-bold cursor-pointer transition-colors ${
                   active
                     ? "border-orange-500 bg-orange-500 text-white"
                     : "border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
@@ -1156,17 +1156,17 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
               <h2 className="truncate text-[14px] font-extrabold text-slate-900 dark:text-white sm:text-[15px]">
                 Crop &amp; Ready
               </h2>
-              <span className="shrink-0 rounded-md border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+              <span className="shrink-0 rounded-md border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-bold text-amber-700 dark:text-amber-300">
                 Photo #{nextPhotoNumber}
               </span>
               {queueRemaining > 1 && (
-                <span className="shrink-0 text-[10px] font-semibold text-slate-500 dark:text-zinc-400">
+                <span className="shrink-0 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
                   1 of {queueRemaining}
                 </span>
               )}
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              <span className="hidden rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[10.5px] tabular-nums text-slate-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300 sm:inline-flex">
+              <span className="hidden rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[11px] tabular-nums text-slate-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300 sm:inline-flex">
                 {targetDims.width} × {targetDims.height} px • ~{targetDpi} DPI
               </span>
               <button
@@ -1316,7 +1316,7 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
                   type="button"
                   onClick={() => void handleAdd()}
                   disabled={preparing || previewLoading || !crop}
-                  className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition-colors hover:bg-amber-500 disabled:opacity-70 cursor-pointer md:hidden"
+                  className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-amber-700 px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition-colors hover:bg-amber-800 disabled:opacity-70 cursor-pointer md:hidden"
                 >
                   {preparing ? (
                     <>
@@ -1349,7 +1349,7 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
                 type="button"
                 onClick={() => void handleAdd()}
                 disabled={preparing || previewLoading || !crop}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition-colors hover:bg-amber-500 disabled:opacity-70 cursor-pointer"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-700 px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition-colors hover:bg-amber-800 disabled:opacity-70 cursor-pointer"
               >
                 {preparing ? (
                   <>
@@ -1363,7 +1363,7 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
                   </>
                 )}
               </button>
-              <p className="mt-1 text-center text-[9.5px] text-slate-400 dark:text-zinc-500">
+              <p className="mt-1 text-center text-[11px] text-slate-400 dark:text-zinc-500">
                 Press Enter to add · Esc to cancel
               </p>
             </div>
@@ -1389,7 +1389,7 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setMobileToolsOpen(false)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[10.5px] font-bold text-slate-600 dark:border-zinc-700 dark:text-zinc-300 cursor-pointer"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-bold text-slate-600 dark:border-zinc-700 dark:text-zinc-300 cursor-pointer"
                   >
                     <ChevronDown className="h-3.5 w-3.5" />
                     <span>Hide</span>
@@ -1418,7 +1418,7 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
             }`}
           >
             <Crop className="mb-0.5 h-4 w-4" />
-            <span className="text-[10px] font-bold leading-none">1. Crop</span>
+            <span className="text-[11px] font-bold leading-none">1. Crop</span>
           </button>
 
           <button
@@ -1427,7 +1427,7 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
             className="flex flex-col items-center justify-center rounded-lg py-1.5 text-slate-500 transition-colors hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200 cursor-pointer"
           >
             <Printer className="mb-0.5 h-4 w-4" />
-            <span className="text-[10px] font-bold leading-none">2. Print</span>
+            <span className="text-[11px] font-bold leading-none">2. Print</span>
           </button>
 
           <button
@@ -1445,7 +1445,7 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
             ) : (
               <ChevronUp className="mb-0.5 h-4 w-4" />
             )}
-            <span className="text-[10px] font-bold leading-none">
+            <span className="text-[11px] font-bold leading-none">
               {mobileToolsOpen ? "Hide" : "Tools"}
             </span>
           </button>

@@ -82,7 +82,7 @@ function ToggleSwitch({
             {label}
           </span>
           {hint && (
-            <span className="block truncate text-[10px] text-slate-500 dark:text-zinc-400">
+            <span className="block truncate text-[11px] text-slate-500 dark:text-zinc-400">
               {hint}
             </span>
           )}
@@ -183,7 +183,7 @@ export function QuickReadySidebar({
           <span className="text-xs font-bold text-slate-800 dark:text-zinc-100">
             1. Crop &amp; Ready
           </span>
-          <span className="font-mono text-[10.5px] text-slate-500 tabular-nums dark:text-zinc-400">
+          <span className="font-mono text-[11px] text-slate-500 tabular-nums dark:text-zinc-400">
             {widthMm}×{heightMm} mm
           </span>
         </div>
@@ -203,11 +203,11 @@ export function QuickReadySidebar({
           <h2 className="text-sm font-extrabold tracking-tight text-slate-900 dark:text-white">
             1. Crop &amp; Ready
           </h2>
-          <span className="font-mono text-[10.5px] font-semibold text-amber-700 tabular-nums dark:text-amber-400">
+          <span className="font-mono text-[11px] font-semibold text-amber-700 tabular-nums dark:text-amber-400">
             300 DPI
           </span>
         </div>
-        <p className="mt-1 font-mono text-[10.5px] text-slate-500 tabular-nums dark:text-zinc-400">
+        <p className="mt-1 font-mono text-[11px] text-slate-500 tabular-nums dark:text-zinc-400">
           {widthMm}×{heightMm} mm · {pxW}×{pxH} px
         </p>
       </div>
@@ -231,7 +231,7 @@ export function QuickReadySidebar({
               aria-label="Smart Auto background"
               aria-pressed={bgAutoMode}
               title="Automatically choose contrasting Studio Blue or Red from outfit colour"
-              className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-[10.5px] font-bold transition-all ${
+              className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-bold transition-all ${
                 bgAutoMode
                   ? "border-amber-500 bg-amber-50 text-amber-800 ring-1 ring-amber-500/20 dark:bg-amber-950/40 dark:text-amber-200"
                   : "border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-400 dark:hover:border-zinc-600"
@@ -277,7 +277,7 @@ export function QuickReadySidebar({
                       />
                     )}
                   </span>
-                  <span className="text-[10px] font-semibold text-slate-600 dark:text-zinc-400">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-400">
                     {color.label}
                   </span>
                 </button>
@@ -311,7 +311,7 @@ export function QuickReadySidebar({
                   className="absolute inset-0 cursor-pointer opacity-0"
                 />
               </span>
-              <span className="text-[10px] font-semibold text-slate-600 dark:text-zinc-400">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-400">
                 Custom
               </span>
             </label>
@@ -383,9 +383,9 @@ export function QuickReadySidebar({
                     key={tab.id}
                     type="button"
                     onClick={() => selectTab(tab.id)}
-                    className={`cursor-pointer whitespace-nowrap rounded-lg px-1 py-1.5 text-[10.5px] font-bold transition-colors ${
+                    className={`cursor-pointer whitespace-nowrap rounded-lg px-1 py-1.5 text-[11px] font-bold transition-colors ${
                       advancedTab === tab.id
-                        ? "bg-amber-600 text-white shadow-xs"
+                        ? "bg-amber-700 text-white shadow-xs"
                         : "text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100"
                     }`}
                   >
@@ -400,7 +400,7 @@ export function QuickReadySidebar({
                 {advancedTab === "adjust" && advancedPanels.adjust}
               </div>
 
-              <p className="text-[10px] leading-snug text-slate-500 dark:text-zinc-400">
+              <p className="text-[11px] leading-snug text-slate-500 dark:text-zinc-400">
                 Manual brushes, defringe and colour grading run 100% offline.
               </p>
             </div>
@@ -414,7 +414,7 @@ export function QuickReadySidebar({
           type="button"
           onClick={onOneClickPrintPreview}
           disabled={isAiLoading}
-          className="flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-amber-600 px-3 py-2.5 text-[13px] font-bold text-white shadow-xs transition-all hover:bg-amber-700 active:scale-[0.99] disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:focus-within:ring-offset-zinc-900"
+          className="flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-amber-700 px-3 py-2.5 text-[13px] font-bold text-white shadow-xs transition-all hover:bg-amber-800 active:scale-[0.99] disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:focus-within:ring-offset-zinc-900"
         >
           {isAiLoading && <Loader2 className="h-4 w-4 animate-spin" />}
           <span>

@@ -137,7 +137,7 @@ export function CropControlsPanel({
                       <div className="space-y-3">
                         <div className="p-2.5 rounded-xl bg-amber-50/80 dark:bg-amber-950/25 border border-amber-200/80 dark:border-amber-800/50 text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
                           <p className="font-bold mb-0.5">Full Image Mouse Crop / माउस से क्रॉप करें</p>
-                          <p className="text-[10.5px] opacity-90">
+                          <p className="text-[11px] opacity-90">
                             पूरी फोटो पर कहीं भी माउस खींचकर नया बॉक्स बनाएं, या कोनों से रीसाइज़ करके <strong>Apply Crop</strong> दबाएं।
                           </p>
                         </div>
@@ -308,7 +308,7 @@ export function CropControlsPanel({
                         </span>
                       </button>
                       {faceCenterNotice && (
-                        <p className="text-[10.5px] text-emerald-700 dark:text-emerald-400 font-medium text-center">
+                        <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium text-center">
                           {faceCenterNotice}
                         </p>
                       )}
@@ -440,7 +440,7 @@ export function CropControlsPanel({
                           <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                           Auto Photo Enhance (HD)
                         </span>
-                        <span className="text-[10px] font-medium text-slate-500 dark:text-zinc-400">
+                        <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
                           Offline · Instant
                         </span>
                       </div>
@@ -450,7 +450,7 @@ export function CropControlsPanel({
                         onClick={() => setAutoEnhance((prev) => !prev)}
                         className={`w-full py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-between cursor-pointer transition-colors border ${
                           autoEnhance
-                            ? "bg-emerald-600 hover:bg-emerald-500 border-emerald-600 text-white"
+                            ? "bg-emerald-700 hover:bg-emerald-800 border-emerald-700 text-white"
                             : "bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 border-slate-200 dark:border-zinc-800 text-slate-700 dark:text-zinc-200"
                         }`}
                       >
@@ -458,7 +458,7 @@ export function CropControlsPanel({
                           <Sparkles className="w-3.5 h-3.5 shrink-0" />
                           <span>{autoEnhance ? "HD Deblur & Clarity Active" : "1-Click Auto Enhance & Fix Blur"}</span>
                         </span>
-                        <span className="font-mono text-[10px] font-bold uppercase tracking-wider">
+                        <span className="font-mono text-[11px] font-bold uppercase tracking-wider">
                           {autoEnhance ? "ON" : "OFF"}
                         </span>
                       </button>
@@ -479,7 +479,7 @@ export function CropControlsPanel({
                                 setEnhanceMode(m.id);
                                 setAutoEnhance(true);
                               }}
-                              className={`py-1.5 px-1.5 rounded-lg border text-[10px] font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+                              className={`py-1.5 px-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap ${
                                 isActive
                                   ? "border-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
                                   : "border-slate-200 dark:border-zinc-800 bg-slate-50/50 dark:bg-zinc-950 text-slate-600 dark:text-zinc-400 hover:border-slate-300 dark:hover:border-zinc-700"
@@ -553,14 +553,14 @@ export function CropControlsPanel({
                       {aiFallbackNotice?.kind === "enhance" && (
                         <div
                           role="status"
-                          className="studio-enter p-2.5 pr-7 relative bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800/60 rounded-lg text-[10px] text-amber-900 dark:text-amber-200 font-medium leading-snug space-y-1.5"
+                          className="studio-enter p-2.5 pr-7 relative bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800/60 rounded-lg text-[11px] text-amber-900 dark:text-amber-200 font-medium leading-snug space-y-1.5"
                         >
                           <p>{aiFallbackNotice.message}</p>
                           <button
                             type="button"
                             disabled={isAiLoading}
                             onClick={handleAiStudioEnhance}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-[10px] font-bold cursor-pointer transition-colors"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer transition-colors"
                           >
                             <RotateCcw className="w-2.5 h-2.5" />
                             Retry AI
@@ -577,13 +577,13 @@ export function CropControlsPanel({
                         </div>
                       )}
                       {aiError && (
-                        <div className="studio-enter p-2 pr-6 relative bg-red-50 dark:bg-red-950/25 border border-red-200 dark:border-red-900/40 rounded-lg text-[10px] text-red-600 dark:text-red-400 font-medium leading-snug space-y-1.5">
+                        <div className="studio-enter p-2 pr-6 relative bg-red-50 dark:bg-red-950/25 border border-red-200 dark:border-red-900/40 rounded-lg text-[11px] text-red-600 dark:text-red-400 font-medium leading-snug space-y-1.5">
                           <p>{aiError}</p>
                           <button
                             type="button"
                             disabled={isAiLoading}
                             onClick={handleAiStudioEnhance}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-[10px] font-bold cursor-pointer transition-colors"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer transition-colors"
                           >
                             <RotateCcw className="w-2.5 h-2.5" />
                             Retry AI

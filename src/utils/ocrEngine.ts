@@ -203,6 +203,11 @@ export async function runAiHdOcr(
     : imageDataUrl;
 
   throwIfAborted(opts.signal);
+  if (typeof payloadImage === "string" && payloadImage.length > 28 * 1024 * 1024) {
+    throw new Error(
+      "Page image is too large for AI HD OCR (maximum about 21 MB). Use Offline OCR or resize the scan and try again."
+    );
+  }
   const res = await fetch("/api/gemini/ocr", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

@@ -364,21 +364,22 @@ export function selectReprintIdsToPrune(
   return sortedNewestFirst.slice(safeKeep).map((r) => r.id);
 }
 
+function isIndexedDbAvailable(): boolean {
+  return typeof indexedDB !== "undefined";
+}
+
 async function deleteReprintJobRaw(id: string): Promise<void> {
-  try {
-    await withDraftsDb(
-      (db) =>
-        new Promise<void>((resolve, reject) => {
-          const tx = db.transaction(REPRINT_STORE, "readwrite");
-          tx.objectStore(REPRINT_STORE).delete(id);
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error);
-          tx.onabort = () => reject(tx.error || new Error("IndexedDB reprint delete aborted"));
-        })
-    );
-  } catch {
-    // ignore
-  }
+  if (!isIndexedDbAvailable()) return;
+  await withDraftsDb(
+    (db) =>
+      new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(REPRINT_STORE, "readwrite");
+        tx.objectStore(REPRINT_STORE).delete(id);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error || new Error("IndexedDB reprint delete failed"));
+        tx.onabort = () => reject(tx.error || new Error("IndexedDB reprint delete aborted"));
+      })
+  );
 }
 
 export async function saveReprintJob(
@@ -484,18 +485,18 @@ export async function deleteReprintJob(id: string): Promise<void> {
 export async function clearAllReprintJobs(): Promise<void> {
   reprintWriteEpoch += 1;
   try {
-    await withDraftsDb(
-      (db) =>
-        new Promise<void>((resolve, reject) => {
-          const tx = db.transaction(REPRINT_STORE, "readwrite");
-          tx.objectStore(REPRINT_STORE).clear();
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error);
-          tx.onabort = () => reject(tx.error || new Error("IndexedDB reprint clear aborted"));
-        })
-    );
-  } catch {
-    // ignore
+    if (isIndexedDbAvailable()) {
+      await withDraftsDb(
+        (db) =>
+          new Promise<void>((resolve, reject) => {
+            const tx = db.transaction(REPRINT_STORE, "readwrite");
+            tx.objectStore(REPRINT_STORE).clear();
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error || new Error("IndexedDB reprint clear failed"));
+            tx.onabort = () => reject(tx.error || new Error("IndexedDB reprint clear aborted"));
+          })
+      );
+    }
   } finally {
     reprintWriteEpoch += 1;
     dispatchStudioEvent(REPRINT_EVENT);
@@ -510,24 +511,24 @@ export async function clearAllWorkspaceDrafts(): Promise<void> {
     keyWriteEpochs[key] += 1;
   }
   wipeInFlightCount += 1;
-  clearDismissedDraftRecord();
-  // Broadcast immediately so active components cancel any pending debounce timers right away.
-  dispatchStudioEvent(DRAFT_WIPE_CUSTOM_EVENT);
 
   try {
-    await withDraftsDb(
-      (db) =>
-        new Promise<void>((resolve, reject) => {
-          const tx = db.transaction([STORE_NAME, REPRINT_STORE], "readwrite");
-          tx.objectStore(STORE_NAME).clear();
-          tx.objectStore(REPRINT_STORE).clear();
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error);
-          tx.onabort = () => reject(tx.error || new Error("IndexedDB clear aborted"));
-        })
-    );
-  } catch {
-    // ignore
+    if (isIndexedDbAvailable()) {
+      await withDraftsDb(
+        (db) =>
+          new Promise<void>((resolve, reject) => {
+            const tx = db.transaction([STORE_NAME, REPRINT_STORE], "readwrite");
+            tx.objectStore(STORE_NAME).clear();
+            tx.objectStore(REPRINT_STORE).clear();
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error || new Error("IndexedDB clear failed"));
+            tx.onabort = () => reject(tx.error || new Error("IndexedDB clear aborted"));
+          })
+      );
+    }
+    // Only clear dismissal markers and broadcast the wipe once storage deletion succeeded.
+    clearDismissedDraftRecord();
+    dispatchStudioEvent(DRAFT_WIPE_CUSTOM_EVENT);
   } finally {
     wipeInFlightCount = Math.max(0, wipeInFlightCount - 1);
     globalWriteEpoch += 1;
@@ -536,7 +537,6 @@ export async function clearAllWorkspaceDrafts(): Promise<void> {
       keyWriteEpochs[key] += 1;
     }
     dispatchStudioEvent(REPRINT_EVENT);
-    dispatchStudioEvent(DRAFT_WIPE_CUSTOM_EVENT);
     dispatchStudioEvent(DRAFT_SYNC_CUSTOM_EVENT);
   }
 }

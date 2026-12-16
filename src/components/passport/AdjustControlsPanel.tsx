@@ -43,7 +43,7 @@ export function AdjustControlsPanel({
                           onClick={() => setAutoEnhance((prev) => !prev)}
                           className={`py-2 px-2 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap border ${
                             autoEnhance
-                              ? "bg-emerald-600 hover:bg-emerald-500 border-emerald-600 text-white"
+                              ? "bg-emerald-700 hover:bg-emerald-800 border-emerald-700 text-white"
                               : "bg-emerald-50/70 hover:bg-emerald-100/80 dark:bg-emerald-950/30 dark:hover:bg-emerald-950/50 border-emerald-300/70 dark:border-emerald-800/70 text-emerald-700 dark:text-emerald-300"
                           }`}
                         >
@@ -64,14 +64,14 @@ export function AdjustControlsPanel({
                       {aiFallbackNotice?.kind === "enhance" && (
                         <div
                           role="status"
-                          className="studio-enter p-2.5 pr-7 relative bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800/60 rounded-lg text-[10px] text-amber-900 dark:text-amber-200 font-medium leading-snug space-y-1.5"
+                          className="studio-enter p-2.5 pr-7 relative bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800/60 rounded-lg text-[11px] text-amber-900 dark:text-amber-200 font-medium leading-snug space-y-1.5"
                         >
                           <p>{aiFallbackNotice.message}</p>
                           <button
                             type="button"
                             disabled={isAiLoading}
                             onClick={handleAiStudioEnhance}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-[10px] font-bold cursor-pointer transition-colors"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer transition-colors"
                           >
                             <RotateCcw className="w-2.5 h-2.5" />
                             Retry AI
@@ -88,13 +88,13 @@ export function AdjustControlsPanel({
                         </div>
                       )}
                       {aiError && (
-                        <div className="studio-enter p-2 pr-6 relative bg-red-50 dark:bg-red-950/25 border border-red-200 dark:border-red-900/40 rounded-lg text-[10px] text-red-600 dark:text-red-400 font-medium leading-snug space-y-1.5">
+                        <div className="studio-enter p-2 pr-6 relative bg-red-50 dark:bg-red-950/25 border border-red-200 dark:border-red-900/40 rounded-lg text-[11px] text-red-600 dark:text-red-400 font-medium leading-snug space-y-1.5">
                           <p>{aiError}</p>
                           <button
                             type="button"
                             disabled={isAiLoading}
                             onClick={handleAiStudioEnhance}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-[10px] font-bold cursor-pointer transition-colors"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer transition-colors"
                           >
                             <RotateCcw className="w-2.5 h-2.5" />
                             Retry AI
@@ -140,7 +140,7 @@ export function AdjustControlsPanel({
                               onChange={(e) =>
                                 setNameDateStrip((prev) => ({ ...prev, name: e.target.value }))
                               }
-                              className="w-full px-2 py-1.5 border border-slate-200 dark:border-zinc-700 rounded-lg bg-slate-50 dark:bg-zinc-950 text-[11px] font-semibold uppercase text-slate-800 dark:text-zinc-100 outline-none focus:border-amber-500"
+                              className="w-full px-2 py-1.5 border border-slate-200 dark:border-zinc-700 rounded-lg bg-slate-50 dark:bg-zinc-950 text-[11px] font-semibold uppercase text-slate-800 dark:text-zinc-100 outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus:border-amber-500"
                             />
                             <input
                               type="text"
@@ -149,11 +149,11 @@ export function AdjustControlsPanel({
                               onChange={(e) =>
                                 setNameDateStrip((prev) => ({ ...prev, date: e.target.value }))
                               }
-                              className="w-full px-2 py-1.5 border border-slate-200 dark:border-zinc-700 rounded-lg bg-slate-50 dark:bg-zinc-950 text-[11px] font-mono font-bold text-slate-800 dark:text-zinc-100 outline-none focus:border-amber-500"
+                              className="w-full px-2 py-1.5 border border-slate-200 dark:border-zinc-700 rounded-lg bg-slate-50 dark:bg-zinc-950 text-[11px] font-mono font-bold text-slate-800 dark:text-zinc-100 outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus:border-amber-500"
                             />
                           </div>
                           <div className="flex items-center justify-between">
-                            <label className="flex items-center gap-1.5 cursor-pointer select-none text-[10px] font-medium text-slate-600 dark:text-zinc-400">
+                            <label className="flex items-center gap-1.5 cursor-pointer select-none text-[11px] font-medium text-slate-600 dark:text-zinc-400">
                               <input
                                 type="checkbox"
                                 checked={nameDateStrip.showDatePrefix}
@@ -172,7 +172,7 @@ export function AdjustControlsPanel({
                               onClick={() =>
                                 setNameDateStrip((prev) => ({ ...prev, date: getTodayDDMMYYYY() }))
                               }
-                              className="text-[10px] font-semibold text-amber-600 hover:text-amber-500 cursor-pointer"
+                              className="text-[11px] font-semibold text-amber-600 hover:text-amber-500 cursor-pointer"
                             >
                               Use Today
                             </button>

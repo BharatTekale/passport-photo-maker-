@@ -106,7 +106,7 @@ export const FilterControls: React.FC<FilterControlsProps> = ({ filters, onChang
                 onClick={() => onChangeFilters({ ...p.filters })}
                 className={`py-1.5 px-2 text-center rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap truncate ${
                   isSelected
-                    ? "bg-amber-700 text-white border-amber-600"
+                    ? "bg-amber-700 text-white border-amber-700"
                     : "bg-slate-50 dark:bg-zinc-950 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-zinc-800 hover:border-slate-300 dark:hover:border-zinc-700"
                 }`}
               >

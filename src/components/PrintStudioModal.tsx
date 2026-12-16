@@ -4,6 +4,7 @@
  */
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Modal } from "./ui/Modal";
 import {
   Printer,
   Settings,
@@ -49,6 +50,7 @@ import {
   type ShopPrintPreset,
   type WindowsPrinterInfo,
   generateWindowsPrintBridgeBat,
+  getOrCreatePrintBridgeToken,
   hasDriverMediaSupport,
   inferPaperPresetFromMedia,
   matchDriverMediaType,
@@ -184,7 +186,7 @@ const HorizontalMmRuler: React.FC<{
 
   return (
     <div
-      className="relative h-5 shrink-0 select-none bg-slate-200/80 dark:bg-[#141414] border-b border-slate-300 dark:border-zinc-800 font-mono text-[9px] text-slate-500 dark:text-zinc-500"
+      className="relative h-5 shrink-0 select-none bg-slate-200/80 dark:bg-zinc-950 border-b border-slate-300 dark:border-zinc-800 font-mono text-[11px] text-slate-700 dark:text-zinc-300"
       style={{ width: `${widthPx}px` }}
       aria-hidden="true"
     >
@@ -210,7 +212,7 @@ const HorizontalMmRuler: React.FC<{
           )}
         </div>
       ))}
-      <span className="absolute top-0.5 right-0 text-[9px] font-semibold text-slate-600 dark:text-zinc-400 leading-none tabular-nums">
+      <span className="absolute top-0.5 right-0 text-[11px] font-semibold text-slate-600 dark:text-zinc-400 leading-none tabular-nums">
         {safeMm} mm
       </span>
     </div>
@@ -239,7 +241,7 @@ const VerticalMmRuler: React.FC<{
 
   return (
     <div
-      className="relative w-6 shrink-0 select-none bg-slate-200/80 dark:bg-[#141414] border-r border-slate-300 dark:border-zinc-800 font-mono text-[9px] text-slate-500 dark:text-zinc-500"
+      className="relative w-6 shrink-0 select-none bg-slate-200/80 dark:bg-zinc-950 border-r border-slate-300 dark:border-zinc-800 font-mono text-[11px] text-slate-700 dark:text-zinc-300"
       style={{ height: `${heightPx}px` }}
       aria-hidden="true"
     >
@@ -266,7 +268,7 @@ const VerticalMmRuler: React.FC<{
         </div>
       ))}
       <span
-        className="absolute bottom-0.5 left-0.5 text-[8.5px] font-semibold text-slate-600 dark:text-zinc-400 leading-none tabular-nums"
+        className="absolute bottom-0.5 left-0.5 text-[11px] font-semibold text-slate-600 dark:text-zinc-400 leading-none tabular-nums"
         style={{ writingMode: "vertical-rl", transform: "rotate(180deg)" }}
       >
         {safeMm} mm
@@ -500,19 +502,6 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
     ro.observe(el);
     return () => ro.disconnect();
   }, [isOpen]);
-
-  // Escape key closes modal when not actively printing
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !isSubmitting) {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [isOpen, isSubmitting, onClose]);
 
   const activePrinterProfile = useMemo(
     () =>
@@ -910,7 +899,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
       : activePrinterProfile.shortName;
 
   const handleDownloadBridgeBat = () => {
-    const batContent = generateWindowsPrintBridgeBat();
+    const batContent = generateWindowsPrintBridgeBat(getOrCreatePrintBridgeToken());
     const blob = new Blob([batContent], { type: "application/x-bat" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -981,23 +970,20 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
   const safeMarginInsetY = (activePrinterProfile.safeMarginMm / effectiveHeightMm) * 100;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-1.5 sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="print-studio-modal-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !isSubmitting) onClose();
-      }}
+    <Modal
+      open={isOpen}
+      onClose={onClose}
+      canClose={!isSubmitting}
+      labelledBy="print-studio-modal-title"
+      initialFocus="panel"
+      overlayClassName="items-center justify-center bg-slate-950/75 p-1.5 backdrop-blur-xs sm:p-4"
+      panelStyle={{ width: "min(96vw, 1220px)" }}
+      panelClassName="mx-auto max-h-[94dvh] flex flex-col rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 shadow-2xl overflow-hidden text-slate-900 dark:text-zinc-100"
     >
-      <div
-        style={{ width: "min(96vw, 1220px)" }}
-        className="mx-auto max-h-[94dvh] flex flex-col rounded-2xl bg-white dark:bg-[#171717] border border-slate-200 dark:border-zinc-800 shadow-2xl overflow-hidden text-slate-900 dark:text-zinc-100"
-      >
         {/* Top Header Bar */}
-        <div className="px-3 sm:px-4 py-2.5 border-b border-slate-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50 dark:bg-[#1C1C1C] shrink-0">
+        <div className="px-3 sm:px-4 py-2.5 border-b border-slate-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50 dark:bg-zinc-900 shrink-0">
           <div className="order-1 flex-1 lg:flex-initial flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-[#F97316]/15 border border-[#F97316]/40 text-[#F97316] flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
               <Printer className="w-4 h-4" />
             </div>
             <div className="min-w-0">
@@ -1036,10 +1022,10 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                   type="button"
                   aria-pressed={active}
                   onClick={() => handleApplyShopPreset(preset.id)}
-                  className={`h-7 sm:h-8 px-2.5 sm:px-3 rounded-lg border text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 transition-all cursor-pointer ${
+                  className={`min-h-[44px] sm:min-h-[32px] px-2.5 sm:px-3 rounded-lg border text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 transition-all cursor-pointer ${
                     active
-                      ? "bg-[#F97316] border-[#F97316] text-white shadow-sm"
-                      : "bg-white dark:bg-[#242424] border-slate-300 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800"
+                      ? "bg-amber-700 border-amber-700 text-white shadow-sm"
+                      : "bg-white dark:bg-zinc-800 border-slate-300 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800"
                   }`}
                 >
                   {active && <Check className="w-3 h-3 shrink-0" />}
@@ -1054,7 +1040,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
             disabled={isSubmitting}
             onClick={onClose}
             aria-label="Close Print Studio"
-            className="order-2 lg:order-3 shrink-0 w-8 h-8 rounded-full border border-slate-200 dark:border-zinc-700/80 bg-white dark:bg-[#242424] flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-40"
+            className="order-2 lg:order-3 shrink-0 w-11 h-11 lg:w-9 lg:h-9 rounded-full border border-slate-200 dark:border-zinc-700/80 bg-white dark:bg-zinc-800 flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-40"
           >
             <X className="w-4 h-4" />
           </button>
@@ -1066,15 +1052,15 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
           className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[52%_48%]"
         >
           {/* LEFT PANE (52%) */}
-          <div className="bg-slate-100 dark:bg-[#121212] border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-zinc-800 flex flex-col min-h-[340px] lg:min-h-0">
+          <div className="bg-slate-100 dark:bg-zinc-950 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-zinc-800 flex flex-col min-h-[340px] lg:min-h-0">
             {/* Top Preview Bar */}
-            <div className="px-3.5 py-2 border-b border-slate-200/80 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 bg-white/70 dark:bg-[#171717] shrink-0">
+            <div className="px-3.5 py-2 border-b border-slate-200/80 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 bg-white/70 dark:bg-zinc-900 shrink-0">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-semibold text-slate-700 dark:text-zinc-200">
                   Live Print Preview
                 </span>
                 {isRegeneratingPages && (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#F97316]" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-700 dark:text-amber-400" />
                 )}
               </div>
 
@@ -1087,7 +1073,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                 ].map((badge, i) => (
                   <span
                     key={`${i}-${badge}`}
-                    className="px-2 py-0.5 rounded bg-slate-100 dark:bg-[#232323] border border-slate-200 dark:border-zinc-700/80 text-[10.5px] font-medium font-mono tabular-nums text-slate-700 dark:text-zinc-300"
+                    className="px-2 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700/80 text-[11px] font-medium font-mono tabular-nums text-slate-700 dark:text-zinc-300"
                   >
                     {badge}
                   </span>
@@ -1109,7 +1095,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                 {/* Top Ruler Row */}
                 <div className="flex items-end">
                   <div
-                    className="w-6 h-5 shrink-0 bg-slate-200/80 dark:bg-[#141414] border-r border-b border-slate-300 dark:border-zinc-800 flex items-center justify-center text-[8px] font-mono text-slate-500 dark:text-zinc-500"
+                    className="w-6 h-5 shrink-0 bg-slate-200/80 dark:bg-zinc-950 border-r border-b border-slate-300 dark:border-zinc-800 flex items-center justify-center text-[11px] font-mono text-slate-700 dark:text-zinc-300"
                     aria-hidden="true"
                   >
                     mm
@@ -1160,7 +1146,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                     {mirrorHorizontal && (
                       <span
                         data-testid="print-mirror-active-badge"
-                        className="pointer-events-none absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-violet-600/90 text-[9px] font-bold text-white shadow-xs"
+                        className="pointer-events-none absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-violet-600/90 text-[11px] font-bold text-white shadow-xs"
                       >
                         MIRRORED (PVC)
                       </span>
@@ -1170,7 +1156,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                     {showSafeMargin && (
                       <div
                         data-testid="print-safe-margin-guide"
-                        className="pointer-events-none absolute border border-dashed border-[#F97316]/85 bg-transparent"
+                        className="pointer-events-none absolute border border-dashed border-amber-500/85 bg-transparent"
                         style={{
                           left: `${safeMarginInsetX}%`,
                           right: `${safeMarginInsetX}%`,
@@ -1179,7 +1165,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                         }}
                         aria-hidden="true"
                       >
-                        <span className="absolute top-0.5 left-1 px-1 rounded bg-[#F97316]/90 text-[8px] font-mono font-bold text-white leading-tight">
+                        <span className="absolute top-0.5 left-1 px-1 rounded bg-amber-700/95 text-[11px] font-mono font-bold text-white leading-tight">
                           {activePrinterProfile.safeMarginMm}mm Safe Margin
                         </span>
                       </div>
@@ -1195,7 +1181,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                     disabled={safePreviewIdx <= 0}
                     onClick={() => setPreviewIdx((p) => Math.max(0, p - 1))}
                     aria-label="Previous sheet preview"
-                    className="p-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 disabled:opacity-30 cursor-pointer"
+                    className="inline-flex h-11 w-11 sm:h-6 sm:w-6 items-center justify-center p-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 disabled:opacity-30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                   >
                     <ChevronLeft className="w-3.5 h-3.5" />
                   </button>
@@ -1209,7 +1195,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                       setPreviewIdx((p) => Math.min(sheetPages.length - 1, p + 1))
                     }
                     aria-label="Next sheet preview"
-                    className="p-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 disabled:opacity-30 cursor-pointer"
+                    className="inline-flex h-11 w-11 sm:h-6 sm:w-6 items-center justify-center p-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 disabled:opacity-30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                   >
                     <ChevronRight className="w-3.5 h-3.5" />
                   </button>
@@ -1218,16 +1204,16 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
             </div>
 
             {/* Bottom Preview Toolbar (Single Compact Row) */}
-            <div className="px-3 py-2 border-t border-slate-200/80 dark:border-zinc-800 bg-white/80 dark:bg-[#171717] flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
+            <div className="px-3 py-2 border-t border-slate-200/80 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900 flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <button
                   type="button"
                   onClick={() => setPreviewZoomMode("fit")}
                   aria-pressed={previewZoomMode === "fit"}
-                  className={`h-6 px-2 rounded border text-[10.5px] font-semibold cursor-pointer ${
+                  className={`min-h-[44px] sm:min-h-[24px] px-2 rounded border text-[11px] font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                     previewZoomMode === "fit"
                       ? "bg-slate-800 dark:bg-zinc-700 border-slate-700 dark:border-zinc-600 text-white"
-                      : "bg-white dark:bg-[#222222] border-slate-300 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800"
+                      : "bg-white dark:bg-zinc-800 border-slate-300 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800"
                   }`}
                 >
                   Fit
@@ -1239,16 +1225,16 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                     setPreviewZoomPct(100);
                   }}
                   aria-pressed={previewZoomMode === "custom" && previewZoomPct === 100}
-                  className={`h-6 px-2 rounded border text-[10.5px] font-mono font-semibold cursor-pointer ${
+                  className={`min-h-[44px] sm:min-h-[24px] px-2 rounded border text-[11px] font-mono font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                     previewZoomMode === "custom" && previewZoomPct === 100
                       ? "bg-slate-800 dark:bg-zinc-700 border-slate-700 dark:border-zinc-600 text-white"
-                      : "bg-white dark:bg-[#222222] border-slate-300 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800"
+                      : "bg-white dark:bg-zinc-800 border-slate-300 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800"
                   }`}
                 >
                   100%
                 </button>
 
-                <div className="inline-flex items-center gap-1 px-1.5 h-6 rounded border border-slate-200 dark:border-zinc-700/80 bg-white dark:bg-[#222222]">
+                <div className="inline-flex items-center gap-1 px-1.5 min-h-[44px] sm:min-h-[24px] rounded border border-slate-200 dark:border-zinc-700/80 bg-white dark:bg-zinc-800">
                   <button
                     type="button"
                     aria-label="Zoom out print preview"
@@ -1256,7 +1242,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                       setPreviewZoomMode("custom");
                       setPreviewZoomPct((z) => Math.max(50, z - 15));
                     }}
-                    className="text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                    className="inline-flex h-11 w-11 sm:h-7 sm:w-7 items-center justify-center rounded text-slate-700 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                   >
                     <ZoomOut className="w-3 h-3" />
                   </button>
@@ -1271,7 +1257,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                       setPreviewZoomMode("custom");
                       setPreviewZoomPct(Number(e.target.value));
                     }}
-                    className="w-16 accent-[#F97316] cursor-pointer h-1"
+                    className="w-16 accent-amber-600 cursor-pointer h-1"
                   />
                   <button
                     type="button"
@@ -1280,7 +1266,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                       setPreviewZoomMode("custom");
                       setPreviewZoomPct((z) => Math.min(200, z + 15));
                     }}
-                    className="text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                    className="inline-flex h-11 w-11 sm:h-7 sm:w-7 items-center justify-center rounded text-slate-700 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                   >
                     <ZoomIn className="w-3 h-3" />
                   </button>
@@ -1290,10 +1276,10 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                   type="button"
                   aria-pressed={cutMarks}
                   onClick={handleCutMarksToggle}
-                  className={`h-6 px-2 rounded border text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                  className={`min-h-[44px] sm:min-h-[24px] px-2 rounded border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                     cutMarks
-                      ? "bg-[#F97316] border-[#F97316] text-white"
-                      : "bg-white dark:bg-[#222222] border-slate-300 dark:border-zinc-700 text-slate-600 dark:text-zinc-400"
+                      ? "bg-amber-700 border-amber-700 text-white"
+                      : "bg-white dark:bg-zinc-800 border-slate-300 dark:border-zinc-700 text-slate-600 dark:text-zinc-400"
                   }`}
                 >
                   <Scissors className="w-3 h-3 shrink-0" />
@@ -1305,12 +1291,12 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                   role="switch"
                   aria-checked={showSafeMargin}
                   onClick={() => setShowSafeMargin((s) => !s)}
-                  className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-slate-700 dark:text-zinc-300 cursor-pointer"
+                  className="inline-flex min-h-[44px] sm:min-h-0 items-center gap-1.5 text-[11px] font-medium text-slate-700 dark:text-zinc-300 cursor-pointer"
                 >
                   <span
                     className={`w-6 h-3.5 rounded-full relative transition-colors ${
                       showSafeMargin
-                        ? "bg-[#F97316]"
+                        ? "bg-amber-700"
                         : "bg-slate-300 dark:bg-zinc-700"
                     }`}
                   >
@@ -1324,7 +1310,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                 </button>
               </div>
 
-              <span className="text-[10.5px] font-mono tabular-nums text-slate-500 dark:text-zinc-400 ml-auto">
+              <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-zinc-400 ml-auto">
                 {effectiveShortName} ({Math.round(effectiveWidthMm)}×{Math.round(effectiveHeightMm)} mm) •{" "}
                 {photoSizeLabel} • {totalPhotosCount} Photos ({sheetsCount}{" "}
                 {sheetsCount === 1 ? "Sheet" : "Sheets"})
@@ -1333,13 +1319,13 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
           </div>
 
           {/* RIGHT PANE (48%): 6-Section Print Controls */}
-          <div className="p-3.5 sm:p-4 bg-white dark:bg-[#1C1C1C] flex flex-col justify-between gap-2.5 overflow-y-auto">
+          <div className="p-3.5 sm:p-4 bg-white dark:bg-zinc-900 flex flex-col justify-between gap-2.5 overflow-y-auto">
             <div className="space-y-2.5">
               {/* 1. SELECT PC PRINTER */}
               <div className="space-y-1">
                 <label
                   htmlFor="print-studio-printer-select"
-                  className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400"
                 >
                   1. SELECT PC PRINTER
                 </label>
@@ -1351,7 +1337,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                         id="print-studio-printer-select"
                         value={selectedPrinter?.name || ""}
                         onChange={(e) => handlePrinterChange(e.target.value)}
-                        className="w-full h-9 pl-3 pr-24 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-[#121212] text-xs font-semibold text-slate-900 dark:text-zinc-100 outline-none focus:border-[#F97316] cursor-pointer truncate"
+                        className="w-full h-9 pl-3 pr-24 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 text-xs font-semibold text-slate-900 dark:text-zinc-100 outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus:border-amber-700 cursor-pointer truncate"
                       >
                         {printers.map((p) => (
                           <option key={p.name} value={p.name}>
@@ -1367,7 +1353,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
 
                       {selectedPrinter && (
                         <span
-                          className={`pointer-events-none absolute right-6 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 text-[10.5px] font-bold ${
+                          className={`pointer-events-none absolute right-6 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 text-[11px] font-bold ${
                             selectedPrinter.isOffline ||
                             selectedPrinter.isPaperOut ||
                             selectedPrinter.hasError
@@ -1395,7 +1381,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                       disabled={isRefreshing || isSubmitting}
                       title="Refresh installed printers"
                       aria-label="Refresh printers"
-                      className="h-9 w-9 shrink-0 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-[#242424] hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-300 flex items-center justify-center cursor-pointer disabled:opacity-40"
+                      className="h-11 w-11 sm:h-9 sm:w-9 shrink-0 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-300 flex items-center justify-center cursor-pointer disabled:opacity-40"
                     >
                       <RefreshCw
                         className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin" : ""}`}
@@ -1407,7 +1393,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                       onClick={() => void handleOpenDriverPrefs()}
                       disabled={!selectedPrinter || isOpeningDriver || isSubmitting}
                       title="Open native Windows printer driver preferences"
-                      className="h-9 px-3 shrink-0 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-[#242424] hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-800 dark:text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                      className="min-h-[44px] sm:min-h-[36px] px-3 shrink-0 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-800 dark:text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40 whitespace-nowrap"
                     >
                       <Settings className="w-3.5 h-3.5 shrink-0" />
                       <span>Driver Properties</span>
@@ -1423,7 +1409,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                         onChange={(e) =>
                           handleShopPrinterProfileChange(e.target.value as ShopPrinterProfileId)
                         }
-                        className="flex-1 min-w-0 h-9 px-3 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-[#121212] text-xs font-semibold text-slate-900 dark:text-zinc-100 outline-none focus:border-[#F97316] cursor-pointer truncate"
+                        className="flex-1 min-w-0 min-h-[44px] sm:min-h-[36px] px-3 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 text-xs font-semibold text-slate-900 dark:text-zinc-100 outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus:border-amber-700 cursor-pointer truncate"
                       >
                         {SHOP_PRINTER_PROFILES.map((prof) => (
                           <option key={prof.id} value={prof.id}>
@@ -1435,7 +1421,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                         type="button"
                         onClick={() => setShowBridgeSetup((v) => !v)}
                         title="Connect Windows USB Print Bridge for silent direct printing"
-                        className="h-9 px-2.5 shrink-0 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-[#242424] hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                        className="min-h-[44px] sm:min-h-[36px] px-2.5 shrink-0 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                       >
                         <Settings className="w-3.5 h-3.5 shrink-0" />
                         <span>USB Bridge</span>
@@ -1452,7 +1438,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                             type="button"
                             onClick={() => void handleRefresh()}
                             disabled={isRefreshing || isSubmitting}
-                            className="h-6 px-2 rounded border border-amber-500/40 bg-white dark:bg-[#242424] hover:bg-amber-50 dark:hover:bg-zinc-800 text-amber-900 dark:text-amber-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                            className="min-h-[44px] sm:min-h-[24px] px-2 rounded border border-amber-500/40 bg-white dark:bg-zinc-800 hover:bg-amber-50 dark:hover:bg-zinc-800 text-amber-900 dark:text-amber-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                           >
                             <RefreshCw className={`w-3 h-3 ${isRefreshing ? "animate-spin" : ""}`} />
                             <span>{isRefreshing ? "..." : "Detect"}</span>
@@ -1461,7 +1447,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                             type="button"
                             onClick={handleDownloadBridgeBat}
                             aria-label="Download Windows Print Bridge (.bat)"
-                            className="h-6 px-2.5 rounded bg-[#F97316] hover:bg-[#EA580C] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                            className="min-h-[44px] sm:min-h-[24px] px-2.5 rounded bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                           >
                             <Download className="w-3 h-3 shrink-0" />
                             <span>Setup .bat</span>
@@ -1475,7 +1461,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
 
               {/* 2. PAPER SIZE & ORIENTATION */}
               <div className="space-y-1">
-                <span className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
                   2. PAPER SIZE &amp; ORIENTATION
                 </span>
                 <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -1492,10 +1478,10 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                           type="button"
                           aria-pressed={active}
                           onClick={() => handlePaperSizeClick(pill.id)}
-                          className={`h-8 min-w-[54px] px-3 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
+                          className={`min-h-[44px] sm:min-h-[32px] min-w-[54px] px-3 rounded-lg border text-xs font-bold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                             active
-                              ? "bg-[#F97316] border-[#F97316] text-white shadow-xs"
-                              : "bg-slate-100 dark:bg-[#242424] border-slate-300 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-800"
+                              ? "bg-amber-700 border-amber-700 text-white shadow-xs"
+                              : "bg-slate-100 dark:bg-zinc-800 border-slate-300 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-800"
                           }`}
                         >
                           {pill.label}
@@ -1503,14 +1489,14 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                       );
                     })}
                     {matchedDriverSize && (
-                      <span className="hidden xl:inline text-[10px] font-mono text-slate-400 dark:text-zinc-500 ml-1">
+                      <span className="hidden xl:inline text-[11px] font-mono text-slate-600 dark:text-zinc-400 ml-1">
                         ({matchedDriverSize})
                       </span>
                     )}
                   </div>
 
                   <div
-                    className="inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-[#121212] border border-slate-200 dark:border-zinc-800"
+                    className="inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800"
                     role="group"
                     aria-label="Paper Orientation"
                   >
@@ -1522,9 +1508,9 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                           type="button"
                           aria-pressed={active}
                           onClick={() => handleOrientationClick(orient)}
-                          className={`h-7 px-3 rounded-md text-xs font-semibold capitalize transition-colors cursor-pointer ${
+                          className={`min-h-[44px] sm:min-h-[28px] px-3 rounded-md text-xs font-semibold capitalize transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                             active
-                              ? "bg-white dark:bg-[#2A2A2A] text-slate-900 dark:text-white shadow-xs"
+                              ? "bg-white dark:bg-zinc-800 text-slate-900 dark:text-white shadow-xs"
                               : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200"
                           }`}
                         >
@@ -1540,7 +1526,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
               <div className="space-y-1.5">
                 <label
                   htmlFor="print-studio-media-select"
-                  className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400"
                 >
                   3. PAPER TYPE (DRIVER PROFILE)
                 </label>
@@ -1558,10 +1544,10 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                         type="button"
                         aria-pressed={active}
                         onClick={() => applyPaperType(pill.id)}
-                        className={`h-8 px-2 rounded-lg border text-[11.5px] font-bold flex items-center justify-center transition-colors cursor-pointer ${
+                        className={`min-h-[44px] sm:min-h-[32px] px-2 rounded-lg border text-[11.5px] font-bold flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                           active
-                            ? "bg-[#F97316] border-[#F97316] text-white shadow-xs"
-                            : "bg-slate-100 dark:bg-[#242424] border-slate-300 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-800"
+                            ? "bg-amber-700 border-amber-700 text-white shadow-xs"
+                            : "bg-slate-100 dark:bg-zinc-800 border-slate-300 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-800"
                         }`}
                       >
                         <span className="truncate">{pill.label}</span>
@@ -1572,12 +1558,12 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
 
                 <div className="flex items-center gap-1.5">
                   <div className="relative flex-1 min-w-0">
-                    <FileText className="pointer-events-none w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <FileText className="pointer-events-none w-3.5 h-3.5 text-slate-600 dark:text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <select
                       id="print-studio-media-select"
                       value={driverMediaType}
                       onChange={(e) => handleDriverMediaSelect(e.target.value)}
-                      className="w-full h-9 pl-8 pr-6 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-[#121212] text-xs font-medium text-slate-800 dark:text-zinc-200 outline-none focus:border-[#F97316] cursor-pointer truncate"
+                      className="w-full min-h-[44px] sm:min-h-[36px] pl-8 pr-6 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 text-xs font-medium text-slate-800 dark:text-zinc-200 outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus:border-amber-700 cursor-pointer truncate"
                     >
                       {mediaTypes.map((m) => (
                         <option key={m.name} value={m.name}>
@@ -1591,10 +1577,10 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                     aria-pressed={mirrorHorizontal}
                     onClick={() => setMirrorHorizontal((v) => !v)}
                     title="Flip sheet horizontally for Inkjet PVC Dragon Sheet heat-lamination"
-                    className={`h-9 px-2.5 shrink-0 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                    className={`min-h-[44px] sm:min-h-[36px] px-2.5 shrink-0 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                       mirrorHorizontal
                         ? "bg-violet-600 border-violet-600 text-white shadow-xs"
-                        : "bg-slate-100 dark:bg-[#242424] border-slate-300 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-800"
+                        : "bg-slate-100 dark:bg-zinc-800 border-slate-300 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-800"
                     }`}
                   >
                     <FlipHorizontal2 className="w-3.5 h-3.5 shrink-0" />
@@ -1605,23 +1591,23 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                 {/* Live Printer & Paper Requirements Summary (Real Applied Profile) */}
                 <div
                   data-testid="print-requirements-card"
-                  className="rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50/90 dark:bg-[#141414] px-2.5 py-2 space-y-1"
+                  className="rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50/90 dark:bg-zinc-950 px-2.5 py-2 space-y-1"
                 >
-                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] font-semibold text-slate-700 dark:text-zinc-300">
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
                     <span>Paper: <strong className="text-slate-900 dark:text-white">{printRequirements.paperGsm}</strong></span>
                     <span className="text-slate-300 dark:text-zinc-700">•</span>
                     <span>Feed: <strong className="text-slate-900 dark:text-white">{printRequirements.feedTray}</strong></span>
                     <span className="text-slate-300 dark:text-zinc-700">•</span>
                     <span>Margin: <strong className="text-slate-900 dark:text-white">{printRequirements.safeMarginLabel}</strong></span>
                   </div>
-                  <div className="flex items-start gap-1.5 text-[10.5px] leading-snug text-emerald-700 dark:text-emerald-400">
+                  <div className="flex items-start gap-1.5 text-[11px] leading-snug text-emerald-700 dark:text-emerald-400">
                     <Check className="w-3 h-3 shrink-0 mt-0.5" />
                     <span>
                       <strong>{printRequirements.inkTuningLabel}</strong> — {printRequirements.tip}
                     </span>
                   </div>
                   {mediaNotice && (
-                    <p className="text-[10.5px] leading-snug text-amber-700 dark:text-amber-300">
+                    <p className="text-[11px] leading-snug text-amber-700 dark:text-amber-300">
                       {mediaNotice}
                     </p>
                   )}
@@ -1631,11 +1617,11 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
               {/* 4. PRINT QUALITY & TRAY */}
               <div className="space-y-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                  <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
                     4. PRINT QUALITY &amp; TRAY
                   </span>
                   {matchedDriverQuality && (
-                    <span className="text-[10px] font-mono text-slate-400 dark:text-zinc-500">
+                    <span className="text-[11px] font-mono text-slate-600 dark:text-zinc-400">
                       Driver: {matchedDriverQuality}
                     </span>
                   )}
@@ -1643,7 +1629,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
 
                 <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
                   <div
-                    className="inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-[#121212] border border-slate-200 dark:border-zinc-800 shrink-0"
+                    className="inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 shrink-0"
                     role="group"
                     aria-label="Print Quality"
                   >
@@ -1655,9 +1641,9 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                           type="button"
                           aria-pressed={active}
                           onClick={() => setPrintQuality(q.id)}
-                          className={`h-7 px-2.5 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                          className={`min-h-[44px] sm:min-h-[28px] px-2.5 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                             active
-                              ? "bg-[#F97316] text-white shadow-xs"
+                              ? "bg-amber-700 text-white shadow-xs"
                               : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200"
                           }`}
                         >
@@ -1668,13 +1654,13 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                   </div>
 
                   <div className="relative flex-1 min-w-[130px]">
-                    <Layers className="pointer-events-none w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <Layers className="pointer-events-none w-3.5 h-3.5 text-slate-600 dark:text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                     <select
                       id="print-studio-source-select"
                       aria-label="Paper Tray"
                       value={paperSource}
                       onChange={(e) => setPaperSource(e.target.value)}
-                      className="w-full h-8 pl-8 pr-6 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-[#121212] text-xs font-medium text-slate-800 dark:text-zinc-200 outline-none focus:border-[#F97316] cursor-pointer truncate"
+                      className="w-full min-h-[44px] sm:min-h-[32px] pl-8 pr-6 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 text-xs font-medium text-slate-800 dark:text-zinc-200 outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus:border-amber-700 cursor-pointer truncate"
                     >
                       {paperSources.map((s) => (
                         <option key={s.name} value={s.name}>
@@ -1691,16 +1677,16 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                 {/* 5. COLOR & COPIES */}
                 <div className="space-y-2 border-t border-slate-200/80 dark:border-zinc-800 pt-2">
                   <div className="flex items-center justify-between gap-1">
-                    <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
                       5. COLOR &amp; COPIES
                     </span>
                     {isMonochromeOnlyPrinter && (
-                      <span className="text-[9.5px] font-medium text-amber-500">Mono</span>
+                      <span className="text-[11px] font-medium text-amber-800 dark:text-amber-300">Mono</span>
                     )}
                   </div>
 
                   <div
-                    className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-[#121212] border border-slate-200 dark:border-zinc-800"
+                    className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800"
                     role="group"
                     aria-label="Print Color Mode"
                   >
@@ -1717,9 +1703,9 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                           type="button"
                           aria-pressed={active}
                           onClick={() => handleColorModeChange(opt.id)}
-                          className={`h-7 px-1.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer truncate ${
+                          className={`min-h-[44px] sm:min-h-[28px] px-1.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                             active
-                              ? "bg-[#F97316] text-white shadow-xs"
+                              ? "bg-amber-700 text-white shadow-xs"
                               : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200"
                           }`}
                         >
@@ -1731,13 +1717,13 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
 
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="text-slate-600 dark:text-zinc-400 font-medium">Copies</span>
-                    <div className="h-7 px-1 rounded-lg bg-slate-100 dark:bg-[#121212] border border-slate-200 dark:border-zinc-800 inline-flex items-center gap-2 min-w-[118px] justify-between">
+                    <div className="min-h-[44px] sm:min-h-[28px] px-1 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 inline-flex items-center gap-2 min-w-[118px] justify-between">
                       <button
                         type="button"
                         disabled={copies <= 1 || isSubmitting}
                         onClick={() => setCopies((c) => Math.max(1, c - 1))}
                         aria-label="Decrease print copies"
-                        className="w-5 h-5 rounded bg-white dark:bg-[#242424] border border-slate-200 dark:border-zinc-700 flex items-center justify-center text-slate-700 dark:text-zinc-200 disabled:opacity-35 cursor-pointer"
+                        className="w-8 h-8 sm:w-5 sm:h-5 rounded bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 flex items-center justify-center text-slate-700 dark:text-zinc-200 disabled:opacity-35 cursor-pointer"
                       >
                         <Minus className="w-3 h-3" />
                       </button>
@@ -1749,7 +1735,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                         disabled={copies >= 99 || isSubmitting}
                         onClick={() => setCopies((c) => Math.min(99, c + 1))}
                         aria-label="Increase print copies"
-                        className="w-5 h-5 rounded bg-white dark:bg-[#242424] border border-slate-200 dark:border-zinc-700 flex items-center justify-center text-slate-700 dark:text-zinc-200 disabled:opacity-35 cursor-pointer"
+                        className="w-8 h-8 sm:w-5 sm:h-5 rounded bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 flex items-center justify-center text-slate-700 dark:text-zinc-200 disabled:opacity-35 cursor-pointer"
                       >
                         <Plus className="w-3 h-3" />
                       </button>
@@ -1758,7 +1744,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
 
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="text-slate-600 dark:text-zinc-400 font-medium">Sheets</span>
-                    <div className="h-7 px-1 rounded-lg bg-slate-100 dark:bg-[#121212] border border-slate-200 dark:border-zinc-800 inline-flex items-center gap-2 min-w-[118px] justify-between">
+                    <div className="min-h-[44px] sm:min-h-[28px] px-1 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 inline-flex items-center gap-2 min-w-[118px] justify-between">
                       <button
                         type="button"
                         disabled={sheetsCount <= 1 || isSubmitting}
@@ -1766,7 +1752,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                           setSheetsOverride(Math.max(1, sheetsCount - 1))
                         }
                         aria-label="Decrease print sheets"
-                        className="w-5 h-5 rounded bg-white dark:bg-[#242424] border border-slate-200 dark:border-zinc-700 flex items-center justify-center text-slate-700 dark:text-zinc-200 disabled:opacity-35 cursor-pointer"
+                        className="w-8 h-8 sm:w-5 sm:h-5 rounded bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 flex items-center justify-center text-slate-700 dark:text-zinc-200 disabled:opacity-35 cursor-pointer"
                       >
                         <Minus className="w-3 h-3" />
                       </button>
@@ -1788,7 +1774,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                           )
                         }
                         aria-label="Increase print sheets"
-                        className="w-5 h-5 rounded bg-white dark:bg-[#242424] border border-slate-200 dark:border-zinc-700 flex items-center justify-center text-slate-700 dark:text-zinc-200 disabled:opacity-35 cursor-pointer"
+                        className="w-8 h-8 sm:w-5 sm:h-5 rounded bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 flex items-center justify-center text-slate-700 dark:text-zinc-200 disabled:opacity-35 cursor-pointer"
                       >
                         <Plus className="w-3 h-3" />
                       </button>
@@ -1807,7 +1793,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                         type="checkbox"
                         checked={collate}
                         onChange={(e) => setCollate(e.target.checked)}
-                        className="w-3.5 h-3.5 rounded accent-[#F97316] cursor-pointer"
+                        className="w-3.5 h-3.5 rounded accent-amber-600 cursor-pointer"
                       />
                       <span>Collate</span>
                     </label>
@@ -1816,7 +1802,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
 
                 {/* 6. PRINT OPTIONS & LAYOUT */}
                 <div className="space-y-2 border-t border-slate-200/80 dark:border-zinc-800 pt-2">
-                  <span className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                  <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
                     6. PRINT OPTIONS &amp; LAYOUT
                   </span>
 
@@ -1835,10 +1821,10 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                               setPageRangeMode(rm);
                               setSheetsOverride(null);
                             }}
-                            className={`h-6 px-2 rounded border text-[11px] font-semibold capitalize cursor-pointer ${
+                            className={`min-h-[44px] sm:min-h-[24px] px-2 rounded border text-[11px] font-semibold capitalize cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                               active
-                                ? "bg-slate-800 dark:bg-[#2D2D2D] border-slate-700 dark:border-zinc-600 text-white"
-                                : "bg-white dark:bg-[#121212] border-slate-200 dark:border-zinc-800 text-slate-600 dark:text-zinc-400"
+                                ? "bg-slate-800 dark:bg-zinc-800 border-slate-700 dark:border-zinc-600 text-white"
+                                : "bg-white dark:bg-zinc-950 border-slate-200 dark:border-zinc-800 text-slate-600 dark:text-zinc-400"
                             }`}
                           >
                             {rm === "all" ? "All" : "Current"}
@@ -1846,7 +1832,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                         );
                       })}
                       <div className="inline-flex items-center gap-1">
-                        <span className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                        <span className="text-[11px] text-slate-500 dark:text-zinc-400">
                           Custom:
                         </span>
                         <input
@@ -1862,10 +1848,10 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                             setSheetsOverride(null);
                             setPageRangeCustom(e.target.value);
                           }}
-                          className={`w-10 h-6 px-1.5 rounded border text-center font-mono text-[11px] outline-none ${
+                          className={`w-10 h-11 sm:h-6 px-1.5 rounded border text-center font-mono text-[11px] outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                             pageRangeMode === "custom"
-                              ? "border-[#F97316] bg-white dark:bg-[#121212] text-slate-900 dark:text-white"
-                              : "border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#121212] text-slate-700 dark:text-zinc-300"
+                              ? "border-amber-700 bg-white dark:bg-zinc-950 text-slate-900 dark:text-white"
+                              : "border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 text-slate-700 dark:text-zinc-300"
                           }`}
                         />
                       </div>
@@ -1878,7 +1864,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                       Two-Sided (Duplex)
                     </span>
                     <div
-                      className="inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-[#121212] border border-slate-200 dark:border-zinc-800"
+                      className="inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800"
                       role="group"
                       aria-label="Two-Sided Duplex"
                     >
@@ -1895,9 +1881,9 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                             type="button"
                             aria-pressed={active}
                             onClick={() => setDuplex(d.id)}
-                            className={`h-6 px-2 rounded text-[11px] font-semibold cursor-pointer ${
+                            className={`min-h-[44px] sm:min-h-[24px] px-2 rounded text-[11px] font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                               active
-                                ? "bg-white dark:bg-[#2A2A2A] text-slate-900 dark:text-white shadow-xs"
+                                ? "bg-white dark:bg-zinc-800 text-slate-900 dark:text-white shadow-xs"
                                 : "text-slate-500 dark:text-zinc-400"
                             }`}
                           >
@@ -1912,7 +1898,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                   <div className="flex items-center justify-between gap-2 text-[11px]">
                     <span className="text-slate-500 dark:text-zinc-400 shrink-0">Border</span>
                     <div
-                      className="inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-[#121212] border border-slate-200 dark:border-zinc-800"
+                      className="inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800"
                       role="group"
                       aria-label="Print Border Mode"
                     >
@@ -1929,9 +1915,9 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                             type="button"
                             aria-pressed={active}
                             onClick={() => handleBorderModeChange(b.value)}
-                            className={`h-6 px-2 rounded text-[11px] font-semibold cursor-pointer ${
+                            className={`min-h-[44px] sm:min-h-[24px] px-2 rounded text-[11px] font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                               active
-                                ? "bg-white dark:bg-[#2A2A2A] text-slate-900 dark:text-white shadow-xs"
+                                ? "bg-white dark:bg-zinc-800 text-slate-900 dark:text-white shadow-xs"
                                 : "text-slate-500 dark:text-zinc-400"
                             }`}
                           >
@@ -1951,18 +1937,18 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                       <Lock
                         className={`pointer-events-none w-3 h-3 absolute left-2 top-1/2 -translate-y-1/2 ${
                           scaleMode === "exact100"
-                            ? "text-[#F97316]"
-                            : "text-slate-400 dark:text-zinc-500"
+                            ? "text-amber-700 dark:text-amber-400"
+                            : "text-slate-600 dark:text-zinc-400"
                         }`}
                       />
                       <select
                         aria-label="Scale or Fit"
                         value={scaleMode}
                         onChange={(e) => setScaleMode(e.target.value as PrintScaleMode)}
-                        className={`w-full h-7 pl-6 pr-5 rounded-lg border text-[10.5px] font-bold outline-none cursor-pointer whitespace-nowrap truncate ${
+                        className={`w-full min-h-[44px] sm:min-h-[28px] pl-6 pr-5 rounded-lg border text-[11px] font-bold outline-none focus-visible:ring-2 focus-visible:ring-amber-500 cursor-pointer whitespace-nowrap truncate ${
                           scaleMode === "exact100"
-                            ? "border-[#F97316]/50 bg-[#F97316]/12 text-[#F97316]"
-                            : "border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-[#121212] text-slate-800 dark:text-zinc-200"
+                            ? "border-amber-600/50 bg-amber-600/12 text-amber-700 dark:text-amber-400"
+                            : "border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 text-slate-800 dark:text-zinc-200"
                         }`}
                       >
                         <option value="exact100">Exact 100% Scale (Actual Size)</option>
@@ -1982,7 +1968,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                   type="checkbox"
                   checked={rememberDefault}
                   onChange={(e) => setRememberDefault(e.target.checked)}
-                  className="w-4 h-4 rounded accent-[#F97316] cursor-pointer"
+                  className="w-4 h-4 rounded accent-amber-600 cursor-pointer"
                 />
                 <span className="font-semibold text-slate-800 dark:text-zinc-200 truncate">
                   Remember as My Shop Default{" "}
@@ -2007,7 +1993,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                   type="button"
                   disabled={isSubmitting}
                   onClick={() => onBrowserPrintFallback(colorMode, buildFallbackOptions())}
-                  className="h-10 px-3.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-slate-100 dark:bg-[#242424] hover:bg-slate-200 dark:hover:bg-zinc-800 text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                  className="min-h-[44px] h-11 px-3.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-slate-100 dark:bg-zinc-800 hover:bg-slate-200 dark:hover:bg-zinc-800 text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 whitespace-nowrap"
                 >
                   <FileText className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 shrink-0" />
                   <span>System Dialog... (Ctrl+Shift+P)</span>
@@ -2016,7 +2002,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="h-10 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white text-sm font-bold shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50 whitespace-nowrap"
+                  className="min-h-[44px] h-11 px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 active:scale-[0.99] text-white text-sm font-bold shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50 whitespace-nowrap"
                 >
                   {isSubmitting ? (
                     <>
@@ -2045,7 +2031,6 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
             </div>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 };

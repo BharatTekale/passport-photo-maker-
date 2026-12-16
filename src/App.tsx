@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { useEffect, useRef, useState } from "react";
+import { Toast } from "./components/ui/Toast";
 import { CameraCapture } from "./components/CameraCapture";
 import { ShortcutHelpModal } from "./components/ShortcutHelpModal";
 import { CommandPaletteModal } from "./components/CommandPaletteModal";
@@ -29,6 +31,16 @@ import {
 
 export default function App() {
   const controller = usePassportStudioController();
+  const [localWipeNotice, setLocalWipeNotice] = useState(false);
+  const wipeNoticeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (wipeNoticeTimerRef.current !== null) {
+        window.clearTimeout(wipeNoticeTimerRef.current);
+      }
+    };
+  }, []);
   const {
     activeApp,
     activeHistory,
@@ -137,6 +149,13 @@ export default function App() {
       <OfflineIndicator />
       <PWAUpdatePrompt />
 
+      <Toast
+        message={localWipeNotice ? "All local drafts & reprints wiped cleanly." : null}
+        tone="success"
+        durationMs={0}
+        onDismiss={() => setLocalWipeNotice(false)}
+      />
+
       {/* Local IndexedDB Crash Recovery Bar (Resume Last Session) */}
       <CrashRecoveryBar
         visibleRecoveryDrafts={visibleRecoveryDrafts}
@@ -209,6 +228,19 @@ export default function App() {
           }
           setSavedDrafts([]);
           setDismissedRecoveryBar(true);
+          setLocalWipeNotice(true);
+          if (wipeNoticeTimerRef.current !== null) {
+            window.clearTimeout(wipeNoticeTimerRef.current);
+          }
+          wipeNoticeTimerRef.current = window.setTimeout(() => {
+            setLocalWipeNotice(false);
+            wipeNoticeTimerRef.current = null;
+          }, 3600);
+          // The recovery bar (and its trigger button) disappears after a wipe, so move focus
+          // to the main workspace instead of letting it fall back to <body>.
+          window.requestAnimationFrame(() => {
+            document.getElementById("studio-main-content")?.focus({ preventScroll: true });
+          });
         }}
         onDismiss={() => {
           markDraftsDismissed(visibleRecoveryDrafts);

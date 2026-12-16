@@ -1762,7 +1762,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
         onClick={() => setExportMode("preview")}
         className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
           exportMode === "preview"
-            ? "bg-emerald-600 text-white shadow-xs"
+            ? "bg-emerald-700 text-white shadow-xs"
             : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
         }`}
       >
@@ -1893,7 +1893,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                       },
                     });
                   }}
-                  className="w-11 px-1 py-0.5 rounded border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-center font-bold text-slate-800 dark:text-zinc-100 outline-none focus:border-amber-500"
+                  className="w-11 px-1 py-0.5 rounded border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-center font-bold text-slate-800 dark:text-zinc-100 outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus:border-amber-500"
                 />
                 <span className="text-slate-400">×</span>
                 <input
@@ -1911,9 +1911,9 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                       },
                     });
                   }}
-                  className="w-11 px-1 py-0.5 rounded border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-center font-bold text-slate-800 dark:text-zinc-100 outline-none focus:border-amber-500"
+                  className="w-11 px-1 py-0.5 rounded border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-center font-bold text-slate-800 dark:text-zinc-100 outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus:border-amber-500"
                 />
-                <span className="text-[10px] font-sans text-slate-500 dark:text-zinc-400">mm</span>
+                <span className="text-[11px] font-sans text-slate-500 dark:text-zinc-400">mm</span>
               </div>
             )}
 
@@ -1924,7 +1924,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                   className="inline-flex items-center gap-1 px-1 py-0.5 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 text-[11px] font-mono tabular-nums"
                   title="Copies on this sheet"
                 >
-                  <span className="text-[10px] font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wide pl-0.5">
+                  <span className="text-[11px] font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wide pl-0.5">
                     Copies
                   </span>
                   <button
@@ -1970,7 +1970,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
               <button
                 type="button"
                 onClick={() => quickAddInputRef.current?.click()}
-                className="px-2.5 py-1 rounded-lg border border-amber-500/60 bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+                className="px-2.5 py-1 rounded-lg border border-amber-500/60 bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
               >
                 <ImagePlus className="w-3 h-3" />
                 <span>+ Add Photo</span>
@@ -2036,7 +2036,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
 
                   {/* Backdrop Quick Switcher */}
                   <div className="space-y-1.5">
-                    <span className="block text-[10.5px] font-bold uppercase tracking-wide text-slate-500 dark:text-zinc-400">
+                    <span className="block text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-zinc-400">
                       Backdrop Color
                     </span>
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -2104,7 +2104,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                             "conic-gradient(from 0deg, #ef4444, #f59e0b, #22c55e, #06b6d4, #3b82f6, #a855f7, #ef4444)",
                         }}
                       >
-                        <span className="w-3.5 h-3.5 rounded-full bg-white dark:bg-zinc-900 flex items-center justify-center text-slate-700 dark:text-zinc-200 text-[10px] font-bold leading-none">
+                        <span className="w-3.5 h-3.5 rounded-full bg-white dark:bg-zinc-900 flex items-center justify-center text-slate-700 dark:text-zinc-200 text-[11px] font-bold leading-none">
                           +
                         </span>
                         <input
@@ -2125,7 +2125,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                       role="group"
                       aria-label="Photo outline border"
                     >
-                      <span className="px-1.5 text-[10px] font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wide">
+                      <span className="px-1.5 text-[11px] font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wide">
                         Border
                       </span>
                       {(
@@ -2231,7 +2231,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
               <button
                 type="button"
                 onClick={() => setPreviewZoom("fit")}
-                className={`px-1.5 py-0.5 rounded text-[10.5px] font-semibold cursor-pointer ${
+                className={`px-1.5 py-0.5 rounded text-[11px] font-semibold cursor-pointer ${
                   previewZoom === "fit"
                     ? "bg-white dark:bg-zinc-800 text-slate-900 dark:text-zinc-100 shadow-xs"
                     : "text-slate-500 dark:text-zinc-400"
@@ -2254,9 +2254,9 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
               <button
                 type="button"
                 onClick={() => setPreviewZoom(200)}
-                className={`hidden sm:inline-flex px-1.5 py-0.5 rounded text-[10.5px] font-semibold cursor-pointer ${
+                className={`hidden sm:inline-flex px-1.5 py-0.5 rounded text-[11px] font-semibold cursor-pointer ${
                   previewZoom === 200
-                    ? "bg-amber-600 text-white"
+                    ? "bg-amber-700 text-white"
                     : "text-slate-600 dark:text-zinc-300 hover:bg-slate-200/70 dark:hover:bg-zinc-800"
                 }`}
                 data-tip="Zoom Sheet to 200%"
@@ -2283,7 +2283,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                 />
                 <div className="flex flex-col gap-0.5">
                   <div className="flex items-center justify-between gap-1">
-                    <span className="text-[10px] font-bold text-slate-700 dark:text-zinc-200 whitespace-nowrap">
+                    <span className="text-[11px] font-bold text-slate-700 dark:text-zinc-200 whitespace-nowrap">
                       {photo.label}
                     </span>
                     <button
@@ -2291,7 +2291,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                       onClick={() => onEditSheetPhoto(photo.id)}
                       aria-label={`Edit ${photo.label}`}
                       title={`Edit ${photo.label} in Crop & Ready studio`}
-                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 hover:bg-amber-100 dark:hover:bg-amber-950/60 text-slate-700 dark:text-zinc-200 hover:text-amber-800 dark:hover:text-amber-300 text-[9px] font-bold cursor-pointer transition-colors"
+                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 hover:bg-amber-100 dark:hover:bg-amber-950/60 text-slate-700 dark:text-zinc-200 hover:text-amber-800 dark:hover:text-amber-300 text-[11px] font-bold cursor-pointer transition-colors"
                     >
                       <Pencil className="w-2.5 h-2.5" />
                       <span>Edit</span>
@@ -2306,7 +2306,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                     >
                       <Minus className="w-2.5 h-2.5" />
                     </button>
-                    <span className="w-4 text-center text-[10px] font-bold font-mono tabular-nums text-slate-800 dark:text-zinc-100">
+                    <span className="w-4 text-center text-[11px] font-bold font-mono tabular-nums text-slate-800 dark:text-zinc-100">
                       {photo.copies}
                     </span>
                     <button
@@ -2325,7 +2325,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                       aria-label={`${photo.label} Smart Auto background`}
                       aria-pressed={photo.bgMode === "auto"}
                       title={`Smart Auto background for ${photo.label}`}
-                      className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded text-[8.5px] font-bold border transition-all cursor-pointer ${
+                      className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded text-[11px] font-bold border transition-all cursor-pointer ${
                         photo.bgMode === "auto"
                           ? "border-amber-500 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200"
                           : "border-slate-200 dark:border-zinc-700 text-slate-500 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800"
@@ -2433,7 +2433,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                   <span
                     data-testid="hd-enhanced-badge"
                     title="Low-resolution / tight crop automatically upscaled & HD sharpened to 600×771+ px"
-                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border border-emerald-300/60 dark:border-emerald-800/60 font-sans text-[10px] font-bold"
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border border-emerald-300/60 dark:border-emerald-800/60 font-sans text-[11px] font-bold"
                   >
                     <Sparkles className="w-2.5 h-2.5 shrink-0" />
                     <span>HD Enhanced • 300+ DPI</span>
@@ -2531,7 +2531,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                 type="button"
                 disabled={isGenerating || totalRequestedPhotos === 0}
                 onClick={handleDownloadPdf}
-                className="min-h-[42px] sm:min-h-0 flex-1 sm:flex-initial py-2 px-3.5 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-xl text-xs shadow-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
+                className="min-h-[42px] sm:min-h-0 flex-1 sm:flex-initial py-2 px-3.5 bg-amber-700 hover:bg-amber-800 text-white font-semibold rounded-xl text-xs shadow-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
               >
                 <FileText className="w-3.5 h-3.5 shrink-0" />
                 <span>
@@ -2560,7 +2560,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                 type="button"
                 disabled={isGenerating || totalRequestedPhotos === 0}
                 onClick={handlePrint}
-                className="min-h-[42px] sm:min-h-0 flex-1 sm:flex-initial py-2 px-4 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-semibold rounded-xl text-xs shadow-sm flex items-center justify-center gap-1.5 cursor-pointer transition-all disabled:opacity-50 whitespace-nowrap"
+                className="min-h-[42px] sm:min-h-0 flex-1 sm:flex-initial py-2 px-4 bg-emerald-700 hover:bg-emerald-800 active:scale-[0.99] text-white font-semibold rounded-xl text-xs shadow-sm flex items-center justify-center gap-1.5 cursor-pointer transition-all disabled:opacity-50 whitespace-nowrap"
               >
                 <Printer className="w-4 h-4 shrink-0" />
                 <span>{totalSheets > 1 ? `Print ${totalSheets} Sheets` : "Print Now"}</span>

@@ -350,6 +350,7 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
 
   // Companion Signature Cleaner & KB Sizer
   const [rawSignatureUrl, setRawSignatureUrl] = useState<string | null>(null);
+  const [sigUploadError, setSigUploadError] = useState<string | null>(null);
   const [sigWidth, setSigWidth] = useState<number>(400);
   const [sigHeight, setSigHeight] = useState<number>(200);
   const [sigMaxKb, setSigMaxKb] = useState<number>(20);
@@ -450,10 +451,30 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
   }, [rawSignatureUrl, sigWidth, sigHeight, sigMaxKb, sigInkTone, sigThreshold]);
 
   const handleUploadSignature = (file: File | null) => {
-    if (!file || !file.type.startsWith("image/")) return;
+    if (!file) return;
+    setSigUploadError(null);
+    if (file.type && !file.type.startsWith("image/")) {
+      setSigUploadError("Please choose an image file (PNG, JPG or WEBP) for the signature.");
+      return;
+    }
+    if (file.size > 20 * 1024 * 1024) {
+      setSigUploadError("Signature image is too large (maximum 20 MB). Please use a smaller image.");
+      return;
+    }
     const reader = new FileReader();
+    const handleReadFailure = () => {
+      setSigUploadError("Could not read that signature image from this device. Please try again.");
+    };
+    reader.onerror = handleReadFailure;
+    reader.onabort = handleReadFailure;
     reader.onload = () => {
-      setRawSignatureUrl(String(reader.result || ""));
+      const result = String(reader.result || "");
+      if (!result) {
+        setSigUploadError("Could not read that signature image from this device. Please try again.");
+        return;
+      }
+      setRawSignatureUrl(result);
+      setSigUploadError(null);
       setExportSubTab("signature");
     };
     reader.readAsDataURL(file);
@@ -537,7 +558,7 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
           <button
             type="button"
             onClick={() => setMobileToolsOpen(false)}
-            className="px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-zinc-800 text-[10px] font-bold text-slate-700 dark:text-zinc-200 flex items-center gap-0.5 cursor-pointer"
+            className="px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-zinc-800 text-[11px] font-bold text-slate-700 dark:text-zinc-200 flex items-center gap-0.5 cursor-pointer"
           >
             <ChevronDown className="w-3 h-3" />
             <span>Hide</span>
@@ -563,7 +584,7 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
                       const first = GOVT_FORM_PRESETS.find((p) => p.category === cat.id);
                       if (first) applyPreset(first);
                     }}
-                    className={`py-1.5 px-2 rounded-lg text-[10.5px] font-semibold transition-colors cursor-pointer truncate ${
+                    className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer truncate ${
                       active
                         ? "bg-white dark:bg-zinc-800 text-amber-600 dark:text-amber-400 shadow-xs"
                         : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
@@ -592,12 +613,12 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-semibold truncate">{preset.name}</span>
                       {preset.requiresDopStrip && (
-                        <span className="text-[9.5px] font-mono text-amber-700 dark:text-amber-400 shrink-0">
+                        <span className="text-[11px] font-mono text-amber-700 dark:text-amber-400 shrink-0">
                           DOP
                         </span>
                       )}
                     </div>
-                    <div className="text-[10px] text-slate-500 dark:text-zinc-400 font-mono tabular-nums mt-0.5 truncate">
+                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 font-mono tabular-nums mt-0.5 truncate">
                       {preset.subtitle}
                       {preset.signatureSpec ? ` · Sign ≤${preset.signatureSpec.maxKb}KB` : ""}
                     </div>
@@ -607,7 +628,7 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
             </div>
 
             {activePreset?.requiresDopStrip && !dopStripEnabled && onRequestEnableDopStrip && (
-              <div className="px-2.5 py-2 rounded-xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-300/70 dark:border-amber-800/60 flex items-center justify-between gap-2 text-[10.5px] text-amber-900 dark:text-amber-300">
+              <div className="px-2.5 py-2 rounded-xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-300/70 dark:border-amber-800/60 flex items-center justify-between gap-2 text-[11px] text-amber-900 dark:text-amber-300">
                 <span>This exam often requires Name + Date of Photo (DOP) strip.</span>
                 <button
                   type="button"
@@ -658,7 +679,7 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
 
                 <div className="grid grid-cols-3 gap-1.5">
                   <div>
-                    <label className="text-[10px] font-medium text-slate-500 dark:text-zinc-400 block mb-0.5">
+                    <label className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 block mb-0.5">
                       Width (px)
                     </label>
                     <input
@@ -674,7 +695,7 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] font-medium text-slate-500 dark:text-zinc-400 block mb-0.5">
+                    <label className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 block mb-0.5">
                       Height (px)
                     </label>
                     <input
@@ -690,7 +711,7 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] font-medium text-slate-500 dark:text-zinc-400 block mb-0.5">
+                    <label className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 block mb-0.5">
                       Format
                     </label>
                     <select
@@ -731,7 +752,7 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
                         onChange={(e) => setAutoFitForKb(e.target.checked)}
                         className="mt-0.5 w-3.5 h-3.5 rounded accent-amber-600 cursor-pointer shrink-0"
                       />
-                      <span className="text-[10.5px] leading-snug text-slate-600 dark:text-zinc-400">
+                      <span className="text-[11px] leading-snug text-slate-600 dark:text-zinc-400">
                         Auto-fit pixels only if JPEG quality still exceeds ≤ {targetKb} KB.
                       </span>
                     </label>
@@ -748,10 +769,13 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
                   {rawSignatureUrl && (
                     <button
                       type="button"
-                      onClick={() => setRawSignatureUrl(null)}
-                      className="text-[10.5px] text-red-500 hover:underline flex items-center gap-1 cursor-pointer"
+                      onClick={() => {
+                        setRawSignatureUrl(null);
+                        setSigUploadError(null);
+                      }}
+                      className="min-h-[32px] text-[11px] font-semibold text-red-700 hover:underline dark:text-red-300 flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 rounded"
                     >
-                      <Trash2 className="w-3 h-3" /> Clear
+                      <Trash2 className="w-3 h-3" aria-hidden="true" /> Clear
                     </button>
                   )}
                 </div>
@@ -770,9 +794,18 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
                   />
                 </label>
 
+                {sigUploadError && (
+                  <p
+                    role="alert"
+                    className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-2 text-[11px] font-semibold text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300"
+                  >
+                    {sigUploadError}
+                  </p>
+                )}
+
                 <div className="grid grid-cols-3 gap-1.5">
                   <div>
-                    <label className="text-[10px] text-slate-500 block mb-0.5">Width (px)</label>
+                    <label className="text-[11px] text-slate-500 block mb-0.5">Width (px)</label>
                     <input
                       type="number"
                       min={80}
@@ -783,7 +816,7 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] text-slate-500 block mb-0.5">Height (px)</label>
+                    <label className="text-[11px] text-slate-500 block mb-0.5">Height (px)</label>
                     <input
                       type="number"
                       min={40}
@@ -794,7 +827,7 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] text-slate-500 block mb-0.5">Max KB</label>
+                    <label className="text-[11px] text-slate-500 block mb-0.5">Max KB</label>
                     <input
                       type="number"
                       min={5}
@@ -807,7 +840,7 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
                 </div>
 
                 {/* Quick Indian Exam Signature Size Presets */}
-                <div className="grid grid-cols-2 gap-1 text-[10px]">
+                <div className="grid grid-cols-2 gap-1 text-[11px]">
                   {[
                     { label: "SSC / RRB (140×60)", w: 140, h: 60, kb: 20 },
                     { label: "UPSC (350×350)", w: 350, h: 350, kb: 40 },
@@ -901,7 +934,7 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
               onClick={() => setMobileToolsOpen(!mobileToolsOpen)}
               className={`md:hidden px-2 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
                 mobileToolsOpen
-                  ? "bg-amber-600 border-amber-600 text-white"
+                  ? "bg-amber-700 border-amber-700 text-white"
                   : "bg-slate-50 dark:bg-zinc-950 border-slate-200 dark:border-zinc-800 text-slate-700 dark:text-zinc-200"
               }`}
             >
@@ -1037,7 +1070,7 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
               <p className="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed">
                 Upload a photo of a signature on white paper. We automatically wipe paper shadows, boost black/blue ink, trim empty borders, and size it under {sigMaxKb} KB.
               </p>
-              <label className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
+              <label className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
                 <Upload className="w-3.5 h-3.5" />
                 <span>Upload Signature Image</span>
                 <input
@@ -1060,7 +1093,7 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
             type="button"
             disabled={!result || isCompressing}
             onClick={handleDownloadPhoto}
-            className="flex-1 py-2.5 px-4 bg-amber-700 hover:bg-amber-600 active:scale-[0.99] text-white font-semibold rounded-xl text-xs shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50 whitespace-nowrap"
+            className="flex-1 py-2.5 px-4 bg-amber-700 hover:bg-amber-800 active:scale-[0.99] text-white font-semibold rounded-xl text-xs shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50 whitespace-nowrap"
           >
             <Download className="w-4 h-4 shrink-0" />
             <span>
@@ -1075,7 +1108,7 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
               type="button"
               disabled={isProcessingSig}
               onClick={handleDownloadSignature}
-              className="py-2.5 px-3.5 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-semibold rounded-xl text-xs shadow-sm flex items-center justify-center gap-1.5 cursor-pointer transition-all disabled:opacity-50 whitespace-nowrap"
+              className="py-2.5 px-3.5 bg-emerald-700 hover:bg-emerald-800 active:scale-[0.99] text-white font-semibold rounded-xl text-xs shadow-sm flex items-center justify-center gap-1.5 cursor-pointer transition-all disabled:opacity-50 whitespace-nowrap"
             >
               <PenTool className="w-3.5 h-3.5 shrink-0" />
               <span>Sign ({sigResult.sizeKb} KB)</span>

@@ -4,6 +4,7 @@
  */
 
 import React, { useRef, useState, useEffect } from "react";
+import { Modal } from "./ui/Modal";
 import {
   Camera,
   RefreshCw,
@@ -48,8 +49,6 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
   const [torchSupported, setTorchSupported] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
   const [capturedImage, setCapturedImage] = useState<string | null>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
   const keyboardHandlersRef = useRef<{
     triggerCapture: () => void;
     confirmCapture: () => void;
@@ -188,11 +187,6 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
     startCamera("");
 
     const handleKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape") {
-        ev.preventDefault();
-        onCloseRef.current();
-        return;
-      }
       const target = ev.target as HTMLElement | null;
       if (
         target &&
@@ -323,21 +317,22 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
   };
 
   return (
-    <div
-      id="camera-capture-modal"
-      className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-2 sm:p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <Modal
+      open
+      onClose={onClose}
+      labelledBy="camera-capture-title"
+      initialFocus="panel"
+      panelId="camera-capture-modal"
+      overlayClassName="items-center justify-center bg-black/85 p-2 sm:p-4"
+      panelClassName="bg-zinc-950 text-white rounded-2xl max-w-2xl w-full border border-zinc-800 shadow-2xl overflow-hidden flex flex-col max-h-[96dvh]"
     >
-      <div className="bg-zinc-950 text-white rounded-2xl max-w-2xl w-full border border-zinc-800 shadow-2xl overflow-hidden flex flex-col max-h-[96dvh]">
         {/* Header */}
         <div className="flex items-center justify-between gap-2 px-3.5 py-3 border-b border-zinc-800 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            <Camera className="w-4 h-4 sm:w-5 sm:h-5 text-amber-500 shrink-0" />
-            <span className="font-bold text-xs sm:text-sm tracking-wide truncate">
+            <Camera className="w-4 h-4 sm:w-5 sm:h-5 text-amber-500 shrink-0" aria-hidden="true" />
+            <h2 id="camera-capture-title" className="font-bold text-xs sm:text-sm tracking-wide truncate">
               Live Studio Camera / कैमरा कैप्चर
-            </span>
+            </h2>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
@@ -351,7 +346,7 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
                   type="button"
                   onClick={() => setGuideMode("passport")}
                   title="Passport Face Guide"
-                  className={`px-2 py-1 rounded-md text-[10px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
+                  className={`px-2 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
                     guideMode === "passport"
                       ? "bg-amber-500/20 text-amber-300"
                       : "text-zinc-400 hover:text-zinc-200"
@@ -364,7 +359,7 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
                   type="button"
                   onClick={() => setGuideMode("id-card")}
                   title="CR80 ID Card Frame"
-                  className={`px-2 py-1 rounded-md text-[10px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
+                  className={`px-2 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
                     guideMode === "id-card"
                       ? "bg-amber-500/20 text-amber-300"
                       : "text-zinc-400 hover:text-zinc-200"
@@ -377,7 +372,7 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
                   type="button"
                   onClick={() => setGuideMode("none")}
                   title="Hide framing guide"
-                  className={`px-2 py-1 rounded-md text-[10px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
+                  className={`px-2 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
                     guideMode === "none"
                       ? "bg-zinc-800 text-white"
                       : "text-zinc-400 hover:text-zinc-200"
@@ -393,7 +388,7 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close camera modal"
-              className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+              className="flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
             >
               <X className="w-5 h-5" />
             </button>
@@ -403,21 +398,28 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
         {/* Viewport Area — Portrait-friendly on mobile, wide 16:9 on desktop */}
         <div className="relative aspect-[3/4] sm:aspect-video max-h-[62dvh] sm:max-h-none bg-black flex items-center justify-center overflow-hidden">
           {loading && (
-            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-black">
-              <RefreshCw className="w-8 h-8 text-amber-500 animate-spin" />
+            <div
+              role="status"
+              aria-live="polite"
+              className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-black"
+            >
+              <RefreshCw className="w-8 h-8 text-amber-500 animate-spin" aria-hidden="true" />
               <span className="text-xs text-zinc-400">Opening camera stream...</span>
             </div>
           )}
 
           {error && (
-            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center p-6 text-center bg-zinc-900 gap-4">
+            <div
+              role="alert"
+              className="absolute inset-0 z-10 flex flex-col items-center justify-center p-6 text-center bg-zinc-900 gap-4"
+            >
               <span className="text-sm text-red-400 font-semibold max-w-md">{error}</span>
               <button
                 type="button"
                 onClick={() => startCamera(selectedDeviceId)}
-                className="py-2 px-4 bg-amber-700 hover:bg-amber-800 text-white font-bold rounded-lg text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="min-h-[40px] py-2 px-4 bg-amber-700 hover:bg-amber-800 text-white font-bold rounded-lg text-xs flex items-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900"
               >
-                <RefreshCw className="w-3.5 h-3.5" /> Retry Access
+                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" /> Retry Access
               </button>
             </div>
           )}
@@ -439,10 +441,10 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
                 <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
                   <div className="w-48 h-64 sm:w-56 sm:h-76 border-2 border-dashed border-amber-400/75 rounded-[50%/60%_60%_40%_40%] flex flex-col items-center justify-center relative">
                     <div className="absolute top-[40%] left-0 right-0 border-t border-dotted border-amber-400/50" />
-                    <div className="absolute bottom-[20%] text-[10px] font-semibold text-amber-300 bg-black/65 px-2 py-0.5 rounded">
+                    <div className="absolute bottom-[20%] text-[11px] font-semibold text-amber-300 bg-black/65 px-2 py-0.5 rounded">
                       Chin / थुड्डी
                     </div>
-                    <div className="absolute top-[34%] text-[10px] font-semibold text-amber-300 bg-black/65 px-2 py-0.5 rounded">
+                    <div className="absolute top-[34%] text-[11px] font-semibold text-amber-300 bg-black/65 px-2 py-0.5 rounded">
                       Eye Level / आँखें
                     </div>
                   </div>
@@ -587,7 +589,6 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
             )}
           </div>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 };

@@ -905,12 +905,12 @@ export const FullImageCropStage = forwardRef<FullImageCropStageHandle, FullImage
                   )}
 
                   {/* Floating Live Pixel Size Tag */}
-                  <div className="absolute top-1 left-1/2 -translate-x-1/2 max-w-[calc(100%-8px)] truncate px-1.5 py-0.5 rounded bg-zinc-950/90 border border-amber-400/50 text-[9.5px] sm:text-[10px] font-mono font-bold text-amber-300 whitespace-nowrap pointer-events-none shadow-md">
+                  <div className="absolute top-1 left-1/2 -translate-x-1/2 max-w-[calc(100%-8px)] truncate px-1.5 py-0.5 rounded bg-zinc-950/90 border border-amber-400/50 text-[11px] sm:text-[11px] font-mono font-bold text-amber-300 whitespace-nowrap pointer-events-none shadow-md">
                     {cropPxW}×{cropPxH}px{estimatedDpi > 0 ? ` · ${estimatedDpi} DPI` : ""}
                   </div>
 
                   {/* Center Move Hint Badge (only when box is large enough) */}
-                  <div className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/65 text-white/85 text-[9px] font-semibold flex items-center gap-1 pointer-events-none">
+                  <div className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/65 text-white/85 text-[11px] font-semibold flex items-center gap-1 pointer-events-none">
                     <Move className="w-2.5 h-2.5" />
                     <span>Drag</span>
                   </div>
@@ -1069,7 +1069,7 @@ export const FullImageCropStage = forwardRef<FullImageCropStageHandle, FullImage
               data-tip="Apply Crop (Enter)"
               data-tip-pos="top"
               data-tip-align="right"
-              className="min-h-[38px] sm:min-h-0 sm:h-7 w-full sm:w-auto px-3.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50 transition-colors"
+              className="min-h-[38px] sm:min-h-0 sm:h-7 w-full sm:w-auto px-3.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-bold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50 transition-colors"
             >
               <Check className="w-3.5 h-3.5" />
               <span>Apply Crop / क्रॉप करें</span>

@@ -44,6 +44,7 @@ import {
   printReprintJob,
 } from "../utils/reprintActions";
 import { renderPdfFirstPageThumbnail } from "../utils/pdfThumbnail";
+import { ConfirmDialog } from "./ui/ConfirmDialog";
 
 import passportCardImg from "../assets/images/card_passport_photo_1795577076785.webp";
 import pdfSuiteCardImg from "../assets/images/card_pdf_suite_1795577075873.webp";
@@ -267,7 +268,7 @@ const WorkspaceCard: React.FC<WorkspaceCardProps> = ({ card, onLaunch }) => {
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/20 bg-white/15 backdrop-blur-md">
             <Icon className="h-3.5 w-3.5" />
           </span>
-          <span className="truncate font-mono text-[10.5px] font-semibold tracking-tight text-white/95 tabular-nums">
+          <span className="truncate font-mono text-[11px] font-semibold tracking-tight text-white/95 tabular-nums">
             {card.specLabel}
           </span>
         </div>
@@ -287,7 +288,7 @@ const WorkspaceCard: React.FC<WorkspaceCardProps> = ({ card, onLaunch }) => {
           <span className="text-xs font-bold text-amber-700 dark:text-amber-400">
             {card.featured ? "Start Printing" : "Open Workspace"}
           </span>
-          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-amber-50 text-amber-700 transition-all duration-200 group-hover:bg-amber-600 group-hover:text-white dark:bg-amber-950/50 dark:text-amber-300 dark:group-hover:bg-amber-500 dark:group-hover:text-white">
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-amber-50 text-amber-700 transition-all duration-200 group-hover:bg-amber-800 group-hover:text-white dark:bg-amber-950/50 dark:text-amber-300 dark:group-hover:bg-amber-800 dark:group-hover:text-white">
             <ArrowRight className="h-3.5 w-3.5" />
           </span>
         </div>
@@ -372,7 +373,7 @@ const RecentJobCard: React.FC<{
           </>
         )}
         {isPdf && (
-          <span className="absolute bottom-1 right-1 rounded bg-amber-700 px-1 py-px text-[7px] font-extrabold tracking-wide text-white">
+          <span className="absolute bottom-1 right-1 rounded bg-amber-700 px-1.5 py-0.5 text-[11px] font-extrabold leading-none tracking-wide text-white">
             PDF
           </span>
         )}
@@ -386,7 +387,7 @@ const RecentJobCard: React.FC<{
           >
             {job.title}
           </h3>
-          <span className="inline-flex shrink-0 items-center gap-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+          <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
             <Check className="h-3 w-3" />
             Ready
           </span>
@@ -398,7 +399,7 @@ const RecentJobCard: React.FC<{
         </p>
 
         <div className="mt-2.5 flex items-center justify-between gap-2">
-          <span className="truncate font-mono text-[9.5px] text-slate-400 dark:text-zinc-500">
+          <span className="truncate font-mono text-[11px] text-slate-600 dark:text-zinc-400">
             {job.filename}
           </span>
           <div className="flex shrink-0 items-center gap-1">
@@ -407,17 +408,17 @@ const RecentJobCard: React.FC<{
               onClick={() => downloadReprintJob(job)}
               title={`Download ${job.filename}`}
               aria-label={`Download ${job.filename}`}
-              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 transition-colors hover:border-amber-400 hover:bg-white hover:text-amber-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:text-amber-300"
+              className="inline-flex h-11 w-11 sm:h-8 sm:w-8 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 transition-colors hover:border-amber-400 hover:bg-white hover:text-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:text-amber-300"
             >
-              <Download className="h-3 w-3" />
+              <Download className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
               onClick={() => onReprint(job)}
               title={`Reprint ${job.filename}`}
-              className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg bg-amber-600 px-2.5 text-[10.5px] font-bold text-white transition-colors hover:bg-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+              className="inline-flex min-h-[44px] sm:min-h-[32px] cursor-pointer items-center gap-1 rounded-lg bg-amber-700 px-2.5 text-[11px] font-bold text-white transition-colors hover:bg-amber-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
             >
-              <Printer className="h-3 w-3" />
+              <Printer className="h-3.5 w-3.5" />
               Reprint
             </button>
             <button
@@ -425,9 +426,9 @@ const RecentJobCard: React.FC<{
               onClick={() => onDelete(job.id)}
               title={`Delete ${job.filename} from recent jobs`}
               aria-label={`Delete ${job.filename}`}
-              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-400 transition-colors hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-500 dark:hover:border-rose-800 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
+              className="inline-flex h-11 w-11 sm:h-8 sm:w-8 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-500 transition-colors hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-400 dark:hover:border-rose-800 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
             >
-              <Trash2 className="h-3 w-3" />
+              <Trash2 className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
@@ -543,6 +544,8 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
   const [taskCategory, setTaskCategory] = useState<TaskCategory>("all");
   const [recentJobs, setRecentJobs] = useState<LocalReprintJob[]>([]);
   const [recentLoaded, setRecentLoaded] = useState(false);
+  const [showClearRecentConfirm, setShowClearRecentConfirm] = useState(false);
+  const [recentActionError, setRecentActionError] = useState<string | null>(null);
   const [, setMinuteTick] = useState(0);
   const [activeServiceIdx, setActiveServiceIdx] = useState(0);
   const [isShowcasePaused, setIsShowcasePaused] = useState(false);
@@ -658,14 +661,23 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
 
   const handleDeleteRecentJob = useCallback(async (id: string) => {
     recentRefreshSeqRef.current += 1;
+    setRecentActionError(null);
     setRecentJobs((prev) => prev.filter((item) => item.id !== id));
-    await deleteReprintJob(id);
-  }, []);
+    try {
+      await deleteReprintJob(id);
+    } catch {
+      setRecentActionError(
+        "Could not delete that job from local storage. It is still saved on this device."
+      );
+      await refreshRecentJobs();
+    }
+  }, [refreshRecentJobs]);
 
   const handleClearAllRecentJobs = useCallback(async () => {
+    await clearAllReprintJobs();
     recentRefreshSeqRef.current += 1;
     setRecentJobs([]);
-    await clearAllReprintJobs();
+    setRecentActionError(null);
   }, []);
 
   useEffect(() => {
@@ -673,6 +685,7 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
     const onGlobalWipe = () => {
       recentRefreshSeqRef.current += 1;
       setRecentJobs([]);
+      setRecentActionError(null);
       setRecentLoaded(true);
     };
     window.addEventListener(REPRINT_SYNC_EVENT, refreshRecentJobs);
@@ -764,7 +777,7 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
                       onMouseEnter={() => setActiveServiceIdx(idx)}
                       onFocus={() => setActiveServiceIdx(idx)}
                       onClick={() => onLaunch(service.target)}
-                      aria-label={`Open ${service.title}`}
+                      title={service.title}
                       aria-current={isActive ? "true" : undefined}
                       className={`group relative flex min-h-[60px] sm:min-h-[66px] cursor-pointer flex-col items-center justify-center gap-1 overflow-hidden rounded-xl border px-1 py-2 text-center transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                         isActive
@@ -779,7 +792,7 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
                       >
                         <Icon className="h-7 w-7 sm:h-8 sm:w-8 shrink-0 drop-shadow-[0_2px_3px_rgba(15,23,42,0.12)]" />
                       </span>
-                      <span className="w-full truncate text-[9.5px] font-bold leading-none tracking-tight sm:text-[10.5px]">
+                      <span className="w-full truncate text-[11px] font-bold leading-none tracking-tight sm:text-[11px]">
                         {service.mobileShortLabel ? (
                           <>
                             <span className="sm:hidden">{service.mobileShortLabel}</span>
@@ -789,6 +802,7 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
                           service.shortLabel
                         )}
                       </span>
+                      <span className="sr-only"> — {service.title}</span>
                       {isActive && !prefersReducedMotion && (
                         <span
                           key={`progress-${activeServiceIdx}`}
@@ -901,7 +915,7 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
             </p>
 
             <div className="mt-4 flex w-full sm:w-auto flex-wrap items-center justify-center gap-2 sm:gap-2.5">
-              <label className="inline-flex min-h-[44px] flex-1 sm:flex-none sm:min-h-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-amber-600 px-3 sm:px-4 py-2.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-amber-700 focus-within:ring-2 focus-within:ring-amber-500 focus-within:ring-offset-2 dark:focus-within:ring-offset-zinc-900">
+              <label className="inline-flex min-h-[44px] flex-1 sm:flex-none sm:min-h-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-amber-700 px-3 sm:px-4 py-2.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-amber-800 focus-within:ring-2 focus-within:ring-amber-500 focus-within:ring-offset-2 dark:focus-within:ring-offset-zinc-900">
                 <Plus className="h-4 w-4 sm:h-3.5 sm:w-3.5 shrink-0" />
                 <span>Open Photo</span>
                 <input
@@ -930,7 +944,7 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
               </label>
             </div>
 
-            <p className="mt-3 hidden sm:block text-[11px] font-medium text-slate-400 dark:text-zinc-500">
+            <p className="mt-3 hidden sm:block text-[11px] font-medium text-slate-600 dark:text-zinc-400">
               Copied photo opens directly in Crop &amp; Ready
             </p>
 
@@ -979,7 +993,7 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
           </div>
 
           <div
-            role="tablist"
+            role="group"
             aria-label="Filter office tasks"
             className="grid w-full grid-cols-3 items-center gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-1 dark:border-zinc-800 dark:bg-zinc-900 sm:flex sm:w-auto"
           >
@@ -995,10 +1009,9 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
                 <button
                   key={tab.id}
                   type="button"
-                  role="tab"
-                  aria-selected={active}
+                  aria-pressed={active}
                   onClick={() => setTaskCategory(tab.id)}
-                  className={`flex min-h-[38px] sm:min-h-0 items-center justify-center cursor-pointer whitespace-nowrap rounded-lg px-2.5 py-1.5 sm:py-1 text-xs font-semibold transition-colors ${
+                  className={`flex min-h-[44px] sm:min-h-[32px] items-center justify-center cursor-pointer whitespace-nowrap rounded-lg px-2.5 py-1.5 sm:py-1 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                     active
                       ? "bg-white text-slate-900 shadow-xs dark:bg-zinc-800 dark:text-white"
                       : "text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100"
@@ -1029,8 +1042,8 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
                 <span
                   className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors ${
                     task.fast
-                      ? "bg-amber-600 text-white"
-                      : "bg-slate-100 text-amber-700 group-hover:bg-amber-600 group-hover:text-white dark:bg-zinc-800 dark:text-amber-300 dark:group-hover:bg-amber-500"
+                      ? "bg-amber-700 text-white"
+                      : "bg-slate-100 text-amber-700 group-hover:bg-amber-800 group-hover:text-white dark:bg-zinc-800 dark:text-amber-300 dark:group-hover:bg-amber-800"
                   }`}
                 >
                   <Icon className="h-4 w-4" />
@@ -1071,16 +1084,26 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
             {recentJobs.length > 0 && (
               <button
                 type="button"
-                onClick={() => void handleClearAllRecentJobs()}
+                onClick={() => setShowClearRecentConfirm(true)}
                 aria-label="Clear all recent jobs"
-                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-200/90 bg-rose-50/70 px-2.5 py-1 text-[11px] font-semibold text-rose-700 transition-colors hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-300 dark:hover:bg-rose-950/60"
+                aria-haspopup="dialog"
+                className="inline-flex min-h-[44px] sm:min-h-[32px] cursor-pointer items-center gap-1 rounded-lg border border-rose-200/90 bg-rose-50/70 px-3 sm:px-2.5 py-1 text-[11.5px] sm:text-[11px] font-semibold text-rose-700 transition-colors hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-300 dark:hover:bg-rose-950/60"
               >
-                <Trash2 className="h-3 w-3" />
+                <Trash2 className="h-3.5 w-3.5" />
                 Clear All
               </button>
             )}
           </div>
         </div>
+
+        {recentActionError && (
+          <div
+            role="alert"
+            className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200"
+          >
+            {recentActionError}
+          </div>
+        )}
 
         {!recentLoaded ? (
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
@@ -1114,6 +1137,17 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
           </div>
         )}
       </section>
+
+      <ConfirmDialog
+        open={showClearRecentConfirm}
+        title="Clear all recent jobs?"
+        description="This permanently deletes all saved Quick Reprint jobs from this browser. This action cannot be undone."
+        confirmLabel="Clear All Recent Jobs"
+        cancelLabel="Cancel"
+        tone="danger"
+        onConfirm={handleClearAllRecentJobs}
+        onClose={() => setShowClearRecentConfirm(false)}
+      />
     </div>
   );
 };

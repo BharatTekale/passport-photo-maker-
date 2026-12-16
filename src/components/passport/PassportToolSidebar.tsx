@@ -54,7 +54,7 @@ export function PassportToolSidebar({
                 <button
                   type="button"
                   onClick={onHideMobile}
-                  className="px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-zinc-800 text-[10px] font-bold text-slate-700 dark:text-zinc-200 flex items-center gap-0.5 cursor-pointer"
+                  className="px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-zinc-800 text-[11px] font-bold text-slate-700 dark:text-zinc-200 flex items-center gap-0.5 cursor-pointer"
                 >
                   <ChevronDown className="w-3 h-3" />
                   <span>Hide</span>

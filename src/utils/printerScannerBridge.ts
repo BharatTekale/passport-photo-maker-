@@ -532,7 +532,7 @@ export function generateWindowsScannerBridgeBat(): string {
     "function Test-AllowedOrigin([string]$orig) {",
     "  if ([string]::IsNullOrEmpty($orig)) { return $true }",
     "  if ($orig -match '^https?://(localhost|127\\.0\\.0\\.1)(:\\d+)?$') { return $true }",
-    "  if ($orig -match '^https://[a-zA-Z0-9-]+\\.run\\.app$') { return $true }",
+    "  if ($orig -eq 'https://sunilxerox.onrender.com') { return $true }",
     "  return $false",
     "}",
     "",

@@ -298,7 +298,9 @@ app.use((req: Request, res: Response, next: NextFunction) => {
       "font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net",
       "img-src 'self' data: blob:",
       "media-src 'self' blob: data:",
-      "connect-src 'self' blob: data: http://127.0.0.1:3100 http://localhost:3100 http://127.0.0.1:3000 http://localhost:3000 https://cdn.jsdelivr.net https://unpkg.com https://storage.googleapis.com https://tessdata.projectnaptha.com https://fonts.googleapis.com https://fonts.gstatic.com",
+      // Chrome rejects bracketed IPv6 literals in CSP host-sources, so loopback is covered by
+      // 127.0.0.1 and localhost (which resolves to ::1 where applicable).
+      "connect-src 'self' blob: data: http://127.0.0.1:* http://localhost:* https://cdn.jsdelivr.net https://unpkg.com https://storage.googleapis.com https://tessdata.projectnaptha.com https://fonts.googleapis.com https://fonts.gstatic.com",
       "frame-src 'self' blob: data:",
       "manifest-src 'self'",
       "object-src 'none'",
@@ -513,6 +515,18 @@ function detectImageMagicMime(base64Data: string): string | null {
   } catch {
     return null;
   }
+}
+
+function isBase64ImagePayloadOversized(image: unknown): boolean {
+  return typeof image === "string" && image.length > MAX_BASE64_LENGTH;
+}
+
+function sendImageTooLargeError(res: Response): void {
+  res.status(413).json({
+    error:
+      "Image is too large (maximum about 21 MB after decoding). Compress or resize the image and try again.",
+    code: "IMAGE_TOO_LARGE",
+  });
 }
 
 function parseBase64Image(image: string): { mimeType: string; base64Data: string } | null {
@@ -769,6 +783,10 @@ app.use("/api/gemini", aiRateLimiter);
 app.post("/api/gemini/bg-remove", async (req: Request, res: Response) => {
   try {
     const { image, bgColorName, aspectRatio } = req.body ?? {};
+    if (isBase64ImagePayloadOversized(image)) {
+      sendImageTooLargeError(res);
+      return;
+    }
     const parsedImage = parseBase64Image(image);
     if (!parsedImage) {
       res.status(400).json({ error: "Invalid or unsupported image format. Use JPEG, PNG, or WEBP." });
@@ -818,6 +836,10 @@ Do not alter facial features, skin texture, gaze, or expression. Keep the portra
 app.post("/api/gemini/enhance", async (req: Request, res: Response) => {
   try {
     const { image, aspectRatio } = req.body ?? {};
+    if (isBase64ImagePayloadOversized(image)) {
+      sendImageTooLargeError(res);
+      return;
+    }
     const parsedImage = parseBase64Image(image);
     if (!parsedImage) {
       res.status(400).json({ error: "Invalid or unsupported image format. Use JPEG, PNG, or WEBP." });
@@ -878,6 +900,10 @@ app.post("/api/gemini/image-studio", async (req: Request, res: Response) => {
 
     let parsedImage: { mimeType: string; base64Data: string } | null = null;
     if (image !== undefined && image !== null && image !== "") {
+      if (isBase64ImagePayloadOversized(image)) {
+        sendImageTooLargeError(res);
+        return;
+      }
       parsedImage = parseBase64Image(image);
       if (!parsedImage) {
         res.status(400).json({ error: "Invalid or unsupported source image. Use JPEG, PNG, or WEBP." });
@@ -1099,21 +1125,44 @@ Rules:
   }
 });
 
-// Local Windows Print Bridge CORS + Private Network Access support
+// Local Windows Print Bridge CORS + Private Network Access support.
+// Only the production Studio origin and local loopback dev tabs may call the bridge;
+// non-browser / cross-origin callers must also present the Studio client header.
 const ALLOWED_PRINT_ORIGIN_RE =
-  /^(?:https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?|https:\/\/[a-z0-9-]+\.onrender\.com|https:\/\/[a-z0-9.-]+\.run\.app)$/i;
+  /^(?:https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?|https:\/\/sunilxerox\.onrender\.com)$/i;
+const PRINT_BRIDGE_CLIENT_HEADER_ID = "sunil-xerox-studio";
 
 app.use("/api/print", (req: Request, res: Response, next: NextFunction) => {
   const origin = String(req.headers.origin || "").trim();
-  if (origin && ALLOWED_PRINT_ORIGIN_RE.test(origin)) {
+  if (origin && !ALLOWED_PRINT_ORIGIN_RE.test(origin)) {
+    res.status(403).json({ error: "Origin not allowed for the local print bridge." });
+    return;
+  }
+  if (origin) {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Vary", "Origin");
   }
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  res.setHeader(
+    "Access-Control-Allow-Headers",
+    "Content-Type, X-Print-Bridge-Token, X-Print-Bridge-Client"
+  );
   res.setHeader("Access-Control-Allow-Private-Network", "true");
   if (req.method === "OPTIONS") {
     res.status(204).end();
+    return;
+  }
+  if (
+    String(req.headers["x-print-bridge-client"] || "").trim() !== PRINT_BRIDGE_CLIENT_HEADER_ID
+  ) {
+    res.status(403).json({ error: "Missing or invalid print bridge client header." });
+    return;
+  }
+  const token = String(req.headers["x-print-bridge-token"] || "").trim();
+  if (!/^[a-f0-9]{32,128}$/i.test(token)) {
+    res.status(403).json({
+      error: "Print bridge pairing token missing or invalid. Download the Print Bridge setup .bat again.",
+    });
     return;
   }
   next();

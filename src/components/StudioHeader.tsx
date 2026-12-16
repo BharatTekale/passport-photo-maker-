@@ -151,13 +151,13 @@ export function StudioHeader({
               <button
                 type="button"
                 onClick={() => setShowCommandPalette(true)}
-                aria-label="Search tools and shortcuts (Ctrl+K)"
+                aria-label="Quick jump Ctrl+K: search tools and shortcuts"
                 title="Search tools & shortcuts (Ctrl+K)"
                 className="flex h-9 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/90 px-3 text-left text-xs font-medium text-slate-600 transition-colors hover:border-amber-400 hover:bg-white hover:text-slate-900 dark:border-zinc-800 dark:bg-zinc-950/80 dark:text-zinc-400 dark:hover:border-amber-600/70 dark:hover:bg-zinc-900 dark:hover:text-zinc-100 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
               >
                 <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                <span className="hidden lg:inline">Quick jump...</span>
-                <kbd className="hidden shrink-0 rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400 xl:inline-block">
+                <span className="hidden lg:inline">Quick jump</span>{" "}
+                <kbd className="hidden shrink-0 rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400 xl:inline-block">
                   Ctrl+K
                 </kbd>
               </button>
@@ -201,7 +201,7 @@ export function StudioHeader({
                 type="button"
                 onClick={() => setShowCommandPalette(true)}
                 aria-label="Search tools and shortcuts"
-                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 transition-colors hover:border-amber-400 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300"
+                className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 transition-colors hover:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300"
               >
                 <Search className="h-4 w-4" />
               </button>
@@ -214,8 +214,8 @@ export function StudioHeader({
               <button
                 type="button"
                 onClick={toggleTheme}
-                aria-label="Toggle Light or Dark theme"
-                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 transition-colors hover:border-amber-400 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300"
+                aria-label={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+                className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 transition-colors hover:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300"
               >
                 {theme === "dark" ? (
                   <Sun className="h-4 w-4 text-amber-400" />
@@ -268,6 +268,7 @@ export function StudioHeader({
 
             return (
               <div className="mx-auto flex h-[50px] max-w-[1440px] flex-nowrap items-center justify-between gap-1 px-2 sm:h-[48px] sm:gap-2 sm:px-4 lg:gap-2.5">
+                <h1 className="sr-only">{meta.title}</h1>
                 {/* Left: Breadcrumb Back + Tool Switcher + Contextual Undo/Redo */}
                 <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-1.5">
                   <button
@@ -278,7 +279,7 @@ export function StudioHeader({
                     }}
                     data-tip="All Tools Home (Alt+H)"
                     data-tip-align="left"
-                    aria-label="Close tool and return to All Tools"
+                    aria-label="Home — close tool and return to All Tools"
                     className="flex h-9 min-w-[36px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 sm:h-8"
                   >
                     <ArrowLeft className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" />
@@ -297,15 +298,15 @@ export function StudioHeader({
                       aria-haspopup="menu"
                       data-tip="Switch Studio Tool"
                       data-tip-align="left"
-                      className="flex h-9 min-w-0 max-w-full cursor-pointer items-center gap-1.5 overflow-hidden rounded-lg px-1.5 transition-colors hover:bg-slate-100 dark:hover:bg-zinc-800 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 sm:h-8 sm:px-2"
+                      className="flex h-9 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-lg px-1.5 transition-colors hover:bg-slate-100 dark:hover:bg-zinc-800 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 sm:h-8 sm:px-2"
                     >
-                      <span className="shrink-0 rounded-md bg-amber-600 p-1 text-white shadow-xs">
+                      <span className="shrink-0 rounded-md bg-amber-700 p-1 text-white shadow-xs">
                         <ActiveIcon className="h-3.5 w-3.5" />
                       </span>
                       <span className={`min-w-0 truncate text-xs font-bold text-slate-900 dark:text-white ${isPassportEditorActive ? "hidden lg:inline" : ""}`}>
                         {meta.title}
                       </span>
-                      <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform ${showToolSwitcherMenu ? "rotate-180" : ""}`} />
+                      <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-slate-500 transition-transform ${showToolSwitcherMenu ? "rotate-180" : ""}`} aria-hidden="true" />
                     </button>
 
                     {showToolSwitcherMenu && (
@@ -313,7 +314,7 @@ export function StudioHeader({
                         role="menu"
                         className="studio-enter absolute left-0 top-full z-50 mt-1.5 w-64 rounded-xl border border-slate-200 bg-white py-1.5 shadow-xl dark:border-zinc-800 dark:bg-zinc-900"
                       >
-                        <div className="px-3 py-1.5 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                        <div className="px-3 py-1.5 text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
                           Switch Workspace
                         </div>
                         {(
@@ -336,7 +337,7 @@ export function StudioHeader({
                                 setActiveApp(opt.id);
                                 setShowToolSwitcherMenu(false);
                               }}
-                              className={`flex min-h-[40px] w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors ${
+                              className={`flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-500 ${
                                 isCurrent
                                   ? "bg-amber-50 font-bold text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
                                   : "font-medium text-slate-700 hover:bg-slate-50 dark:text-zinc-200 dark:hover:bg-zinc-800"
@@ -358,7 +359,7 @@ export function StudioHeader({
                             setShowToolSwitcherMenu(false);
                             setActiveApp("home");
                           }}
-                          className="flex min-h-[40px] w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-xs font-semibold text-rose-600 transition-colors hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/30"
+                          className="flex min-h-[44px] w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-xs font-semibold text-rose-600 transition-colors hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-rose-500 dark:text-rose-400 dark:hover:bg-rose-950/30"
                         >
                           <X className="h-3.5 w-3.5 shrink-0" />
                           <span>Close Tool (All Tools Home)</span>
@@ -447,9 +448,9 @@ export function StudioHeader({
                                 setCurrentStep("crop");
                               }
                             }}
-                            className={`relative flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                            className={`relative flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                               isCurrent
-                                ? "bg-amber-600 text-white shadow-xs"
+                                ? "bg-amber-700 text-white shadow-xs"
                                 : "text-slate-600 hover:bg-white/80 hover:text-slate-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
                             }`}
                           >
@@ -463,7 +464,7 @@ export function StudioHeader({
                     })}
                   </nav>
                 ) : (
-                  <p className="hidden truncate text-xs font-medium text-slate-500 dark:text-zinc-400 lg:block">
+                  <p className="hidden truncate text-xs font-medium text-slate-600 dark:text-zinc-300 lg:block">
                     {meta.subtitle}
                   </p>
                 )}
@@ -503,9 +504,9 @@ export function StudioHeader({
                                 widthMm: Number.isFinite(parsed) ? Math.max(10, Math.min(300, parsed)) : 35,
                               });
                             }}
-                            className="h-8 w-11 rounded-md border border-slate-200 bg-slate-50 px-1 text-center font-mono text-[11px] font-bold tabular-nums outline-none focus:border-amber-500 dark:border-zinc-700 dark:bg-zinc-950"
+                            className="h-8 w-11 rounded-md border border-slate-200 bg-slate-50 px-1 text-center font-mono text-[11px] font-bold tabular-nums outline-none focus-visible:border-amber-500 focus-visible:ring-1 focus-visible:ring-amber-500 dark:border-zinc-700 dark:bg-zinc-950"
                           />
-                          <span className="text-[10px] text-slate-400">×</span>
+                          <span className="text-[11px] text-slate-600 dark:text-slate-300">×</span>
                           <input
                             type="number"
                             min={10}
@@ -519,7 +520,7 @@ export function StudioHeader({
                                 heightMm: Number.isFinite(parsed) ? Math.max(10, Math.min(300, parsed)) : 45,
                               });
                             }}
-                            className="h-8 w-11 rounded-md border border-slate-200 bg-slate-50 px-1 text-center font-mono text-[11px] font-bold tabular-nums outline-none focus:border-amber-500 dark:border-zinc-700 dark:bg-zinc-950"
+                            className="h-8 w-11 rounded-md border border-slate-200 bg-slate-50 px-1 text-center font-mono text-[11px] font-bold tabular-nums outline-none focus-visible:border-amber-500 focus-visible:ring-1 focus-visible:ring-amber-500 dark:border-zinc-700 dark:bg-zinc-950"
                           />
                         </div>
                       )}

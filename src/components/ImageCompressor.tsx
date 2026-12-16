@@ -1054,7 +1054,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
                   }`}
                 >
                   <span className="truncate">{preset.label}</span>
-                  <span className="sm:ml-1.5 font-mono text-[10px] tabular-nums opacity-75">
+                  <span className="sm:ml-1.5 font-mono text-[11px] tabular-nums">
                     {preset.hint}
                   </span>
                 </button>
@@ -1123,7 +1123,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
             </p>
 
             <div className="mt-4 sm:mt-5 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-center gap-2.5">
-              <span className="inline-flex min-h-[44px] sm:min-h-0 items-center justify-center gap-1.5 rounded-xl bg-amber-600 px-5 py-2.5 text-xs font-bold text-white shadow-xs transition-colors group-hover:bg-amber-700">
+              <span className="inline-flex min-h-[44px] sm:min-h-0 items-center justify-center gap-1.5 rounded-xl bg-amber-700 px-5 py-2.5 text-xs font-bold text-white shadow-xs transition-colors group-hover:bg-amber-800">
                 <Upload className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                 Choose Image(s)
               </span>
@@ -1217,7 +1217,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
           <button
             type="button"
             onClick={() => setMobileToolsOpen(false)}
-            className="px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-zinc-800 text-[10px] font-bold text-slate-700 dark:text-zinc-200 flex items-center gap-0.5 cursor-pointer"
+            className="px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-zinc-800 text-[11px] font-bold text-slate-700 dark:text-zinc-200 flex items-center gap-0.5 cursor-pointer"
           >
             <ChevronDown className="w-3 h-3" />
             <span>Hide</span>
@@ -1263,7 +1263,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
                 }`}
               >
                 <div className="text-[11px] font-bold leading-tight truncate">{preset.label}</div>
-                <div className="text-[9px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
                   {preset.hint}
                 </div>
               </button>
@@ -1332,7 +1332,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
                   }`}
                 >
                   <div className="text-[11px] font-bold leading-tight">{fmt.label}</div>
-                  <div className="text-[9px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
+                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
                     {fmt.sub}
                   </div>
                 </button>
@@ -1406,7 +1406,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
                     }}
                     className="w-full h-1.5 accent-amber-600 cursor-pointer"
                   />
-                  <div className="flex justify-between text-[10px] text-slate-400">
+                  <div className="flex justify-between text-[11px] text-slate-400">
                     <span>Smallest KB</span>
                     <span>Balanced (75–85%)</span>
                     <span>Max Detail</span>
@@ -1486,7 +1486,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
               <span className="text-[11px] font-bold text-slate-800 dark:text-zinc-200 shrink-0">
                 Advanced Resize
               </span>
-              <span className="flex min-w-0 items-center gap-1.5 font-mono text-[10px] font-semibold text-slate-500 dark:text-zinc-400">
+              <span className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
                 <span className="truncate">
                   {resizeEnabled
                     ? `${targetWidth || activeItem.width}×${targetHeight || activeItem.height}px`
@@ -1525,7 +1525,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
                   <div className="space-y-1.5">
                     <div className="flex items-center gap-1.5">
                       <div className="flex-1">
-                        <label className="text-[10px] text-slate-500 block mb-0.5">Width (px)</label>
+                        <label className="text-[11px] text-slate-500 block mb-0.5">Width (px)</label>
                         <input
                           type="number"
                           min={16}
@@ -1548,7 +1548,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
                         {lockAspect ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
                       </button>
                       <div className="flex-1">
-                        <label className="text-[10px] text-slate-500 block mb-0.5">Height (px)</label>
+                        <label className="text-[11px] text-slate-500 block mb-0.5">Height (px)</label>
                         <input
                           type="number"
                           min={16}
@@ -1571,7 +1571,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
                           key={preset.label}
                           type="button"
                           onClick={preset.action}
-                          className="py-1 rounded-md border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:border-amber-500 text-[10px] font-mono font-semibold text-slate-700 dark:text-zinc-300 cursor-pointer transition-colors"
+                          className="py-1 rounded-md border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:border-amber-500 text-[11px] font-mono font-semibold text-slate-700 dark:text-zinc-300 cursor-pointer transition-colors"
                         >
                           {preset.label}
                         </button>
@@ -1617,11 +1617,11 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
           {/* Crisp Tabular Before -> After Comparison */}
           <div className="flex items-center justify-between gap-2 text-xs">
             <div className="min-w-0">
-              <div className="text-[10px] text-slate-500 dark:text-zinc-400">Original</div>
+              <div className="text-[11px] text-slate-500 dark:text-zinc-400">Original</div>
               <div className="font-mono font-bold text-slate-700 dark:text-zinc-200 tabular-nums">
                 {formatBytes(activeItem.sourceBytes)}
               </div>
-              <div className="text-[10px] font-mono text-slate-400 tabular-nums">
+              <div className="text-[11px] font-mono text-slate-400 tabular-nums">
                 {activeItem.width}×{activeItem.height}
               </div>
             </div>
@@ -1629,7 +1629,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
             <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
 
             <div className="text-right min-w-0">
-              <div className="text-[10px] text-slate-500 dark:text-zinc-400 flex items-center justify-end gap-1">
+              <div className="text-[11px] text-slate-500 dark:text-zinc-400 flex items-center justify-end gap-1">
                 <span>Compressed</span>
                 {activeResult && (
                   <span
@@ -1653,7 +1653,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
                   : "—"}
               </div>
               {activeResult && (
-                <div className="text-[10px] font-mono text-slate-400 tabular-nums">
+                <div className="text-[11px] font-mono text-slate-400 tabular-nums">
                   {activeResult.width}×{activeResult.height} ·{" "}
                   {format === "png"
                     ? activeResult.usedColors
@@ -1673,7 +1673,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
               onClick={handleDownloadActive}
               data-tip="Download compressed image (Ctrl+S)"
               data-tip-pos="top"
-              className="flex-1 py-2.5 px-3 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+              className="flex-1 py-2.5 px-3 bg-amber-700 hover:bg-amber-800 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
             >
               {isEncodingActive ? (
                 <>
@@ -1751,7 +1751,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
                   type="button"
                   disabled={!activeResult || isEncodingActive}
                   onClick={handleSendActiveToPassport}
-                  className="py-1.5 px-2 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900 hover:border-amber-500 text-[10px] font-semibold text-slate-700 dark:text-zinc-300 flex items-center justify-center gap-1 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
+                  className="py-1.5 px-2 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900 hover:border-amber-500 text-[11px] font-semibold text-slate-700 dark:text-zinc-300 flex items-center justify-center gap-1 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
                 >
                   <Printer className="w-3 h-3 text-amber-600 shrink-0" />
                   <span>→ Passport</span>
@@ -1762,7 +1762,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
                   type="button"
                   disabled={!activeResult || isEncodingActive || isSendingToPdf}
                   onClick={handleSendToPdf}
-                  className="py-1.5 px-2 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900 hover:border-amber-500 text-[10px] font-semibold text-slate-700 dark:text-zinc-300 flex items-center justify-center gap-1 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
+                  className="py-1.5 px-2 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900 hover:border-amber-500 text-[11px] font-semibold text-slate-700 dark:text-zinc-300 flex items-center justify-center gap-1 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
                 >
                   {isSendingToPdf ? (
                     <Loader2 className="w-3 h-3 animate-spin text-amber-600 shrink-0" />
@@ -1810,7 +1810,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
               onPointerLeave={() => setIsHoldingOriginal(false)}
               className={`min-h-[32px] sm:min-h-0 px-2 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap select-none ${
                 isHoldingOriginal
-                  ? "border-amber-600 bg-amber-600 text-white"
+                  ? "border-amber-700 bg-amber-700 text-white"
                   : "border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800"
               }`}
               data-tip="Hold (or Spacebar) to see Original"
@@ -1884,7 +1884,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
           <span className="inline-flex items-center gap-1 rounded-md bg-slate-900 dark:bg-zinc-800 px-2 py-0.5 text-white">
             Orig · {formatBytes(activeItem.sourceBytes)}
           </span>
-          <span className="inline-flex items-center gap-1 rounded-md bg-amber-600 px-2 py-0.5 text-white font-semibold">
+          <span className="inline-flex items-center gap-1 rounded-md bg-amber-700 px-2 py-0.5 text-white font-semibold">
             {isEncodingActive ? (
               <>
                 <Loader2 className="w-3 h-3 animate-spin" />
@@ -1929,7 +1929,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
           )}
 
           {!isHoldingOriginal && (
-            <div className="hidden md:flex absolute top-3 right-3 z-30 px-2.5 py-1 rounded-lg bg-amber-600/95 text-white text-[11px] font-mono tabular-nums pointer-events-none items-center gap-1.5">
+            <div className="hidden md:flex absolute top-3 right-3 z-30 px-2.5 py-1 rounded-lg bg-amber-700/95 text-white text-[11px] font-mono tabular-nums pointer-events-none items-center gap-1.5">
               {isEncodingActive ? (
                 <>
                   <Loader2 className="w-3 h-3 animate-spin" />
@@ -2089,7 +2089,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
                   type="button"
                   disabled={isExportingZip || isBatchRunning}
                   onClick={handleDownloadAllZip}
-                  className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
+                  className="px-2.5 py-1 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
                 >
                   {isExportingZip ? (
                     <>
@@ -2136,10 +2136,10 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
                       className="w-8 h-8 rounded object-cover bg-slate-100 dark:bg-zinc-800 shrink-0"
                     />
                     <div className="min-w-0 max-w-[100px]">
-                      <div className="text-[10px] font-semibold text-slate-800 dark:text-zinc-200 truncate">
+                      <div className="text-[11px] font-semibold text-slate-800 dark:text-zinc-200 truncate">
                         {item.name}
                       </div>
-                      <div className="text-[9px] font-mono tabular-nums text-slate-500 dark:text-zinc-400 flex items-center gap-1">
+                      <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-zinc-400 flex items-center gap-1">
                         {item.status === "compressing" ? (
                           <span className="text-amber-600 dark:text-amber-400">Encoding...</span>
                         ) : item.result ? (
@@ -2209,7 +2209,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
             type="button"
             disabled={!activeResult || isEncodingActive}
             onClick={handleDownloadActive}
-            className="flex-1 min-h-[42px] px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 shadow-xs min-w-0"
+            className="flex-1 min-h-[42px] px-3 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 shadow-xs min-w-0"
           >
             {isEncodingActive ? (
               <>

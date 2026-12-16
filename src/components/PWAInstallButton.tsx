@@ -3,19 +3,11 @@ import { Download, Monitor, RefreshCw, WifiOff, X } from "lucide-react";
 import { registerSW } from "virtual:pwa-register";
 import { usePWAInstall } from "../hooks/usePWAInstall";
 import { useOnlineStatus } from "../hooks/useOnlineStatus";
+import { Modal } from "./ui/Modal";
 
 export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
-
-  useEffect(() => {
-    if (!showGuide) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setShowGuide(false);
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [showGuide]);
 
   if (isInstalled) {
     return null;
@@ -38,7 +30,7 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
         className={`inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 font-semibold transition-colors ${
           compact
             ? "h-9 w-9 rounded-full border border-slate-200 bg-slate-50 text-slate-600 hover:border-orange-300 hover:bg-white hover:text-orange-700 dark:border-zinc-800 dark:bg-zinc-950/80 dark:text-zinc-300 dark:hover:border-orange-700 dark:hover:text-orange-300"
-            : "rounded-lg bg-amber-700 px-3 py-1.5 text-xs text-white hover:bg-amber-600"
+            : "rounded-lg bg-amber-700 px-3 py-1.5 text-xs text-white hover:bg-amber-800"
         }`}
         data-tip={isInstallable ? "Install Offline App" : "How to Install Offline App"}
         data-tip-align="right"
@@ -49,16 +41,16 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
         )}
       </button>
 
-      {showGuide && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowGuide(false);
-          }}
-        >
-          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 p-6 shadow-xl space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
+      <Modal
+        open={showGuide}
+        onClose={() => setShowGuide(false)}
+        labelledBy="pwa-install-guide-title"
+        initialFocus="panel"
+        overlayClassName="items-center justify-center bg-black/60 p-4"
+        panelClassName="w-full max-w-md rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 p-6 shadow-xl space-y-4"
+      >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <img
                   src="/icon.svg"
                   alt=""
@@ -66,15 +58,15 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
                   height={28}
                   className="w-7 h-7 rounded-lg shrink-0 object-contain"
                 />
-                <h3 className="text-sm font-bold text-slate-900 dark:text-zinc-100">
+                <h2 id="pwa-install-guide-title" className="text-sm font-bold text-slate-900 dark:text-zinc-100">
                   {isIOS ? "Install on iPhone / iPad" : "Install Offline Studio App"}
-                </h3>
+                </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setShowGuide(false)}
                 aria-label="Close install guide"
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 cursor-pointer"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -102,13 +94,11 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
             <button
               type="button"
               onClick={() => setShowGuide(false)}
-              className="w-full py-2 bg-slate-900 hover:bg-slate-800 dark:bg-amber-600 dark:hover:bg-amber-500 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
+              className="min-h-[44px] w-full rounded-xl bg-slate-900 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:bg-amber-700 dark:hover:bg-amber-800 dark:focus-visible:ring-offset-zinc-900"
             >
               Got it
             </button>
-          </div>
-        </div>
-      )}
+      </Modal>
     </>
   );
 };
@@ -121,7 +111,7 @@ export const OfflineIndicator: React.FC = () => {
   return (
     <div
       role="status"
-      className="fixed bottom-40 md:bottom-24 left-3 md:left-4 z-50 flex items-center gap-2 rounded-xl bg-slate-900 dark:bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white shadow-lg border border-slate-700 dark:border-amber-500"
+      className="fixed bottom-40 md:bottom-24 left-3 md:left-4 z-50 flex items-center gap-2 rounded-xl bg-slate-900 dark:bg-amber-700 px-3.5 py-2 text-xs font-semibold text-white shadow-lg border border-slate-700 dark:border-amber-500"
     >
       <WifiOff className="w-3.5 h-3.5 shrink-0" />
       <span>Offline Mode — Local photo &amp; PDF tools active</span>
@@ -298,7 +288,7 @@ export const PWAUpdatePrompt: React.FC = () => {
         <div className="font-extrabold text-[12.5px] text-slate-950 leading-tight">
           New App Update Available
         </div>
-        <div className="text-[10.5px] text-slate-800 mt-0.5 leading-snug">
+        <div className="text-[11px] text-slate-800 mt-0.5 leading-snug">
           Click Update Now to load the latest tools &amp; fixes.
         </div>
       </div>

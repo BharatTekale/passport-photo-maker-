@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useId } from "react";
 import {
   Sparkles,
   Upload,
@@ -29,6 +29,11 @@ import { useRegisterStudioHistory } from "../utils/studioUndoBus";
 import { shareOrDownloadDataUrl } from "../utils/shareOutput";
 import { useOnlineStatus } from "../hooks/useOnlineStatus";
 import { buildAiFallbackNotice, classifyAiFailure } from "../utils/aiFallback";
+import {
+  AI_IMAGE_TOO_LARGE_MESSAGE,
+  getImageExtensionFromDataUrl,
+  isAiImageDataUrlOversized,
+} from "../utils/imageDataUrl";
 
 interface ImageStudioProps {
   currentPassportImage?: string | null;
@@ -131,10 +136,14 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
   const [resultNatDims, setResultNatDims] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [showMoreOutputActions, setShowMoreOutputActions] = useState(false);
 
+  const promptId = useId();
+  const promptHintId = useId();
+  const aspectRatioId = useId();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const dragDepthRef = useRef<number>(0);
   const moreOutputActionsRef = useRef<HTMLDivElement | null>(null);
+  const sentNoticeTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!showMoreOutputActions) return;
@@ -157,14 +166,34 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
   useEffect(() => {
     return () => {
       abortControllerRef.current?.abort();
+      if (sentNoticeTimerRef.current !== null) {
+        window.clearTimeout(sentNoticeTimerRef.current);
+        sentNoticeTimerRef.current = null;
+      }
     };
   }, []);
 
   const loadFile = (file: File) => {
+    const allowedMimes = ["image/png", "image/jpeg", "image/jpg", "image/webp"];
+    const lowerType = (file.type || "").toLowerCase();
+    if (lowerType && !allowedMimes.includes(lowerType)) {
+      setError("Unsupported image format. Please upload a JPEG, PNG, or WEBP photo.");
+      return;
+    }
+    const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setError("Image is too large (maximum 20 MB). Compress or resize the photo and try again.");
+      return;
+    }
     const reader = new FileReader();
+    const handleReadFailure = () => {
+      setError("Could not read that image file from your device. Please try again.");
+    };
+    reader.onerror = handleReadFailure;
+    reader.onabort = handleReadFailure;
     reader.onload = (ev) => {
-      if (ev.target?.result) {
-        setSourceImage(ev.target.result as string);
+      if (typeof ev.target?.result === "string" && ev.target.result) {
+        setSourceImage(ev.target.result);
         setMode("edit");
         setShowCompare(false);
         setError(null);
@@ -214,6 +243,10 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
     }
     if (mode === "edit" && !sourceImage) {
       setError("Please upload an image to edit, or switch to Create Image mode.");
+      return;
+    }
+    if (mode === "edit" && isAiImageDataUrlOversized(sourceImage)) {
+      setError(AI_IMAGE_TOO_LARGE_MESSAGE);
       return;
     }
 
@@ -328,11 +361,16 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
     }
   };
 
+  const resultExtension = resultImage ? getImageExtensionFromDataUrl(resultImage) : "png";
+
   const handleDownload = (imgUrl: string) => {
+    const extension = getImageExtensionFromDataUrl(imgUrl);
     const link = document.createElement("a");
     link.href = imgUrl;
-    link.download = `ai-studio-${Date.now()}.png`;
+    link.download = `ai-studio-${Date.now()}.${extension}`;
+    document.body.appendChild(link);
     link.click();
+    link.remove();
   };
 
   const handleUseResultAsSource = () => {
@@ -345,9 +383,16 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
 
   const handleSendToPassport = () => {
     if (!resultImage || !onSendToPassport) return;
-    onSendToPassport(resultImage);
+    setShowMoreOutputActions(false);
     setSentNotice(true);
-    setTimeout(() => setSentNotice(false), 2000);
+    if (sentNoticeTimerRef.current !== null) {
+      window.clearTimeout(sentNoticeTimerRef.current);
+    }
+    sentNoticeTimerRef.current = window.setTimeout(() => {
+      setSentNotice(false);
+      sentNoticeTimerRef.current = null;
+    }, 2600);
+    onSendToPassport(resultImage);
   };
 
   const activePresets = mode === "edit" ? EDIT_PRESETS : CREATE_PRESETS;
@@ -405,32 +450,37 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
           <div className="space-y-2.5">
             <div className="hidden md:flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <div className="rounded-lg bg-amber-600 p-1.5 text-white shadow-xs">
+                <div className="rounded-lg bg-amber-700 p-1.5 text-white shadow-xs">
                   <Wand2 className="h-3.5 w-3.5" />
                 </div>
                 <div>
                   <h2 className="text-xs font-bold leading-tight text-slate-900 dark:text-white">
                     Create &amp; Edit Images
                   </h2>
-                  <p className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">
+                  <p className="text-[11px] font-medium text-slate-600 dark:text-zinc-300">
                     Text-to-Image &amp; AI Retouching · 1K–4K
                   </p>
                 </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 dark:bg-zinc-950 rounded-xl border border-slate-200 dark:border-zinc-800">
+            <div
+              role="group"
+              aria-label="AI Studio mode"
+              className="grid grid-cols-2 gap-1 p-1 bg-slate-100 dark:bg-zinc-950 rounded-xl border border-slate-200 dark:border-zinc-800"
+            >
               <button
                 type="button"
+                aria-pressed={mode === "create"}
                 onClick={() => {
                   setMode("create");
                   setError(null);
                   setShowCompare(false);
                 }}
-                className={`min-h-[38px] md:min-h-0 py-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                className={`min-h-[44px] md:min-h-[36px] py-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                   mode === "create"
-                    ? "bg-white dark:bg-zinc-800 text-amber-600 dark:text-amber-400 shadow-xs"
-                    : "text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200"
+                    ? "bg-white dark:bg-zinc-800 text-amber-700 dark:text-amber-300 shadow-xs"
+                    : "text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-zinc-100"
                 }`}
               >
                 <Sparkles className="w-3.5 h-3.5" />
@@ -438,14 +488,15 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
               </button>
               <button
                 type="button"
+                aria-pressed={mode === "edit"}
                 onClick={() => {
                   setMode("edit");
                   setError(null);
                 }}
-                className={`min-h-[38px] md:min-h-0 py-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                className={`min-h-[44px] md:min-h-[36px] py-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                   mode === "edit"
-                    ? "bg-white dark:bg-zinc-800 text-amber-600 dark:text-amber-400 shadow-xs"
-                    : "text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200"
+                    ? "bg-white dark:bg-zinc-800 text-amber-700 dark:text-amber-300 shadow-xs"
+                    : "text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-zinc-100"
                 }`}
               >
                 <ImagePlus className="w-3.5 h-3.5" />
@@ -458,9 +509,9 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
           {mode === "edit" && (
             <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-zinc-800">
               <div className="flex items-center justify-between gap-2">
-                <label className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
                   Source Image
-                </label>
+                </span>
                 {currentPassportImage && (
                   <button
                     type="button"
@@ -468,7 +519,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                       setSourceImage(currentPassportImage);
                       setError(null);
                     }}
-                    className="text-[10px] font-semibold text-amber-600 hover:text-amber-500 cursor-pointer flex items-center gap-1 whitespace-nowrap"
+                    className="min-h-[32px] text-[11px] font-semibold text-amber-700 hover:text-amber-800 dark:text-amber-300 dark:hover:text-amber-200 cursor-pointer flex items-center gap-1 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 rounded"
                   >
                     <Layers className="w-3 h-3" /> Import Passport Photo
                   </button>
@@ -486,7 +537,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                     <p className="text-[11px] font-semibold text-slate-800 dark:text-zinc-200 truncate">
                       Source Photo Ready
                     </p>
-                    <p className="text-[10px] text-slate-500 dark:text-zinc-400 truncate">
+                    <p className="text-[11px] text-slate-600 dark:text-zinc-300 truncate">
                       Describe edits in prompt below
                     </p>
                   </div>
@@ -494,7 +545,8 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="px-2 py-1 rounded-md bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 text-[10px] font-semibold text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800 cursor-pointer"
+                      aria-label="Change source image"
+                      className="min-h-[40px] px-2.5 py-1 rounded-md bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 text-[11px] font-semibold text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                     >
                       Change
                     </button>
@@ -506,14 +558,15 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                       }}
                       title="Remove source image"
                       aria-label="Remove source image"
-                      className="p-1.5 rounded-md bg-red-50 dark:bg-red-950/30 text-red-600 dark:text-red-400 hover:bg-red-100 cursor-pointer"
+                      className="flex h-9 w-9 items-center justify-center rounded-md bg-red-50 dark:bg-red-950/30 text-red-600 dark:text-red-400 hover:bg-red-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>
                   </div>
                 </div>
               ) : (
-                <div
+                <button
+                  type="button"
                   onDragEnter={(e) => {
                     e.preventDefault();
                     dragDepthRef.current += 1;
@@ -538,21 +591,21 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                     }
                   }}
                   onClick={() => fileInputRef.current?.click()}
-                  className={`cursor-pointer rounded-xl border-2 border-dashed p-3.5 text-center transition-colors ${
+                  className={`w-full cursor-pointer rounded-xl border-2 border-dashed p-3.5 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-950 ${
                     isDragOver
                       ? "border-amber-500 bg-amber-50/40 dark:bg-amber-950/20"
                       : "border-slate-200 bg-slate-50/60 hover:border-amber-500 dark:border-zinc-800 dark:bg-zinc-950"
                   }`}
                 >
-                  <Upload className="mx-auto mb-1 h-5 w-5 text-amber-600" />
-                  <p className="text-xs sm:text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
+                  <Upload className="mx-auto mb-1 h-5 w-5 text-amber-700 dark:text-amber-300" aria-hidden="true" />
+                  <span className="block text-xs sm:text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
                     <span className="sm:hidden">Tap to select a photo to edit</span>
                     <span className="hidden sm:inline">Click, drop, or paste (Ctrl+V) an image</span>
-                  </p>
-                  <p className="text-[10px] text-slate-500 dark:text-zinc-400">
+                  </span>
+                  <span className="mt-0.5 block text-[11px] text-slate-600 dark:text-zinc-300">
                     PNG, JPG or WEBP supported
-                  </p>
-                </div>
+                  </span>
+                </button>
               )}
 
               <input
@@ -572,7 +625,10 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
           {/* Text Prompt Input */}
           <div className="space-y-1.5 border-t border-slate-100 pt-2 dark:border-zinc-800">
             <div className="flex items-center justify-between gap-2">
-              <label className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+              <label
+                htmlFor={promptId}
+                className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300"
+              >
                 {mode === "edit" ? "Edit Instruction" : "Image Prompt"}
               </label>
               <div className="flex items-center gap-2">
@@ -580,25 +636,30 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                   <button
                     type="button"
                     onClick={() => setPrompt("")}
-                    className="cursor-pointer text-[10px] font-semibold text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200"
+                    className="min-h-[32px] cursor-pointer text-[11px] font-semibold text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-zinc-100"
                   >
                     Clear
                   </button>
                 )}
                 <span
-                  className={`font-mono text-[10px] tabular-nums ${
+                  className={`font-mono text-[11px] tabular-nums ${
                     prompt.length > 1350
-                      ? "font-bold text-amber-600 dark:text-amber-400"
-                      : "text-slate-400 dark:text-zinc-500"
+                      ? "font-bold text-amber-700 dark:text-amber-300"
+                      : "text-slate-600 dark:text-slate-300"
                   }`}
                 >
                   {prompt.length}/1500
                 </span>
               </div>
             </div>
+            <span id={promptHintId} className="sr-only">
+              Enter a prompt up to 1500 characters. Press Ctrl+Enter to generate.
+            </span>
             <textarea
+              id={promptId}
               rows={3}
               maxLength={1500}
+              aria-describedby={promptHintId}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               onKeyDown={(e) => {
@@ -627,7 +688,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                   key={preset.label}
                   type="button"
                   onClick={() => setPrompt(preset.prompt)}
-                  className="min-h-[38px] sm:min-h-0 px-2.5 sm:px-2 py-2 sm:py-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-950 hover:border-amber-500 hover:text-amber-700 dark:hover:text-amber-400 text-[11px] sm:text-[10px] font-semibold text-slate-600 dark:text-zinc-300 cursor-pointer transition-colors text-left truncate"
+                  className="min-h-[44px] sm:min-h-[36px] px-2.5 sm:px-2 py-2 sm:py-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-950 hover:border-amber-500 hover:text-amber-700 dark:hover:text-amber-400 text-[11px] font-semibold text-slate-600 dark:text-zinc-300 cursor-pointer transition-colors text-left truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                 >
                   {preset.label}
                 </button>
@@ -638,13 +699,17 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
           {/* Aspect Ratio & Resolution Config */}
           <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-100 dark:border-zinc-800">
             <div className="space-y-1">
-              <label className="text-[11px] font-semibold text-slate-600 dark:text-zinc-400 block">
+              <label
+                htmlFor={aspectRatioId}
+                className="text-[11px] font-semibold text-slate-600 dark:text-zinc-400 block"
+              >
                 Aspect Ratio
               </label>
               <select
+                id={aspectRatioId}
                 value={aspectRatio}
                 onChange={(e) => setAspectRatio(e.target.value)}
-                className="w-full min-h-[38px] sm:min-h-0 px-2.5 sm:px-2 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 text-xs font-semibold text-slate-800 dark:text-zinc-200 outline-none focus:border-amber-500 cursor-pointer"
+                className="w-full min-h-[44px] sm:min-h-[38px] px-2.5 sm:px-2 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 text-xs font-semibold text-slate-800 dark:text-zinc-200 outline-none focus:border-amber-500 focus-visible:ring-2 focus-visible:ring-amber-500 cursor-pointer"
               >
                 {ASPECT_RATIOS.map((ar) => (
                   <option key={ar.id} value={ar.id}>
@@ -655,18 +720,19 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
             </div>
 
             <div className="space-y-1">
-              <label className="text-[11px] font-semibold text-slate-600 dark:text-zinc-400 block">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-400 block">
                 Resolution
-              </label>
-              <div className="grid grid-cols-3 gap-1">
+              </span>
+              <div role="group" aria-label="Output resolution" className="grid grid-cols-3 gap-1">
                 {IMAGE_SIZES.map((sz) => (
                   <button
                     key={sz}
                     type="button"
+                    aria-pressed={imageSize === sz}
                     onClick={() => setImageSize(sz)}
-                    className={`min-h-[38px] sm:min-h-0 py-1.5 rounded-lg text-xs font-mono tabular-nums font-bold border cursor-pointer transition-colors ${
+                    className={`min-h-[44px] sm:min-h-[38px] py-1.5 rounded-lg text-xs font-mono tabular-nums font-bold border cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                       imageSize === sz
-                        ? "bg-amber-600 border-amber-600 text-white"
+                        ? "bg-amber-700 border-amber-700 text-white"
                         : "bg-slate-50 dark:bg-zinc-950 border-slate-200 dark:border-zinc-800 text-slate-700 dark:text-zinc-300 hover:border-amber-500"
                     }`}
                   >
@@ -679,7 +745,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
 
           {error && (
             <div
-              role="status"
+              role="alert"
               className={`studio-enter relative p-2.5 pr-7 rounded-xl border text-[11px] font-medium leading-relaxed space-y-2 ${
                 isRecoverableAiError
                   ? "bg-amber-50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-800/60 text-amber-900 dark:text-amber-200"
@@ -693,13 +759,13 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                   setIsRecoverableAiError(false);
                 }}
                 aria-label="Dismiss error"
-                className={`absolute top-2 right-2 p-0.5 rounded cursor-pointer ${
+                className={`absolute top-2 right-2 flex h-7 w-7 items-center justify-center rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                   isRecoverableAiError
                     ? "hover:bg-amber-100 dark:hover:bg-amber-900/40 text-amber-700 dark:text-amber-300"
                     : "hover:bg-red-100 dark:hover:bg-red-900/40 text-red-500 dark:text-red-400"
                 }`}
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
               <p>{error}</p>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -708,7 +774,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                     type="button"
                     disabled={isLoading}
                     onClick={handleGenerate}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10.5px] font-bold text-white cursor-pointer transition-colors disabled:opacity-50 ${
+                    className={`inline-flex min-h-[36px] items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-white cursor-pointer transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                       isRecoverableAiError
                         ? "bg-amber-700 hover:bg-amber-800"
                         : "bg-red-600 hover:bg-red-700"
@@ -722,7 +788,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                   <button
                     type="button"
                     onClick={() => onSendToPassport(sourceImage)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:opacity-90 text-[10.5px] font-bold cursor-pointer transition-opacity"
+                    className="inline-flex min-h-[36px] items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 text-white hover:opacity-90 text-[11px] font-bold cursor-pointer transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:bg-zinc-100 dark:text-zinc-900"
                   >
                     <Wand2 className="w-3 h-3" />
                     Open in Offline Passport Studio
@@ -739,7 +805,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
             type="button"
             onClick={handleGenerate}
             disabled={isLoading || !prompt.trim()}
-            className="w-full min-h-[44px] sm:min-h-0 py-2.5 px-4 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-semibold rounded-xl text-xs shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+            className="w-full min-h-[44px] sm:min-h-[40px] py-2.5 px-4 bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white font-semibold rounded-xl text-xs shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
           >
             {isLoading ? (
               <>
@@ -776,9 +842,10 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
             <button
               type="button"
               onClick={() => setMobileToolsOpen((v) => !v)}
-              className={`md:hidden px-2 py-0.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
+              aria-expanded={mobileToolsOpen}
+              className={`md:hidden min-h-[36px] px-2 py-0.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                 mobileToolsOpen
-                  ? "bg-amber-600 border-amber-600 text-white"
+                  ? "bg-amber-700 border-amber-700 text-white"
                   : "bg-slate-50 dark:bg-zinc-950 border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-200"
               }`}
             >
@@ -788,10 +855,20 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
             <span className="text-slate-300 dark:text-zinc-700" aria-hidden="true">
               ·
             </span>
-            <span className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-zinc-400">
+            <span className="font-mono tabular-nums text-[11px] text-slate-600 dark:text-slate-300">
               {aspectRatio} · {imageSize}
             </span>
           </div>
+
+          {sentNotice && (
+            <span
+              role="status"
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200"
+            >
+              <Check className="h-3.5 w-3.5" aria-hidden="true" />
+              Sent to Passport Maker
+            </span>
+          )}
 
           {resultImage && (
             <div className="flex flex-wrap items-center gap-1.5">
@@ -807,7 +884,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                   }
                   aria-label="Zoom out AI preview"
                   title="Zoom Out"
-                  className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 cursor-pointer"
+                  className="min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[32px] p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 cursor-pointer inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                 >
                   <ZoomOut className="w-3.5 h-3.5" />
                 </button>
@@ -815,7 +892,8 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                   type="button"
                   onClick={() => setPreviewZoom("fit")}
                   title="Fit Output in View"
-                  className={`px-1.5 py-0.5 rounded text-[10.5px] font-semibold cursor-pointer flex items-center gap-1 ${
+                  aria-pressed={previewZoom === "fit"}
+                  className={`min-h-[44px] sm:min-h-[32px] px-1.5 py-0.5 rounded text-[11px] font-semibold cursor-pointer flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                     previewZoom === "fit"
                       ? "bg-white dark:bg-zinc-800 text-slate-900 dark:text-zinc-100 shadow-xs"
                       : "text-slate-600 dark:text-zinc-300"
@@ -834,7 +912,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                   }
                   aria-label="Zoom in AI preview"
                   title="Zoom In"
-                  className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 cursor-pointer"
+                  className="min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[32px] p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 cursor-pointer inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                 >
                   <ZoomIn className="w-3.5 h-3.5" />
                 </button>
@@ -842,9 +920,10 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                   type="button"
                   onClick={() => setPreviewZoom(2.0)}
                   title="Zoom to 200%"
-                  className={`hidden sm:inline-flex px-1.5 py-0.5 rounded text-[10.5px] font-semibold cursor-pointer ${
+                  aria-pressed={previewZoom === 2.0}
+                  className={`hidden sm:inline-flex min-h-[32px] items-center px-1.5 py-0.5 rounded text-[11px] font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                     previewZoom === 2.0
-                      ? "bg-amber-600 text-white"
+                      ? "bg-amber-700 text-white"
                       : "text-slate-600 dark:text-zinc-300 hover:bg-slate-200/70 dark:hover:bg-zinc-800"
                   }`}
                 >
@@ -859,9 +938,10 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                     if (!showCompare) setComparePct(50);
                     setShowCompare(!showCompare);
                   }}
-                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
+                  aria-pressed={showCompare}
+                  className={`min-h-[36px] px-2.5 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                     showCompare
-                      ? "bg-amber-600 border-amber-600 text-white"
+                      ? "bg-amber-700 border-amber-700 text-white"
                       : "bg-slate-50 dark:bg-zinc-800 border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-200 hover:bg-slate-100"
                   }`}
                 >
@@ -873,10 +953,10 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
               <button
                 type="button"
                 onClick={() => handleDownload(resultImage)}
-                className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+                className="min-h-[36px] px-3 py-1 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-900"
               >
-                <Download className="w-3.5 h-3.5" />
-                <span>Download PNG</span>
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Download {resultExtension.toUpperCase()}</span>
               </button>
 
               <div ref={moreOutputActionsRef} className="relative">
@@ -885,7 +965,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                   onClick={() => setShowMoreOutputActions((v) => !v)}
                   aria-expanded={showMoreOutputActions}
                   aria-haspopup="menu"
-                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
+                  className={`min-h-[36px] px-2.5 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                     showMoreOutputActions
                       ? "border-amber-500 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
                       : "border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-700 dark:text-zinc-200"
@@ -912,9 +992,9 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                         setShowMoreOutputActions(false);
                         handleUseResultAsSource();
                       }}
-                      className="flex min-h-[36px] w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                      className="flex min-h-[44px] sm:min-h-[36px] w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:text-zinc-200 dark:hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                     >
-                      <Wand2 className="h-3.5 w-3.5 text-amber-600" />
+                      <Wand2 className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
                       <span>Edit Further</span>
                     </button>
 
@@ -926,7 +1006,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                           setShowMoreOutputActions(false);
                           handleSendToPassport();
                         }}
-                        className="flex min-h-[36px] w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold text-amber-700 transition-colors hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/40"
+                        className="flex min-h-[44px] sm:min-h-[36px] w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold text-amber-700 transition-colors hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                       >
                         {sentNotice ? (
                           <>
@@ -949,13 +1029,13 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                         setShowMoreOutputActions(false);
                         void shareOrDownloadDataUrl(
                           resultImage,
-                          `ai_studio_${Date.now()}.png`,
+                          `ai_studio_${Date.now()}.${resultExtension}`,
                           "AI Studio Image"
                         );
                       }}
-                      className="flex min-h-[36px] w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                      className="flex min-h-[44px] sm:min-h-[36px] w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:text-zinc-200 dark:hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                     >
-                      <Share2 className="h-3.5 w-3.5 text-amber-600" />
+                      <Share2 className="h-3.5 w-3.5 text-amber-700 dark:text-amber-300" aria-hidden="true" />
                       <span>Share to WhatsApp / Apps</span>
                     </button>
                   </div>
@@ -1035,10 +1115,10 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                       <Columns2 className="w-3.5 h-3.5" />
                     </div>
                   </div>
-                  <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded bg-black/75 text-white text-[10px] font-semibold pointer-events-none">
+                  <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded bg-black/75 text-white text-[11px] font-semibold pointer-events-none">
                     Before
                   </span>
-                  <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded bg-amber-600/90 text-white text-[10px] font-semibold pointer-events-none">
+                  <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded bg-amber-700/95 text-white text-[11px] font-semibold pointer-events-none">
                     After
                   </span>
                   <input
@@ -1081,7 +1161,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
             </div>
           ) : (
             <div className="text-center max-w-sm space-y-2 py-10">
-              <div className="w-11 h-11 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 flex items-center justify-center mx-auto text-amber-600 shadow-xs">
+              <div className="w-11 h-11 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 flex items-center justify-center mx-auto text-amber-700 dark:text-amber-300 shadow-xs">
                 <Sparkles className="w-5 h-5" />
               </div>
               <h3 className="text-sm font-bold text-slate-800 dark:text-zinc-200">

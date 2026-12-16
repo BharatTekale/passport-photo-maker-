@@ -1597,12 +1597,31 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
 
   // Insert an image (logo, photo, signature PNG/JPG) onto current page
   const handleInsertImageFile = (file: File | null | undefined) => {
-    if (!file || !file.type.startsWith("image/")) return;
+    if (!file) return;
+    if (!file.type || !file.type.startsWith("image/")) {
+      setErrorMsg("Please choose an image file (PNG, JPG or WEBP) to insert into the PDF.");
+      return;
+    }
+    if (file.size > 20 * 1024 * 1024) {
+      setErrorMsg("Image is too large to insert (maximum 20 MB). Resize the image and try again.");
+      return;
+    }
     const reader = new FileReader();
+    const handleReadFailure = () => {
+      setErrorMsg("Could not read that image file from this device. Please try again.");
+    };
+    reader.onerror = handleReadFailure;
+    reader.onabort = handleReadFailure;
     reader.onload = (ev) => {
       const dataUrl = ev.target?.result as string;
-      if (!dataUrl) return;
+      if (!dataUrl) {
+        setErrorMsg("Could not read that image file from this device. Please try again.");
+        return;
+      }
       const probe = new Image();
+      probe.onerror = () => {
+        setErrorMsg("That image could not be decoded. Please choose a different PNG or JPG file.");
+      };
       probe.onload = () => {
         const aspect = probe.naturalWidth / Math.max(1, probe.naturalHeight);
         const pageAspect = pageSizePt.width / Math.max(1, pageSizePt.height);
@@ -2006,7 +2025,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
                 onChange={(e) => setPasswordInput(e.target.value)}
                 placeholder="Enter PDF password to unlock & edit..."
                 autoFocus
-                className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-900 dark:text-white outline-none focus:border-amber-500"
+                className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-900 dark:text-white outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus:border-amber-500"
               />
               {passwordError && (
                 <p className="text-xs text-red-600 dark:text-red-400 font-medium">
@@ -2017,7 +2036,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
                 <button
                   type="submit"
                   disabled={isLoading || !passwordInput}
-                  className="flex-1 py-2.5 px-4 rounded-xl bg-amber-700 hover:bg-amber-600 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer transition-colors"
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer transition-colors"
                 >
                   {isLoading ? "Unlocking..." : "Unlock & Open Editor"}
                 </button>
@@ -2271,7 +2290,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
             type="button"
             onClick={() => handleExportEditedPdf(false)}
             disabled={isExporting}
-            className="px-3.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-600 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+            className="px-3.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
           >
             {isExporting ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -2397,7 +2416,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
                     updateSelectedElement({ fontFamily: val });
                   }
                 }}
-                className="px-2 py-1 rounded-md border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 text-slate-800 dark:text-zinc-100 text-[11px] font-semibold outline-none cursor-pointer"
+                className="px-2 py-1 rounded-md border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 text-slate-800 dark:text-zinc-100 text-[11px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-amber-500 cursor-pointer"
               >
                 <option value="sans">Sans</option>
                 <option value="serif">Serif</option>
@@ -2424,7 +2443,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
                     updateSelectedElement({ fontSizePt: v });
                   }
                 }}
-                className="w-14 px-1.5 py-1 rounded-md border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 text-center font-mono tabular-nums text-[11px] font-bold text-slate-800 dark:text-zinc-100 outline-none"
+                className="w-14 px-1.5 py-1 rounded-md border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 text-center font-mono tabular-nums text-[11px] font-bold text-slate-800 dark:text-zinc-100 outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
               />
 
               <button
@@ -2927,7 +2946,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
                           // while untouched inline clicks clean up cleanly as soon as the user clicks away on the PDF stage.
                         }}
                         onPointerDown={(e) => e.stopPropagation()}
-                        className="w-full h-full bg-transparent outline-none resize-none overflow-hidden p-0 m-0 whitespace-pre placeholder:text-slate-400"
+                        className="w-full h-full bg-transparent outline-none focus-visible:ring-2 focus-visible:ring-amber-500 resize-none overflow-hidden p-0 m-0 whitespace-pre placeholder:text-slate-400"
                         style={{
                           color: "inherit",
                           fontSize: "inherit",

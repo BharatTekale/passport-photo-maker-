@@ -770,7 +770,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
                     <div className="whitespace-nowrap text-xs font-semibold leading-tight md:truncate">
                       {tab.label}
                     </div>
-                    <div className="mt-0.5 hidden truncate text-[10.5px] text-slate-500 dark:text-zinc-400 md:block">
+                    <div className="mt-0.5 hidden truncate text-[11px] text-slate-500 dark:text-zinc-400 md:block">
                       {tab.shortDesc}
                     </div>
                   </div>
@@ -784,7 +784,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
           />
         </div>
 
-        <div className="hidden shrink-0 border-t border-slate-100 px-4 py-2.5 text-[10.5px] leading-relaxed text-slate-500 dark:border-zinc-800 dark:text-zinc-400 md:block">
+        <div className="hidden shrink-0 border-t border-slate-100 px-4 py-2.5 text-[11px] leading-relaxed text-slate-500 dark:border-zinc-800 dark:text-zinc-400 md:block">
           All Aadhaar, PAN, salary slip, and bank statement PDFs stay strictly on your device.
         </div>
       </aside>
@@ -888,9 +888,9 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
             <div className="max-w-4xl mx-auto space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-zinc-800 pb-3">
                 <div>
-                  <h3 className="text-base font-bold text-slate-900 dark:text-zinc-100">
+                  <h2 className="text-base font-bold text-slate-900 dark:text-zinc-100">
                     Merge Multiple PDFs
-                  </h3>
+                  </h2>
                   <p className="text-xs text-slate-500 dark:text-zinc-400">
                     Combine unlimited PDFs into a single vector document · Drag rows to change page order
                   </p>
@@ -1054,9 +1054,9 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
             <div className="max-w-5xl mx-auto space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-zinc-800 pb-3">
                 <div>
-                  <h3 className="text-base font-bold text-slate-900 dark:text-zinc-100">
+                  <h2 className="text-base font-bold text-slate-900 dark:text-zinc-100">
                     Split &amp; Extract PDF Pages
-                  </h3>
+                  </h2>
                   <p className="text-xs text-slate-500 dark:text-zinc-400">
                     Extract specific pages, split every N pages into a ZIP, or burst every page separately
                   </p>
@@ -1145,7 +1145,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
                               if (!parsed.error) setSplitSelectedPages(parsed.pages);
                             }}
                             placeholder={`1-${splitFile.pageCount}`}
-                            className="w-full px-3 py-2 text-xs font-mono border border-slate-200 dark:border-zinc-700 rounded-lg bg-white dark:bg-zinc-950 text-slate-900 dark:text-zinc-100 outline-none focus:border-amber-500"
+                            className="w-full px-3 py-2 text-xs font-mono border border-slate-200 dark:border-zinc-700 rounded-lg bg-white dark:bg-zinc-950 text-slate-900 dark:text-zinc-100 outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus:border-amber-500"
                           />
                         </div>
                         <button
@@ -1265,9 +1265,9 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
             <div className="max-w-4xl mx-auto space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-zinc-800 pb-3">
                 <div>
-                  <h3 className="text-base font-bold text-slate-900 dark:text-zinc-100">
+                  <h2 className="text-base font-bold text-slate-900 dark:text-zinc-100">
                     PDF Compressor (MB → Exact Govt Portal KB)
-                  </h3>
+                  </h2>
                   <p className="text-xs text-slate-500 dark:text-zinc-400">
                     Hit strict upload limits for EPFO, Income Tax, Tender, Scholarship &amp; Exam portals
                   </p>
@@ -1373,12 +1373,12 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
                             onClick={() => setTargetKb(p.kb)}
                             className={`px-2 py-2 rounded-lg border text-center cursor-pointer transition-colors ${
                               targetKb === p.kb
-                                ? "border-amber-600 bg-amber-700 text-white"
+                                ? "border-amber-700 bg-amber-700 text-white"
                                 : "border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-300 hover:border-amber-400"
                             }`}
                           >
                             <div className="text-xs font-mono font-bold">{p.label}</div>
-                            <div className={`text-[9.5px] mt-0.5 ${targetKb === p.kb ? "text-amber-100" : "text-slate-500 dark:text-zinc-400"}`}>
+                            <div className={`text-[11px] mt-0.5 ${targetKb === p.kb ? "text-amber-100" : "text-slate-500 dark:text-zinc-400"}`}>
                               {p.hint}
                             </div>
                           </button>
@@ -1462,9 +1462,9 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
             <div className="max-w-5xl mx-auto space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-zinc-800 pb-3">
                 <div>
-                  <h3 className="text-base font-bold text-slate-900 dark:text-zinc-100">
+                  <h2 className="text-base font-bold text-slate-900 dark:text-zinc-100">
                     Images ↔ PDF Converter
-                  </h3>
+                  </h2>
                   <p className="text-xs text-slate-500 dark:text-zinc-400">
                     Turn mobile bill/document photos into a clean A4 PDF, or export PDF pages as high-DPI JPG/PNG
                   </p>
@@ -1872,9 +1872,9 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
             <div className="max-w-5xl mx-auto space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-zinc-800 pb-3">
                 <div>
-                  <h3 className="text-base font-bold text-slate-900 dark:text-zinc-100">
+                  <h2 className="text-base font-bold text-slate-900 dark:text-zinc-100">
                     Organize, Rotate &amp; Delete PDF Pages
-                  </h3>
+                  </h2>
                   <p className="text-xs text-slate-500 dark:text-zinc-400">
                     Drag-and-drop cards to reorder pages, straighten upside-down scans, or remove blank pages losslessly
                   </p>
@@ -2058,9 +2058,9 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
             <div className="max-w-3xl mx-auto space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-zinc-800 pb-3">
                 <div>
-                  <h3 className="text-base font-bold text-slate-900 dark:text-zinc-100">
+                  <h2 className="text-base font-bold text-slate-900 dark:text-zinc-100">
                     Password Protect &amp; Unlock PDF
-                  </h3>
+                  </h2>
                   <p className="text-xs text-slate-500 dark:text-zinc-400">
                     Encrypt official documents with AES-256 or remove passwords from Aadhaar, bank statements &amp; salary slips
                   </p>
@@ -2170,7 +2170,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
                               value={lockPassword}
                               onChange={(e) => setLockPassword(e.target.value)}
                               placeholder="Enter strong password"
-                              className="w-full px-3 py-2 pr-9 text-xs border border-slate-200 dark:border-zinc-700 rounded-lg bg-white dark:bg-zinc-950 outline-none focus:border-amber-500"
+                              className="w-full px-3 py-2 pr-9 text-xs border border-slate-200 dark:border-zinc-700 rounded-lg bg-white dark:bg-zinc-950 outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus:border-amber-500"
                             />
                             <button
                               type="button"
@@ -2192,7 +2192,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
                             value={lockConfirm}
                             onChange={(e) => setLockConfirm(e.target.value)}
                             placeholder="Re-enter password"
-                            className="w-full px-3 py-2 text-xs border border-slate-200 dark:border-zinc-700 rounded-lg bg-white dark:bg-zinc-950 outline-none focus:border-amber-500"
+                            className="w-full px-3 py-2 text-xs border border-slate-200 dark:border-zinc-700 rounded-lg bg-white dark:bg-zinc-950 outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus:border-amber-500"
                           />
                         </div>
                       </div>
@@ -2258,7 +2258,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
                               if (e.key === "Enter") handleRunUnlock();
                             }}
                             placeholder="e.g. FIRST 4 LETTERS + BIRTH YEAR for e-Aadhaar"
-                            className="w-full px-3 py-2 pr-9 text-xs border border-slate-200 dark:border-zinc-700 rounded-lg bg-white dark:bg-zinc-950 outline-none focus:border-amber-500"
+                            className="w-full px-3 py-2 pr-9 text-xs border border-slate-200 dark:border-zinc-700 rounded-lg bg-white dark:bg-zinc-950 outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus:border-amber-500"
                           />
                           <button
                             type="button"

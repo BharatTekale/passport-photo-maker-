@@ -51,7 +51,7 @@ export function PassportStepDock({
             }`}
           >
             <Icon className="w-4 h-4 mb-0.5" />
-            <span className="text-[10px] font-bold leading-none">{step.label}</span>
+            <span className="text-[11px] font-bold leading-none">{step.label}</span>
           </button>
         );
       })}
@@ -70,7 +70,7 @@ export function PassportStepDock({
         ) : (
           <ChevronUp className="w-4 h-4 mb-0.5" />
         )}
-        <span className="text-[10px] font-bold leading-none">
+        <span className="text-[11px] font-bold leading-none">
           {mobileToolsOpen ? "Hide" : "Tools"}
         </span>
       </button>

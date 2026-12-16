@@ -195,7 +195,7 @@ export function PassportCanvasStage({
                       <button
                         type="button"
                         onClick={revertToOriginalImage}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-[10px] font-semibold text-slate-700 dark:text-zinc-300 cursor-pointer transition-colors shrink-0"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-[11px] font-semibold text-slate-700 dark:text-zinc-300 cursor-pointer transition-colors shrink-0"
                         title="Revert AI edits back to original uploaded photo"
                       >
                         <Undo2 className="w-3 h-3" /> Revert Original
@@ -209,7 +209,7 @@ export function PassportCanvasStage({
                         <button
                           type="button"
                           onClick={() => setCropViewMode("mouse-crop")}
-                          className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                          className={`px-2 py-0.5 rounded-md text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
                             cropViewMode === "mouse-crop"
                               ? "bg-amber-700 text-white"
                               : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200"
@@ -221,7 +221,7 @@ export function PassportCanvasStage({
                         <button
                           type="button"
                           onClick={() => setCropViewMode("passport-frame")}
-                          className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                          className={`px-2 py-0.5 rounded-md text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
                             cropViewMode === "passport-frame"
                               ? "bg-amber-700 text-white"
                               : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200"
@@ -236,7 +236,7 @@ export function PassportCanvasStage({
                       <button
                         type="button"
                         onClick={togglePreviewMatte}
-                        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950 text-[10px] font-bold tracking-wide cursor-pointer hover:opacity-90 transition-opacity"
+                        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950 text-[11px] font-bold tracking-wide cursor-pointer hover:opacity-90 transition-opacity"
                         title="Click or press M to exit Matte Preview"
                       >
                         <Contrast className="w-3 h-3" />
@@ -340,10 +340,10 @@ export function PassportCanvasStage({
                             <Columns2 className="w-3.5 h-3.5" />
                           </div>
                         </div>
-                        <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded bg-black/75 text-white text-[9px] font-bold tracking-wider uppercase pointer-events-none">
+                        <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded bg-black/75 text-white text-[11px] font-bold tracking-wider uppercase pointer-events-none">
                           Before
                         </span>
-                        <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded bg-amber-600/90 text-white text-[9px] font-bold tracking-wider uppercase pointer-events-none">
+                        <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded bg-amber-700/95 text-white text-[11px] font-bold tracking-wider uppercase pointer-events-none">
                           After
                         </span>
                         <input
@@ -419,7 +419,7 @@ export function PassportCanvasStage({
                         <span className="text-white text-xs font-bold uppercase tracking-wider">
                           {aiActionLabel}
                         </span>
-                        <span className="text-zinc-300 text-[10px] max-w-xs mt-1 leading-normal">
+                        <span className="text-zinc-300 text-[11px] max-w-xs mt-1 leading-normal">
                           Processing studio image on server. Usually completes in 10–15 seconds.
                         </span>
                       </div>
@@ -435,7 +435,7 @@ export function PassportCanvasStage({
                         <span className="text-white text-xs font-bold uppercase tracking-wider">
                           Smart Subject Cutout
                         </span>
-                        <span className="text-zinc-300 text-[10px] max-w-xs mt-1 leading-normal">
+                        <span className="text-zinc-300 text-[11px] max-w-xs mt-1 leading-normal">
                           Detecting person &amp; removing multi-color background locally...
                         </span>
                       </div>
@@ -449,7 +449,7 @@ export function PassportCanvasStage({
                         <div className="absolute bottom-3.5 left-3.5 w-5 h-5 border-b-2 border-l-2 border-amber-400/70" />
                         <div className="absolute bottom-3.5 right-3.5 w-5 h-5 border-b-2 border-r-2 border-amber-400/70" />
 
-                        <div className="absolute top-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5 bg-black/80 px-2.5 py-0.5 rounded-md border border-amber-400/40 text-[9px] font-mono font-bold tracking-wider text-amber-400 shadow-md whitespace-nowrap">
+                        <div className="absolute top-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5 bg-black/80 px-2.5 py-0.5 rounded-md border border-amber-400/40 text-[11px] font-mono font-bold tracking-wider text-amber-400 shadow-md whitespace-nowrap">
                           <span>PASSPORT ALIGNMENT GUIDE</span>
                         </div>
 
@@ -459,34 +459,34 @@ export function PassportCanvasStage({
                           <div className="absolute left-[66.67%] top-0 bottom-0 border-l border-dashed border-amber-400/20" />
 
                           <div className="absolute top-[33.33%] left-0 right-0 border-t-2 border-amber-400/80 flex justify-between px-2.5">
-                            <span className="text-[7px] font-mono text-amber-400 bg-black/75 px-1 rounded-sm border border-amber-400/20 -translate-y-1/2 font-extrabold uppercase tracking-wider">
+                            <span className="text-[11px] font-mono text-amber-400 bg-black/75 px-1 rounded-sm border border-amber-400/20 -translate-y-1/2 font-extrabold uppercase tracking-wider">
                               EYE LEVEL (1/3)
                             </span>
-                            <span className="text-[7px] font-mono text-amber-400 bg-black/75 px-1 rounded-sm border border-amber-400/20 -translate-y-1/2 font-extrabold">
+                            <span className="text-[11px] font-mono text-amber-400 bg-black/75 px-1 rounded-sm border border-amber-400/20 -translate-y-1/2 font-extrabold">
                               33.3%
                             </span>
                           </div>
 
                           <div className="absolute top-[66.67%] left-0 right-0 border-t-2 border-amber-400/80 flex justify-between px-2.5">
-                            <span className="text-[7px] font-mono text-amber-400 bg-black/75 px-1 rounded-sm border border-amber-400/20 -translate-y-1/2 font-extrabold uppercase tracking-wider">
+                            <span className="text-[11px] font-mono text-amber-400 bg-black/75 px-1 rounded-sm border border-amber-400/20 -translate-y-1/2 font-extrabold uppercase tracking-wider">
                               CHIN (2/3)
                             </span>
-                            <span className="text-[7px] font-mono text-amber-400 bg-black/75 px-1 rounded-sm border border-amber-400/20 -translate-y-1/2 font-extrabold">
+                            <span className="text-[11px] font-mono text-amber-400 bg-black/75 px-1 rounded-sm border border-amber-400/20 -translate-y-1/2 font-extrabold">
                               66.7%
                             </span>
                           </div>
 
                           <div className="absolute top-[33.33%] bottom-[33.33%] left-0 right-0 bg-emerald-500/10 dark:bg-emerald-500/5 border-y border-dashed border-emerald-400/50 flex items-center justify-center">
-                            <div className="bg-black/85 text-emerald-400 text-[8px] font-extrabold tracking-widest uppercase px-2 py-0.5 rounded-sm border border-emerald-400/30 shadow-sm">
+                            <div className="bg-black/85 text-emerald-400 text-[11px] font-extrabold tracking-widest uppercase px-2 py-0.5 rounded-sm border border-emerald-400/30 shadow-sm">
                               FACE ZONE
                             </div>
                           </div>
 
-                          <div className="absolute top-[16%] text-[8px] font-extrabold tracking-wider text-amber-400 bg-black/75 px-2 py-0.5 rounded-sm border border-amber-400/15">
+                          <div className="absolute top-[16%] text-[11px] font-extrabold tracking-wider text-amber-400 bg-black/75 px-2 py-0.5 rounded-sm border border-amber-400/15">
                             HEAD TOP
                           </div>
 
-                          <div className="absolute bottom-[14%] text-[8px] font-extrabold tracking-wider text-amber-400 bg-black/75 px-2 py-0.5 rounded-sm border border-amber-400/15">
+                          <div className="absolute bottom-[14%] text-[11px] font-extrabold tracking-wider text-amber-400 bg-black/75 px-2 py-0.5 rounded-sm border border-amber-400/15">
                             SHOULDERS
                           </div>
                         </div>
@@ -621,7 +621,7 @@ export function PassportCanvasStage({
                       }}
                       className={`h-7 px-2.5 flex items-center justify-center gap-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
                         showBeforeAfter
-                          ? "bg-amber-600 border-amber-600 text-white"
+                          ? "bg-amber-700 border-amber-700 text-white"
                           : "bg-white hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-zinc-800"
                       }`}
                       data-tip="Before / After Compare"
@@ -638,7 +638,7 @@ export function PassportCanvasStage({
                     onClick={() => setShowArGuides((prev) => !prev)}
                     className={`w-7 h-7 flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${
                       showArGuides
-                        ? "bg-amber-600 border-amber-600 text-white"
+                        ? "bg-amber-700 border-amber-700 text-white"
                         : "bg-white hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-zinc-800"
                     }`}
                     data-tip="Face Alignment Guides"

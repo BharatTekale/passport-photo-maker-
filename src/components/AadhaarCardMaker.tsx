@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState, useId } from "react";
 import { PDFDocument, degrees, rgb } from "@cantoo/pdf-lib";
 import { PdfSignature } from "../utils/pdfSignatureParser";
 import { useRegisterStudioHistory } from "../utils/studioUndoBus";
+import { Modal } from "./ui/Modal";
 import {
   ArrowLeft,
   ArrowLeftRight,
@@ -772,6 +773,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
   const [cardsVersion, setCardsVersion] = useState<number>(0);
   const [showAdvancedPrint, setShowAdvancedPrint] = useState<boolean>(false);
   const [previewZoom, setPreviewZoom] = useState<"fit" | number>("fit");
+  const cardZoomTitleId = useId();
   const [cardInspectorSide, setCardInspectorSide] = useState<"front" | "back" | "both" | null>(null);
   const [cardInspectorZoom, setCardInspectorZoom] = useState<number>(1.5);
   const [cardInspectorUrls, setCardInspectorUrls] = useState<{ front: string; back: string } | null>(null);
@@ -2001,10 +2003,10 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
       >
         {/* Top Tag Pill */}
         <div
-          className={`absolute -top-6 left-0 flex items-center gap-1.5 px-2 py-0.5 rounded-t-md text-[10px] font-bold tracking-wide text-white shadow-sm whitespace-nowrap ${accentBg}`}
+          className={`absolute -top-6 left-0 flex items-center gap-1.5 px-2 py-0.5 rounded-t-md text-[11px] font-bold tracking-wide text-white shadow-sm whitespace-nowrap ${accentBg}`}
         >
           <span>{labelText}</span>
-          <span className="font-mono font-normal opacity-90 text-[9.5px]">
+          <span className="font-mono font-normal opacity-90 text-[11px]">
             {ratio.toFixed(2)}:1 {ratioOk ? "✓" : ""}
           </span>
         </div>
@@ -2193,7 +2195,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
             type="button"
             disabled={isRendering || isPrinting || !!renderError}
             onClick={handleDirectPrint}
-            className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] sm:text-xs font-bold shadow-xs cursor-pointer whitespace-nowrap transition-colors"
+            className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-[11px] sm:text-xs font-bold shadow-xs cursor-pointer whitespace-nowrap transition-colors"
           >
             {isPrinting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Printer className="w-3.5 h-3.5" />}
             <span>Print</span>
@@ -2226,7 +2228,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                     onClick={() => setActiveSide("back")}
                     className={`px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer whitespace-nowrap transition-colors ${
                       activeSide === "back"
-                        ? "bg-emerald-600 text-white shadow-xs"
+                        ? "bg-emerald-700 text-white shadow-xs"
                         : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
                     }`}
                   >
@@ -2296,7 +2298,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                   type="button"
                   onClick={() => focusOnCardRegion(1.45)}
                   data-tip="Zoom Directly Onto Card Area"
-                  className="px-2 py-1 rounded-md text-[11px] font-semibold bg-slate-100 dark:bg-zinc-800 hover:bg-amber-600 hover:text-white text-slate-700 dark:text-zinc-200 flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
+                  className="px-2 py-1 rounded-md text-[11px] font-semibold bg-slate-100 dark:bg-zinc-800 hover:bg-amber-700 hover:text-white text-slate-700 dark:text-zinc-200 flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
                 >
                   <Crosshair className="w-3.5 h-3.5" />
                   <span>Focus Card</span>
@@ -2356,7 +2358,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                       onClick={() => applyQuickPrintPreset(p.id)}
                       className={`px-2.5 py-1 rounded-md cursor-pointer whitespace-nowrap transition-colors ${
                         activeQuickPreset === p.id
-                          ? "bg-emerald-600 text-white shadow-xs"
+                          ? "bg-emerald-700 text-white shadow-xs"
                           : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
                       }`}
                     >
@@ -2379,7 +2381,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                   data-tip="Fit Sheet to Screen"
                   className={`px-2 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
                     previewZoom === "fit"
-                      ? "bg-emerald-600 text-white"
+                      ? "bg-emerald-700 text-white"
                       : "text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800"
                   }`}
                 >
@@ -2426,8 +2428,8 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                   title="Zoom 200% to check Aadhaar fonts & colors"
                   className={`hidden sm:inline-flex px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
                     previewZoom === 2.0
-                      ? "bg-amber-600 text-white"
-                      : "bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-200 hover:bg-amber-600 hover:text-white"
+                      ? "bg-amber-700 text-white"
+                      : "bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-200 hover:bg-amber-700 hover:text-white"
                   }`}
                 >
                   200%
@@ -2648,7 +2650,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                       }}
                       aria-label="Zoom Front card"
                       title="Zoom Front card for clarity check"
-                      className="absolute top-1 right-1 p-1 rounded-md bg-slate-900/75 text-white opacity-90 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-amber-600 transition-opacity cursor-pointer disabled:hidden"
+                      className="absolute top-1 right-1 p-1 rounded-md bg-slate-900/75 text-white opacity-90 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-amber-700 transition-opacity cursor-pointer disabled:hidden"
                     >
                       <ZoomIn className="w-3 h-3" />
                     </button>
@@ -2657,7 +2659,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                     <span className="font-semibold text-slate-700 dark:text-zinc-300">
                       Front{" "}
                       <span
-                        className={`font-mono text-[10px] ${
+                        className={`font-mono text-[11px] ${
                           Math.abs(frontAspect - CR80_RATIO) <= 0.14
                             ? "text-emerald-600 dark:text-emerald-400"
                             : "text-amber-600 dark:text-amber-400"
@@ -2672,7 +2674,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                         disabled={isRendering || !!renderError}
                         onClick={() => openCardClarityZoom("front")}
                         title="Zoom Front card"
-                        className="text-[10.5px] font-medium text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-0.5 disabled:opacity-40 cursor-pointer"
+                        className="text-[11px] font-medium text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-0.5 disabled:opacity-40 cursor-pointer"
                       >
                         <ZoomIn className="w-3 h-3" />
                       </button>
@@ -2681,7 +2683,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                         disabled={isRendering || !!renderError}
                         onClick={() => downloadCardPng("front")}
                         title="Download Front PNG (350 DPI)"
-                        className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 hover:text-amber-600 dark:hover:text-amber-400 flex items-center gap-0.5 disabled:opacity-40 cursor-pointer"
+                        className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 hover:text-amber-600 dark:hover:text-amber-400 flex items-center gap-0.5 disabled:opacity-40 cursor-pointer"
                       >
                         <Download className="w-3 h-3" />
                         <span>PNG</span>
@@ -2710,7 +2712,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                       }}
                       aria-label="Zoom Back card"
                       title="Zoom Back card for clarity check"
-                      className="absolute top-1 right-1 p-1 rounded-md bg-slate-900/75 text-white opacity-90 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-emerald-600 transition-opacity cursor-pointer disabled:hidden"
+                      className="absolute top-1 right-1 p-1 rounded-md bg-slate-900/75 text-white opacity-90 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-emerald-700 transition-opacity cursor-pointer disabled:hidden"
                     >
                       <ZoomIn className="w-3 h-3" />
                     </button>
@@ -2719,7 +2721,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                     <span className="font-semibold text-slate-700 dark:text-zinc-300">
                       Back{" "}
                       <span
-                        className={`font-mono text-[10px] ${
+                        className={`font-mono text-[11px] ${
                           Math.abs(backAspect - CR80_RATIO) <= 0.14
                             ? "text-emerald-600 dark:text-emerald-400"
                             : "text-amber-600 dark:text-amber-400"
@@ -2734,7 +2736,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                         disabled={isRendering || !!renderError}
                         onClick={() => openCardClarityZoom("back")}
                         title="Zoom Back card"
-                        className="text-[10.5px] font-medium text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-0.5 disabled:opacity-40 cursor-pointer"
+                        className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-0.5 disabled:opacity-40 cursor-pointer"
                       >
                         <ZoomIn className="w-3 h-3" />
                       </button>
@@ -2743,7 +2745,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                         disabled={isRendering || !!renderError}
                         onClick={() => downloadCardPng("back")}
                         title="Download Back PNG (350 DPI)"
-                        className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 hover:text-emerald-600 dark:hover:text-emerald-400 flex items-center gap-0.5 disabled:opacity-40 cursor-pointer"
+                        className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 hover:text-emerald-600 dark:hover:text-emerald-400 flex items-center gap-0.5 disabled:opacity-40 cursor-pointer"
                       >
                         <Download className="w-3 h-3" />
                         <span>PNG</span>
@@ -2820,7 +2822,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                         onClick={() => setActiveSide("back")}
                         className={`px-2.5 py-1 rounded-md cursor-pointer transition-colors ${
                           activeSide === "back"
-                            ? "bg-emerald-600 text-white shadow-xs"
+                            ? "bg-emerald-700 text-white shadow-xs"
                             : "text-slate-600 dark:text-zinc-400"
                         }`}
                       >
@@ -2856,11 +2858,11 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                               onClick={() =>
                                 updateBoxField(activeSide, { [ctrl.key]: roundTenth(ctrl.val - 0.2) })
                               }
-                              className="w-4 h-4 rounded bg-slate-100 dark:bg-zinc-800 hover:bg-amber-600 hover:text-white flex items-center justify-center cursor-pointer"
+                              className="w-4 h-4 rounded bg-slate-100 dark:bg-zinc-800 hover:bg-amber-700 hover:text-white flex items-center justify-center cursor-pointer"
                             >
                               <Minus className="w-2.5 h-2.5" />
                             </button>
-                            <span className="text-slate-800 dark:text-zinc-200 min-w-[34px] text-center text-[10.5px]">
+                            <span className="text-slate-800 dark:text-zinc-200 min-w-[34px] text-center text-[11px]">
                               {ctrl.val.toFixed(1)}%
                             </span>
                             <button
@@ -2868,7 +2870,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                               onClick={() =>
                                 updateBoxField(activeSide, { [ctrl.key]: roundTenth(ctrl.val + 0.2) })
                               }
-                              className="w-4 h-4 rounded bg-slate-100 dark:bg-zinc-800 hover:bg-amber-600 hover:text-white flex items-center justify-center cursor-pointer"
+                              className="w-4 h-4 rounded bg-slate-100 dark:bg-zinc-800 hover:bg-amber-700 hover:text-white flex items-center justify-center cursor-pointer"
                             >
                               <Plus className="w-2.5 h-2.5" />
                             </button>
@@ -2954,10 +2956,10 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                     {maskAadhaar && (
                       <div className="space-y-2 pl-1">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                          <span className="text-[11px] text-slate-500 dark:text-zinc-400">
                             Apply Mask To
                           </span>
-                          <div className="inline-flex rounded-md bg-slate-100 dark:bg-zinc-950 p-0.5 border border-slate-200 dark:border-zinc-800 text-[10px] font-semibold">
+                          <div className="inline-flex rounded-md bg-slate-100 dark:bg-zinc-950 p-0.5 border border-slate-200 dark:border-zinc-800 text-[11px] font-semibold">
                             <button
                               type="button"
                               onClick={() => setMaskScope("both")}
@@ -2983,7 +2985,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                           </div>
                         </div>
                         <div className="space-y-1">
-                          <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-zinc-400">
+                          <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
                             <span>Mask Vertical Position</span>
                             <span className="font-mono tabular-nums font-semibold">
                               {maskOffsetY > 0 ? `+${maskOffsetY}%` : `${maskOffsetY}%`}
@@ -3094,7 +3096,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                       <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-400 block">
                         Card Layout
                       </span>
-                      <div className="grid grid-cols-2 rounded-lg bg-slate-100 dark:bg-zinc-950 p-0.5 border border-slate-200 dark:border-zinc-800 text-[10.5px] font-semibold">
+                      <div className="grid grid-cols-2 rounded-lg bg-slate-100 dark:bg-zinc-950 p-0.5 border border-slate-200 dark:border-zinc-800 text-[11px] font-semibold">
                         <button
                           type="button"
                           onClick={() => handleSelectArrangement("side-by-side")}
@@ -3124,7 +3126,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                       <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-400 block">
                         Page Position
                       </span>
-                      <div className="grid grid-cols-2 rounded-lg bg-slate-100 dark:bg-zinc-950 p-0.5 border border-slate-200 dark:border-zinc-800 text-[10.5px] font-semibold">
+                      <div className="grid grid-cols-2 rounded-lg bg-slate-100 dark:bg-zinc-950 p-0.5 border border-slate-200 dark:border-zinc-800 text-[11px] font-semibold">
                         <button
                           type="button"
                           onClick={() => setVerticalAlign("top")}
@@ -3177,7 +3179,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                           onClick={() => handleSelectPrintScale(opt.pct)}
                           className={`py-1 rounded-md cursor-pointer whitespace-nowrap transition-colors ${
                             printScalePct === opt.pct
-                              ? "bg-emerald-600 text-white shadow-xs"
+                              ? "bg-emerald-700 text-white shadow-xs"
                               : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100"
                           }`}
                         >
@@ -3246,7 +3248,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                           <Scissors className="w-3.5 h-3.5" />
                           <span>Cut Marks</span>
                         </span>
-                        <span className="text-[10px] font-mono">{showCutMarks ? "ON" : "OFF"}</span>
+                        <span className="text-[11px] font-mono">{showCutMarks ? "ON" : "OFF"}</span>
                       </button>
                     )}
 
@@ -3265,7 +3267,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                         <Square className="w-3.5 h-3.5" />
                         <span>Border</span>
                       </span>
-                      <span className="text-[10px] font-mono">{showCardBorder ? "ON" : "OFF"}</span>
+                      <span className="text-[11px] font-mono">{showCardBorder ? "ON" : "OFF"}</span>
                     </button>
                   </div>
 
@@ -3282,7 +3284,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                       <ArrowLeftRight className="w-3.5 h-3.5" />
                       <span>PVC Dragon Sheet Mirror Print</span>
                     </span>
-                    <span className="text-[10px] font-mono">{mirrorForPvc ? "ON" : "OFF"}</span>
+                    <span className="text-[11px] font-mono">{mirrorForPvc ? "ON" : "OFF"}</span>
                   </button>
 
                   <label className="flex items-center justify-between gap-2 px-1 py-1 cursor-pointer">
@@ -3310,7 +3312,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                         <SlidersHorizontal className="w-3.5 h-3.5" />
                         <span>Copies &amp; Spacing</span>
                       </span>
-                      <span className="flex items-center gap-1.5 text-[10.5px] font-mono tabular-nums">
+                      <span className="flex items-center gap-1.5 text-[11px] font-mono tabular-nums">
                         <span>
                           {Math.min(printCopies, printPlan.maxCopies)}× · {cardGapMm}mm
                         </span>
@@ -3335,7 +3337,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                                 onClick={() => setPrintCopies(num)}
                                 className={`py-1 rounded-md border text-[11px] font-bold cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${
                                   Math.min(printCopies, printPlan.maxCopies) === num
-                                    ? "border-emerald-600 bg-emerald-600 text-white"
+                                    ? "border-emerald-700 bg-emerald-700 text-white"
                                     : "border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-300"
                                 }`}
                               >
@@ -3390,7 +3392,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
       {printStudio.printToast && (
         <div
           role="status"
-          className="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold shadow-lg flex items-center gap-2"
+          className="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-xl bg-emerald-700 text-white text-xs font-semibold shadow-lg flex items-center gap-2"
         >
           <span>{printStudio.printToast}</span>
           <button
@@ -3408,21 +3410,19 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
 
       {/* FRONT & BACK CLARITY ZOOM INSPECTOR MODAL */}
       {cardInspectorSide && cardInspectorUrls && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Front and Back Card Clarity Zoom"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setCardInspectorSide(null);
-          }}
-          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
-        >
-          <div className="w-full max-w-5xl max-h-[92dvh] flex flex-col rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 shadow-2xl overflow-hidden">
+      <Modal
+        open
+        onClose={() => setCardInspectorSide(null)}
+        labelledBy={cardZoomTitleId}
+        initialFocus="panel"
+        overlayClassName="items-center justify-center bg-slate-950/80 p-3 sm:p-5 backdrop-blur-xs"
+        panelClassName="w-full max-w-5xl max-h-[92dvh] flex flex-col rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 shadow-2xl overflow-hidden"
+      >
             <div className="px-4 py-2.5 border-b border-slate-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50 dark:bg-zinc-950 shrink-0">
               <div className="flex items-center gap-2">
-                <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-zinc-100">
+                <h2 id={cardZoomTitleId} className="text-xs sm:text-sm font-bold text-slate-900 dark:text-zinc-100">
                   Card Clarity Zoom (350 DPI)
-                </span>
+                </h2>
                 <div className="inline-flex rounded-lg bg-slate-200/70 dark:bg-zinc-800 p-0.5 text-[11px] font-semibold">
                   {(
                     [
@@ -3435,9 +3435,10 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                       key={tab.id}
                       type="button"
                       onClick={() => setCardInspectorSide(tab.id)}
-                      className={`px-2.5 py-1 rounded-md cursor-pointer transition-colors ${
+                      aria-pressed={cardInspectorSide === tab.id}
+                      className={`min-h-[44px] sm:min-h-[32px] px-2.5 py-1 rounded-md cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                         cardInspectorSide === tab.id
-                          ? "bg-white dark:bg-zinc-900 text-amber-600 dark:text-amber-400 shadow-xs"
+                          ? "bg-white dark:bg-zinc-900 text-amber-700 dark:text-amber-300 shadow-xs"
                           : "text-slate-600 dark:text-zinc-400"
                       }`}
                     >
@@ -3453,9 +3454,10 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                     key={z}
                     type="button"
                     onClick={() => setCardInspectorZoom(z)}
-                    className={`px-2 py-1 rounded-md text-[11px] font-mono font-bold cursor-pointer ${
+                    aria-pressed={cardInspectorZoom === z}
+                    className={`min-h-[44px] sm:min-h-[32px] px-2.5 sm:px-2 py-1 rounded-md text-[11px] font-mono font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                       cardInspectorZoom === z
-                        ? "bg-amber-600 text-white"
+                        ? "bg-amber-700 text-white"
                         : "bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-700"
                     }`}
                   >
@@ -3466,7 +3468,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                   type="button"
                   onClick={() => setCardInspectorSide(null)}
                   aria-label="Close clarity zoom"
-                  className="ml-1 w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-200 dark:hover:bg-zinc-800 cursor-pointer"
+                  className="ml-1 w-11 h-11 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-slate-600 hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:text-slate-300 dark:hover:bg-zinc-800 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -3503,8 +3505,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                 )}
               </div>
             </div>
-          </div>
-        </div>
+      </Modal>
       )}
     </div>
   );

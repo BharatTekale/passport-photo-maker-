@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useId } from "react";
 import { PDFDocument, rgb, StandardFonts } from "@cantoo/pdf-lib";
 import * as pdfjsLib from "pdfjs-dist";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
@@ -15,6 +15,7 @@ import {
 import { PdfToolkit, PdfToolkitTool } from "./PdfToolkit";
 import { embedAnyDataUrlInPdf } from "../utils/pdfToolkitEngine";
 import { useRegisterStudioHistory } from "../utils/studioUndoBus";
+import { Modal } from "./ui/Modal";
 import {
   FileText,
   Upload,
@@ -250,6 +251,14 @@ export function PdfStudio({
   // Zoom State
   const [zoomScale, setZoomScale] = useState<number>(1.0);
 
+  // Accessible modal ids / refs
+  const sigPadTitleId = useId();
+  const passwordTitleId = useId();
+  const passwordDescId = useId();
+  const passwordInputId = useId();
+  const trustTitleId = useId();
+  const passwordInputRef = useRef<HTMLInputElement | null>(null);
+
   // Refs
   const stageScrollRef = useRef<HTMLDivElement | null>(null);
   const pdfCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -475,6 +484,15 @@ export function PdfStudio({
     setRedoAnnotations([]);
 
     const reader = new FileReader();
+    const handleReadFailure = () => {
+      if (loadSeq !== pdfLoadSeqRef.current) return;
+      setIsPdfLoading(false);
+      setPdfErrorNotice(
+        "Could not read the selected PDF file from this device. Please try again or copy the file locally."
+      );
+    };
+    reader.onerror = handleReadFailure;
+    reader.onabort = handleReadFailure;
     reader.onload = async (event) => {
       if (loadSeq !== pdfLoadSeqRef.current) return;
       if (event.target?.result) {
@@ -1430,31 +1448,29 @@ export function PdfStudio({
       {/* Slim Single-Row PDF Mode Switcher */}
       <div className="flex shrink-0 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-2 py-1.5 dark:border-zinc-800 dark:bg-zinc-900 md:px-3">
         <div
-          role="tablist"
+          role="group"
           aria-label="PDF workspace mode"
           className="grid w-full shrink-0 grid-cols-2 items-center gap-1 rounded-lg border border-slate-200/80 bg-slate-100/90 p-0.5 dark:border-zinc-800 dark:bg-zinc-950 md:flex md:w-auto"
         >
           <button
             type="button"
-            role="tab"
-            aria-selected={pdfWorkspaceTab === "toolkit"}
+            aria-pressed={pdfWorkspaceTab === "toolkit"}
             onClick={() => setPdfWorkspaceTab("toolkit")}
-            className={`flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-semibold transition-colors md:min-h-[30px] md:px-3 ${
+            className={`flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 md:min-h-[32px] md:px-3 ${
               pdfWorkspaceTab === "toolkit"
                 ? "bg-white text-amber-700 shadow-xs dark:bg-zinc-800 dark:text-amber-300"
                 : "text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100"
             }`}
           >
-            <Wrench className="h-3.5 w-3.5 shrink-0" />
+            <Wrench className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span className="sm:hidden">7-in-1 Toolkit</span>
             <span className="hidden sm:inline">PDF Toolkit (7-in-1)</span>
           </button>
           <button
             type="button"
-            role="tab"
-            aria-selected={pdfWorkspaceTab === "sign"}
+            aria-pressed={pdfWorkspaceTab === "sign"}
             onClick={() => setPdfWorkspaceTab("sign")}
-            className={`flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-semibold transition-colors md:min-h-[30px] md:px-3 ${
+            className={`flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 md:min-h-[32px] md:px-3 ${
               pdfWorkspaceTab === "sign"
                 ? "bg-white text-amber-700 shadow-xs dark:bg-zinc-800 dark:text-amber-300"
                 : "text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100"
@@ -1535,7 +1551,7 @@ export function PdfStudio({
                   Open standard or password-protected PDFs (including e-Aadhaar) to inspect signatures, annotate, or export PVC cards.
                 </span>
               </div>
-              <label className="inline-flex min-h-[44px] w-full sm:w-auto sm:min-h-0 justify-center cursor-pointer items-center gap-2 rounded-xl bg-amber-600 px-5 py-2.5 sm:px-4 sm:py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-amber-700 focus-within:ring-2 focus-within:ring-amber-500">
+              <label className="inline-flex min-h-[44px] w-full sm:w-auto sm:min-h-0 justify-center cursor-pointer items-center gap-2 rounded-xl bg-amber-700 px-5 py-2.5 sm:px-4 sm:py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-amber-800 focus-within:ring-2 focus-within:ring-amber-500">
                 <Upload className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                 <span>Upload PDF</span>
                 <input type="file" accept=".pdf" onChange={handlePdfUpload} className="hidden" />
@@ -1554,7 +1570,7 @@ export function PdfStudio({
                     {pdfFileName}
                   </span>
                 </div>
-                <label className="text-[10px] bg-white hover:bg-slate-100 dark:bg-zinc-900 dark:hover:bg-zinc-800 border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 py-1 px-2.5 rounded-lg cursor-pointer font-semibold transition-colors shrink-0">
+                <label className="text-[11px] bg-white hover:bg-slate-100 dark:bg-zinc-900 dark:hover:bg-zinc-800 border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 py-1 px-2.5 rounded-lg cursor-pointer font-semibold transition-colors shrink-0">
                   <span>Replace</span>
                   <input type="file" accept=".pdf" onChange={handlePdfUpload} className="hidden" />
                 </label>
@@ -1571,14 +1587,14 @@ export function PdfStudio({
                     onClick={() => setActiveTool("select")}
                     className={`py-2 px-1.5 rounded-lg text-xs font-semibold border transition-colors flex flex-col items-center gap-1 cursor-pointer ${
                       activeTool === "select"
-                        ? "bg-amber-600 border-amber-600 text-white shadow-xs"
+                        ? "bg-amber-700 border-amber-700 text-white shadow-xs"
                         : "border-slate-200 bg-slate-50/70 hover:bg-slate-100 text-slate-700 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-800"
                     }`}
                     data-tip="Select & Move Items"
                     data-tip-align="left"
                   >
                     <Plus className="w-4 h-4 rotate-45" />
-                    <span className="text-[10px]">Select</span>
+                    <span className="text-[11px]">Select</span>
                   </button>
 
                   <button
@@ -1586,13 +1602,13 @@ export function PdfStudio({
                     onClick={() => setActiveTool("text")}
                     className={`py-2 px-1.5 rounded-lg text-xs font-bold border transition-all flex flex-col items-center gap-1 cursor-pointer ${
                       activeTool === "text"
-                        ? "bg-amber-600 border-amber-600 text-white shadow-sm"
+                        ? "bg-amber-700 border-amber-700 text-white shadow-sm"
                         : "border-gray-200 bg-white hover:bg-gray-50 text-gray-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
                     }`}
                     data-tip="Add Text Block"
                   >
                     <Type className="w-4.5 h-4.5" />
-                    <span className="text-[8.5px]">Add Text</span>
+                    <span className="text-[11px]">Add Text</span>
                   </button>
 
                   <button
@@ -1600,13 +1616,13 @@ export function PdfStudio({
                     onClick={() => setActiveTool("brush")}
                     className={`py-2 px-1.5 rounded-lg text-xs font-bold border transition-all flex flex-col items-center gap-1 cursor-pointer ${
                       activeTool === "brush"
-                        ? "bg-amber-600 border-amber-600 text-white shadow-sm"
+                        ? "bg-amber-700 border-amber-700 text-white shadow-sm"
                         : "border-gray-200 bg-white hover:bg-gray-50 text-gray-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
                     }`}
                     data-tip="Freehand Pencil Drawing"
                   >
                     <Brush className="w-4.5 h-4.5" />
-                    <span className="text-[8.5px]">Draw</span>
+                    <span className="text-[11px]">Draw</span>
                   </button>
 
                   <button
@@ -1621,7 +1637,7 @@ export function PdfStudio({
                     data-tip-align="right"
                   >
                     <Edit3 className="w-4.5 h-4.5" />
-                    <span className="text-[8.5px]">Stamp Sig</span>
+                    <span className="text-[11px]">Stamp Sig</span>
                   </button>
                 </div>
               </div>
@@ -1632,23 +1648,23 @@ export function PdfStudio({
                   <span className="font-bold text-gray-500 block">Text Settings:</span>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="text-[10px] text-gray-400 uppercase font-bold block">Text Color</label>
+                      <label className="text-[11px] text-gray-400 uppercase font-bold block">Text Color</label>
                       <input
                         type="color"
                         value={textColor}
                         onChange={(e) => setTextColor(e.target.value)}
-                        className="w-full h-7 rounded border border-gray-200 dark:border-zinc-700 outline-none cursor-pointer bg-transparent p-0"
+                        className="w-full h-7 rounded border border-gray-200 dark:border-zinc-700 outline-none focus-visible:ring-2 focus-visible:ring-amber-500 cursor-pointer bg-transparent p-0"
                       />
                     </div>
                     <div>
-                      <label className="text-[10px] text-gray-400 uppercase font-bold block">Size (px)</label>
+                      <label className="text-[11px] text-gray-400 uppercase font-bold block">Size (px)</label>
                       <input
                         type="number"
                         min="10"
                         max="40"
                         value={textSize}
                         onChange={(e) => setTextSize(parseInt(e.target.value) || 16)}
-                        className="w-full h-7 text-center rounded border border-gray-200 dark:border-zinc-700 text-xs font-bold outline-none"
+                        className="w-full h-7 text-center rounded border border-gray-200 dark:border-zinc-700 text-xs font-bold outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                       />
                     </div>
                   </div>
@@ -1660,23 +1676,23 @@ export function PdfStudio({
                   <span className="font-bold text-gray-500 block">Brush Settings:</span>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="text-[10px] text-gray-400 uppercase font-bold block">Ink Color</label>
+                      <label className="text-[11px] text-gray-400 uppercase font-bold block">Ink Color</label>
                       <input
                         type="color"
                         value={brushColor}
                         onChange={(e) => setBrushColor(e.target.value)}
-                        className="w-full h-7 rounded border border-gray-200 dark:border-zinc-700 outline-none cursor-pointer bg-transparent p-0"
+                        className="w-full h-7 rounded border border-gray-200 dark:border-zinc-700 outline-none focus-visible:ring-2 focus-visible:ring-amber-500 cursor-pointer bg-transparent p-0"
                       />
                     </div>
                     <div>
-                      <label className="text-[10px] text-gray-400 uppercase font-bold block">Stroke (px)</label>
+                      <label className="text-[11px] text-gray-400 uppercase font-bold block">Stroke (px)</label>
                       <input
                         type="number"
                         min="1"
                         max="10"
                         value={brushWidth}
                         onChange={(e) => setBrushWidth(parseInt(e.target.value) || 3)}
-                        className="w-full h-7 text-center rounded border border-gray-200 dark:border-zinc-700 text-xs font-bold outline-none"
+                        className="w-full h-7 text-center rounded border border-gray-200 dark:border-zinc-700 text-xs font-bold outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                       />
                     </div>
                   </div>
@@ -1704,20 +1720,20 @@ export function PdfStudio({
                   <div className="p-4 text-center bg-white dark:bg-zinc-900 rounded-xl border border-dashed border-gray-200 dark:border-zinc-800 text-xs text-gray-400 space-y-1">
                     <AlertOctagon className="w-5 h-5 text-gray-300 mx-auto" />
                     <p className="font-bold">No digital signatures found.</p>
-                    <p className="text-[10px] leading-tight font-normal">This PDF is not signed with standard PKCS#7. Use Stamp tool to add yours.</p>
+                    <p className="text-[11px] leading-tight font-normal">This PDF is not signed with standard PKCS#7. Use Stamp tool to add yours.</p>
                   </div>
                 ) : (
                   <div className="space-y-3">
                     <button
                       type="button"
                       onClick={triggerManualValidation}
-                      className="w-full py-2.5 px-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs"
+                      className="w-full py-2.5 px-3 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs"
                     >
                       <Shield className="w-4 h-4" />
                       Verify Digest &amp; Open Audit Report
                     </button>
 
-                    <div className="p-2.5 bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-100 dark:border-emerald-900/30 rounded-xl text-[10.5px] font-semibold text-emerald-800 dark:text-emerald-400 flex items-center gap-1.5">
+                    <div className="p-2.5 bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-100 dark:border-emerald-900/30 rounded-xl text-[11px] font-semibold text-emerald-800 dark:text-emerald-400 flex items-center gap-1.5">
                       <CheckCircle className="w-4 h-4 text-emerald-500 shrink-0" />
                       <span>{signatures.length} Cryptographic Signature(s) Detected</span>
                     </div>
@@ -1733,21 +1749,21 @@ export function PdfStudio({
                             <User className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                             <span className="truncate max-w-[160px]">{sig.signerName}</span>
                           </div>
-                          <span className="px-1.5 py-0.5 bg-emerald-100 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-400 text-[8.5px] rounded-md font-bold uppercase shrink-0">
+                          <span className="px-1.5 py-0.5 bg-emerald-100 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-400 text-[11px] rounded-md font-bold uppercase shrink-0">
                             Signature {idx + 1}
                           </span>
                         </div>
 
                         {/* Status Check blocks */}
                         <div className="grid grid-cols-2 gap-1.5">
-                          <div className="p-1.5 bg-slate-50 dark:bg-zinc-950 border border-gray-100 dark:border-zinc-800/80 rounded-lg text-[9.5px]">
-                            <span className="text-gray-400 uppercase font-bold block text-[8px]">Integrity Status</span>
+                          <div className="p-1.5 bg-slate-50 dark:bg-zinc-950 border border-gray-100 dark:border-zinc-800/80 rounded-lg text-[11px]">
+                            <span className="text-gray-400 uppercase font-bold block text-[11px]">Integrity Status</span>
                             <span className="text-emerald-600 dark:text-emerald-400 font-extrabold flex items-center gap-0.5 mt-0.5">
                               <Shield className="w-2.5 h-2.5" /> Validated
                             </span>
                           </div>
-                          <div className="p-1.5 bg-slate-50 dark:bg-zinc-950 border border-gray-100 dark:border-zinc-800/80 rounded-lg text-[9.5px]">
-                            <span className="text-gray-400 uppercase font-bold block text-[8px]">Tamper status</span>
+                          <div className="p-1.5 bg-slate-50 dark:bg-zinc-950 border border-gray-100 dark:border-zinc-800/80 rounded-lg text-[11px]">
+                            <span className="text-gray-400 uppercase font-bold block text-[11px]">Tamper status</span>
                             <span className="text-emerald-600 dark:text-emerald-400 font-extrabold flex items-center gap-0.5 mt-0.5">
                               <CheckCircle className="w-2.5 h-2.5" /> Untampered
                             </span>
@@ -1755,7 +1771,7 @@ export function PdfStudio({
                         </div>
 
                         {/* Time & Cert Metadata */}
-                        <div className="space-y-1.5 pt-1 border-t border-gray-100 dark:border-zinc-800/60 leading-tight text-[10px] text-gray-500 dark:text-zinc-400">
+                        <div className="space-y-1.5 pt-1 border-t border-gray-100 dark:border-zinc-800/60 leading-tight text-[11px] text-gray-500 dark:text-zinc-400">
                           <div className="flex items-center gap-1">
                             <Clock className="w-3 h-3 text-gray-400" />
                             <span>Signing Time: <strong className="font-semibold text-gray-700 dark:text-zinc-300">{sig.signingTime || "Verified"}</strong></span>
@@ -1768,8 +1784,8 @@ export function PdfStudio({
 
                         {/* Certificate Details collapse block */}
                         {sig.certificate && (
-                          <div className="bg-slate-50 dark:bg-zinc-950 p-2 rounded-lg border border-gray-100 dark:border-zinc-800/80 text-[9px] space-y-1 leading-normal text-gray-500">
-                            <span className="font-extrabold text-[8px] text-gray-400 uppercase block tracking-wider">
+                          <div className="bg-slate-50 dark:bg-zinc-950 p-2 rounded-lg border border-gray-100 dark:border-zinc-800/80 text-[11px] space-y-1 leading-normal text-gray-500">
+                            <span className="font-extrabold text-[11px] text-gray-400 uppercase block tracking-wider">
                               Certificate Information (X.509)
                             </span>
                             <p className="truncate"><strong className="font-semibold text-gray-700 dark:text-zinc-400">Subject:</strong> {sig.certificate.subject}</p>
@@ -1783,8 +1799,8 @@ export function PdfStudio({
 
                         {/* Certificate Chain list */}
                         {sig.certChain.length > 0 && (
-                          <div className="bg-slate-50 dark:bg-zinc-950 p-2 rounded-lg border border-gray-100 dark:border-zinc-800/80 text-[8.5px] space-y-1.5 leading-normal text-gray-400">
-                            <span className="font-extrabold text-[8px] uppercase block tracking-wider">
+                          <div className="bg-slate-50 dark:bg-zinc-950 p-2 rounded-lg border border-gray-100 dark:border-zinc-800/80 text-[11px] space-y-1.5 leading-normal text-gray-400">
+                            <span className="font-extrabold text-[11px] uppercase block tracking-wider">
                               X.509 Chain of Trust (Validation Root)
                             </span>
                             <div className="space-y-1 border-l-2 border-amber-500/40 pl-2 ml-1">
@@ -1819,7 +1835,7 @@ export function PdfStudio({
             <button
               type="button"
               onClick={handleExportPdf}
-              className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-amber-600 px-3 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+              className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-amber-700 px-3 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-amber-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
             >
               <Download className="h-3.5 w-3.5" />
               <span>Export Verified PDF</span>
@@ -1998,9 +2014,9 @@ export function PdfStudio({
               <FileSignature className="w-6 h-6" />
             </div>
             <div className="space-y-1">
-              <h3 className="text-sm font-bold text-slate-800 dark:text-zinc-200">
+              <h2 className="text-sm font-bold text-slate-800 dark:text-zinc-200">
                 Document Reader &amp; Signature Canvas
-              </h3>
+              </h2>
               <p className="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed">
                 Drop or upload any PDF (including password-protected e-Aadhaar) to validate digital signatures, add annotations, or crop CR80 PVC cards.
               </p>
@@ -2277,7 +2293,7 @@ export function PdfStudio({
                             e.stopPropagation();
                             deleteStampAnnotation(stamp.id);
                           }}
-                          className="px-1 text-[10px] font-bold text-red-600 hover:text-red-500 cursor-pointer"
+                          className="px-1 text-[11px] font-bold text-red-600 hover:text-red-500 cursor-pointer"
                           data-tip="Delete Stamp"
                           data-tip-pos="top"
                           aria-label="Delete stamp"
@@ -2318,7 +2334,7 @@ export function PdfStudio({
                           onKeyDown={(e) => {
                             if (e.key === "Enter") toggleTextEditing(annot.id, false);
                           }}
-                          className="bg-white text-gray-900 border border-amber-600 px-1 rounded-sm outline-none font-bold select-text"
+                          className="bg-white text-gray-900 border border-amber-600 px-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-amber-500 font-bold select-text"
                           style={{
                             fontSize: `${Math.round(annot.fontSize * zoomScale)}px`,
                             color: annot.color,
@@ -2346,17 +2362,17 @@ export function PdfStudio({
                             e.stopPropagation();
                             toggleTextEditing(annot.id, true);
                           }}
-                          className="text-[9px] font-bold text-gray-600 dark:text-zinc-300 hover:text-amber-600 cursor-pointer"
+                          className="text-[11px] font-bold text-gray-600 dark:text-zinc-300 hover:text-amber-600 cursor-pointer"
                         >
                           Edit
                         </button>
-                        <span className="text-gray-300 text-[8px]">|</span>
+                        <span className="text-gray-300 text-[11px]">|</span>
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
                             deleteTextAnnotation(annot.id);
                           }}
-                          className="text-[9px] font-bold text-red-600 hover:text-red-500 cursor-pointer"
+                          className="text-[11px] font-bold text-red-600 hover:text-red-500 cursor-pointer"
                         >
                           Delete
                         </button>
@@ -2383,7 +2399,7 @@ export function PdfStudio({
               onClick={() => setMobileToolsOpen((v) => !v)}
               className={`md:hidden px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer ${
                 mobileToolsOpen
-                  ? "bg-amber-600 border-amber-600 text-white"
+                  ? "bg-amber-700 border-amber-700 text-white"
                   : "bg-white dark:bg-zinc-950 border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-200"
               }`}
             >
@@ -2395,156 +2411,178 @@ export function PdfStudio({
       </div>
 
       {/* POPUP DRAW SIGNPAD MODAL CONTAINER */}
-      {showSigPad && (
-        <div className="fixed inset-0 z-[100] bg-black/60 flex items-center justify-center p-4 backdrop-blur-xs">
-          <div className="bg-white dark:bg-zinc-900 w-full max-w-md p-6 rounded-3xl border border-gray-100 dark:border-zinc-800 shadow-2xl flex flex-col space-y-4">
-            <div className="flex justify-between items-center border-b border-gray-100 dark:border-zinc-800 pb-3">
-              <span className="text-sm font-extrabold flex items-center gap-1.5 dark:text-white">
-                <Edit3 className="w-4 h-4 text-amber-500" /> Create Digital Signature Stamp
-              </span>
-              <button
-                onClick={() => setShowSigPad(false)}
-                className="text-xs font-bold text-gray-400 hover:text-gray-600 cursor-pointer"
-              >
-                Cancel
-              </button>
-            </div>
-
-            <p className="text-[11px] text-gray-400 leading-relaxed">
-              Use your touch screen or mouse pointer to scribble/draw your official signature in the frame. Click Save to stamp it.
-            </p>
-
-            {/* Signature Draw board */}
-            <div className="border border-gray-200 dark:border-zinc-800 bg-white rounded-2xl overflow-hidden shadow-inner h-44 relative">
-              <canvas
-                ref={sigPadCanvasRef}
-                onMouseDown={startSigDraw}
-                onMouseMove={drawSig}
-                onMouseUp={stopSigDraw}
-                onMouseLeave={stopSigDraw}
-                onTouchStart={startSigDraw}
-                onTouchMove={drawSig}
-                onTouchEnd={stopSigDraw}
-                className="w-full h-full block cursor-crosshair touch-none bg-white"
-                width={400}
-                height={176}
-              />
-            </div>
-
-            {/* Actions */}
-            <div className="flex gap-2 justify-end pt-2 border-t border-gray-100 dark:border-zinc-800">
-              <button
-                onClick={clearSigPad}
-                className="py-2 px-4 border border-gray-200 dark:border-zinc-800 hover:bg-gray-50 dark:hover:bg-zinc-800 text-xs font-bold rounded-xl text-gray-700 dark:text-zinc-300 transition-colors cursor-pointer"
-              >
-                Clear Screen
-              </button>
-              <button
-                onClick={saveSigPad}
-                className="py-2 px-4 bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold rounded-xl shadow-md cursor-pointer transition-colors"
-              >
-                Save & Stamp
-              </button>
-            </div>
-          </div>
+      <Modal
+        open={showSigPad}
+        onClose={() => setShowSigPad(false)}
+        labelledBy={sigPadTitleId}
+        initialFocus="panel"
+        overlayClassName="items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+        panelClassName="bg-white dark:bg-zinc-900 w-full max-w-md p-6 rounded-3xl border border-gray-100 dark:border-zinc-800 shadow-2xl flex flex-col space-y-4"
+      >
+        <div className="flex justify-between items-center gap-2 border-b border-gray-100 dark:border-zinc-800 pb-3">
+          <h2 id={sigPadTitleId} className="text-sm font-extrabold flex items-center gap-1.5 dark:text-white">
+            <Edit3 className="w-4 h-4 text-amber-600" aria-hidden="true" /> Create Digital Signature Stamp
+          </h2>
+          <button
+            type="button"
+            onClick={() => setShowSigPad(false)}
+            className="min-h-[44px] sm:min-h-[36px] px-3 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+          >
+            Cancel
+          </button>
         </div>
-      )}
+
+        <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+          Use your touch screen or mouse pointer to scribble/draw your official signature in the frame. Click Save to stamp it.
+        </p>
+
+        {/* Signature Draw board */}
+        <div className="border border-gray-200 dark:border-zinc-800 bg-white rounded-2xl overflow-hidden shadow-inner h-44 relative">
+          <canvas
+            ref={sigPadCanvasRef}
+            onMouseDown={startSigDraw}
+            onMouseMove={drawSig}
+            onMouseUp={stopSigDraw}
+            onMouseLeave={stopSigDraw}
+            onTouchStart={startSigDraw}
+            onTouchMove={drawSig}
+            onTouchEnd={stopSigDraw}
+            className="w-full h-full block cursor-crosshair touch-none bg-white"
+            width={400}
+            height={176}
+            aria-label="Signature drawing pad"
+          />
+        </div>
+
+        {/* Actions */}
+        <div className="flex gap-2 justify-end pt-2 border-t border-gray-100 dark:border-zinc-800">
+          <button
+            type="button"
+            onClick={clearSigPad}
+            className="min-h-[44px] sm:min-h-[38px] py-2 px-4 border border-gray-200 dark:border-zinc-800 hover:bg-gray-50 dark:hover:bg-zinc-800 text-xs font-bold rounded-xl text-gray-700 dark:text-zinc-300 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+          >
+            Clear Screen
+          </button>
+          <button
+            type="button"
+            onClick={saveSigPad}
+            className="min-h-[44px] sm:min-h-[38px] py-2 px-4 bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold rounded-xl shadow-md cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-900"
+          >
+            Save &amp; Stamp
+          </button>
+        </div>
+      </Modal>
 
       {/* PASSWORD PROTECTED PDF DECRYPTION MODAL */}
-      {showPasswordModal && (
-        <div className="fixed inset-0 z-[100] bg-black/60 flex items-center justify-center p-4 backdrop-blur-xs">
-          <div className="bg-white dark:bg-zinc-900 w-full max-w-md p-6 rounded-3xl border border-gray-100 dark:border-zinc-800 shadow-2xl flex flex-col space-y-4 animate-fade-in">
-            <div className="flex justify-between items-center border-b border-gray-100 dark:border-zinc-800 pb-3">
-              <span className="text-sm font-extrabold flex items-center gap-1.5 dark:text-white">
-                <Lock className="w-4 h-4 text-amber-500 animate-pulse" /> Decrypt Protected PDF Document
-              </span>
-              <button
-                onClick={() => {
-                  setShowPasswordModal(false);
-                  setTempPdfBytes(null);
-                }}
-                className="text-xs font-bold text-gray-400 hover:text-gray-600 dark:hover:text-zinc-200 cursor-pointer"
-              >
-                Cancel
-              </button>
-            </div>
-
-            <p className="text-[11.5px] text-gray-400 leading-relaxed">
-              This document is secure and password-protected. Please enter the password to decrypt, view, and sign/annotate it.
-            </p>
-
-            <div className="bg-amber-500/10 dark:bg-amber-500/5 border border-amber-500/20 rounded-xl p-3 text-[11px] text-amber-700 dark:text-amber-400 space-y-1">
-              <span className="font-extrabold flex items-center gap-1">💡 Aadhaar Password Standard Format:</span>
-              <p className="leading-normal">
-                If this is an e-Aadhaar card, your password consists of the <strong>first 4 letters of your name in CAPITAL letters</strong> followed immediately by your <strong>Year of Birth (YYYY)</strong>.
-              </p>
-              <p className="text-[10px] text-gray-400 dark:text-zinc-400 italic font-mono">
-                Example: RAMESH KUMAR (1989) ➔ RAME1989
-              </p>
-            </div>
-
-            <form onSubmit={handlePasswordSubmit} className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="text-[10px] text-gray-400 uppercase font-bold tracking-wider block">
-                  Document Password
-                </label>
-                <div className="relative">
-                  <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                    <Lock className="h-4 w-4 text-gray-400" />
-                  </span>
-                  <input
-                    type="password"
-                    placeholder="Enter PDF password..."
-                    value={passwordInput}
-                    onChange={(e) => setPasswordInput(e.target.value)}
-                    autoFocus
-                    required
-                    className="w-full pl-9 pr-3 py-2 text-xs font-bold bg-slate-50 dark:bg-zinc-950 border border-gray-200 dark:border-zinc-800 rounded-xl focus:border-amber-600 dark:focus:border-amber-500 focus:ring-1 focus:ring-amber-600 dark:focus:ring-amber-500 outline-none text-gray-800 dark:text-zinc-100 transition-all"
-                  />
-                </div>
-                {passwordError && (
-                  <p className="text-[10.5px] font-bold text-red-600 dark:text-red-400 mt-1.5 flex items-center gap-1">
-                    <AlertOctagon className="w-3.5 h-3.5 shrink-0" /> {passwordError}
-                  </p>
-                )}
-              </div>
-
-              {/* Modal actions */}
-              <div className="flex gap-2 justify-end pt-2 border-t border-gray-100 dark:border-zinc-800">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowPasswordModal(false);
-                    setTempPdfBytes(null);
-                  }}
-                  className="py-2 px-4 border border-gray-200 dark:border-zinc-800 hover:bg-gray-50 dark:hover:bg-zinc-800 text-xs font-bold rounded-xl text-gray-700 dark:text-zinc-300 transition-colors cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="py-2 px-4 bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold rounded-xl shadow-md cursor-pointer transition-colors flex items-center gap-1.5"
-                >
-                  <Unlock className="w-3.5 h-3.5" />
-                  Submit
-                </button>
-              </div>
-            </form>
-          </div>
+      <Modal
+        open={showPasswordModal}
+        onClose={() => {
+          setShowPasswordModal(false);
+          setTempPdfBytes(null);
+        }}
+        labelledBy={passwordTitleId}
+        describedBy={passwordDescId}
+        initialFocus={passwordInputRef}
+        overlayClassName="items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+        panelClassName="bg-white dark:bg-zinc-900 w-full max-w-md p-6 rounded-3xl border border-gray-100 dark:border-zinc-800 shadow-2xl flex flex-col space-y-4 animate-fade-in"
+      >
+        <div className="flex justify-between items-center gap-2 border-b border-gray-100 dark:border-zinc-800 pb-3">
+          <h2 id={passwordTitleId} className="text-sm font-extrabold flex items-center gap-1.5 dark:text-white">
+            <Lock className="w-4 h-4 text-amber-600" aria-hidden="true" /> Decrypt Protected PDF Document
+          </h2>
+          <button
+            type="button"
+            onClick={() => {
+              setShowPasswordModal(false);
+              setTempPdfBytes(null);
+            }}
+            className="min-h-[44px] sm:min-h-[36px] px-3 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+          >
+            Cancel
+          </button>
         </div>
-      )}
+
+        <p id={passwordDescId} className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+          This document is secure and password-protected. Please enter the password to decrypt, view, and sign/annotate it.
+        </p>
+
+        <div className="bg-amber-500/10 dark:bg-amber-500/5 border border-amber-500/20 rounded-xl p-3 text-xs text-amber-800 dark:text-amber-300 space-y-1">
+          <span className="font-extrabold flex items-center gap-1">💡 Aadhaar Password Standard Format:</span>
+          <p className="leading-normal">
+            If this is an e-Aadhaar card, your password consists of the <strong>first 4 letters of your name in CAPITAL letters</strong> followed immediately by your <strong>Year of Birth (YYYY)</strong>.
+          </p>
+          <p className="text-[11px] text-slate-600 dark:text-slate-300 italic font-mono">
+            Example: RAMESH KUMAR (1989) ➔ RAME1989
+          </p>
+        </div>
+
+        <form onSubmit={handlePasswordSubmit} className="space-y-4">
+          <div className="space-y-1.5">
+            <label htmlFor={passwordInputId} className="text-[11px] text-slate-600 dark:text-slate-300 uppercase font-bold tracking-wider block">
+              Document Password
+            </label>
+            <div className="relative">
+              <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                <Lock className="h-4 w-4 text-slate-500" aria-hidden="true" />
+              </span>
+              <input
+                ref={passwordInputRef}
+                id={passwordInputId}
+                type="password"
+                placeholder="Enter PDF password..."
+                value={passwordInput}
+                onChange={(e) => setPasswordInput(e.target.value)}
+                required
+                className="w-full pl-9 pr-3 py-2 text-xs font-bold bg-slate-50 dark:bg-zinc-950 border border-gray-200 dark:border-zinc-800 rounded-xl focus:border-amber-600 dark:focus:border-amber-500 focus:ring-1 focus:ring-amber-600 dark:focus:ring-500 outline-none text-gray-800 dark:text-zinc-100 transition-all"
+              />
+            </div>
+            {passwordError && (
+              <p role="alert" className="text-[11px] font-bold text-red-600 dark:text-red-400 mt-1.5 flex items-center gap-1">
+                <AlertOctagon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> {passwordError}
+              </p>
+            )}
+          </div>
+
+          {/* Modal actions */}
+          <div className="flex gap-2 justify-end pt-2 border-t border-gray-100 dark:border-zinc-800">
+            <button
+              type="button"
+              onClick={() => {
+                setShowPasswordModal(false);
+                setTempPdfBytes(null);
+              }}
+              className="min-h-[44px] sm:min-h-[38px] py-2 px-4 border border-gray-200 dark:border-zinc-800 hover:bg-gray-50 dark:hover:bg-zinc-800 text-xs font-bold rounded-xl text-gray-700 dark:text-zinc-300 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="min-h-[44px] sm:min-h-[38px] py-2 px-4 bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold rounded-xl shadow-md cursor-pointer transition-colors flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-900"
+            >
+              <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
+              Submit
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       {/* CRYPTOGRAPHIC TRUST & CCA AUDIT REPORT MODAL */}
-      {showTrustReportModal && signatures.length > 0 && (
-        <div className="fixed inset-0 z-[100] bg-black/75 flex items-center justify-center p-4 backdrop-blur-xs animate-fade-in">
-          <div className="bg-white dark:bg-zinc-900 w-full max-w-lg p-6 rounded-3xl border border-emerald-500/30 dark:border-zinc-800 shadow-2xl flex flex-col space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex justify-between items-center border-b border-emerald-100 dark:border-zinc-800 pb-3">
-              <span className="text-sm font-extrabold flex items-center gap-1.5 text-emerald-800 dark:text-emerald-400">
-                <Shield className="w-5 h-5 text-emerald-500 animate-pulse" /> India CCA Signature Trust Audit Report
-              </span>
+      <Modal
+        open={showTrustReportModal && signatures.length > 0}
+        onClose={() => setShowTrustReportModal(false)}
+        labelledBy={trustTitleId}
+        initialFocus="panel"
+        overlayClassName="items-center justify-center bg-black/75 p-4 backdrop-blur-xs animate-fade-in"
+        panelClassName="bg-white dark:bg-zinc-900 w-full max-w-lg p-6 rounded-3xl border border-emerald-500/30 dark:border-zinc-800 shadow-2xl flex flex-col space-y-4 max-h-[90vh] overflow-y-auto"
+      >
+            <div className="flex justify-between items-center gap-2 border-b border-emerald-100 dark:border-zinc-800 pb-3">
+              <h2 id={trustTitleId} className="text-sm font-extrabold flex items-center gap-1.5 text-emerald-800 dark:text-emerald-400">
+                <Shield className="w-5 h-5 text-emerald-500" aria-hidden="true" /> India CCA Signature Trust Audit Report
+              </h2>
               <button
+                type="button"
                 onClick={() => setShowTrustReportModal(false)}
-                className="text-xs font-bold text-gray-400 hover:text-gray-600 dark:hover:text-zinc-200 cursor-pointer p-1 rounded-lg hover:bg-slate-50 dark:hover:bg-zinc-800"
+                className="min-h-[44px] sm:min-h-[36px] px-3 text-xs font-bold text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white cursor-pointer rounded-lg hover:bg-slate-50 dark:hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
               >
                 Close
               </button>
@@ -2579,7 +2617,7 @@ export function PdfStudio({
                     ? "Document Modified After Signing"
                     : "Signature Authenticity Verified"}
                 </h4>
-                <p className="text-[10.5px] text-gray-500 dark:text-zinc-400 leading-normal">
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-normal">
                   {signatures[0]?.isTampered ? (
                     <>
                       The computed ByteRange cryptographic digest does <strong>not match</strong> the embedded signature hash. This document may have been altered since it was signed.
@@ -2596,7 +2634,7 @@ export function PdfStudio({
 
             {/* Dynamic Certifying Authority Identifier */}
             <div className="bg-slate-50 dark:bg-zinc-950 rounded-xl p-3 border border-gray-100 dark:border-zinc-800 text-xs space-y-1">
-              <span className="text-[9px] text-gray-400 uppercase font-extrabold block">Certifying Authority (CA) Link</span>
+              <span className="text-[11px] text-slate-600 dark:text-slate-300 uppercase font-extrabold block">Certifying Authority (CA) Link</span>
               <p className="font-bold text-gray-800 dark:text-zinc-200">
                 {(() => {
                   const issuer = signatures[0]?.certificate?.issuer || "";
@@ -2610,7 +2648,7 @@ export function PdfStudio({
                   return "India Controller of Certifying Authorities (CCA) Trusted Chain";
                 })()}
               </p>
-              <div className="text-[10px] text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5 font-mono pt-0.5">
+              <div className="text-[11px] text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5 font-mono pt-0.5">
                 <CheckCircle className="w-3 h-3 shrink-0" />
                 <span>Status: CCA Root Store Certified Trust Link Active</span>
               </div>
@@ -2622,36 +2660,36 @@ export function PdfStudio({
                 Cryptographic X.509 Certificate Metadata
               </span>
               
-              <div className="grid grid-cols-2 gap-2 text-[10.5px]">
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
                 <div className="p-2.5 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl">
-                  <span className="text-slate-500 dark:text-zinc-400 text-[10px] block font-semibold">Signer Name / धारक</span>
+                  <span className="text-slate-500 dark:text-zinc-400 text-[11px] block font-semibold">Signer Name / धारक</span>
                   <strong className="text-slate-900 dark:text-zinc-200 truncate block font-bold mt-0.5">{signatures[0]?.signerName}</strong>
                 </div>
                 <div className="p-2.5 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl">
-                  <span className="text-slate-500 dark:text-zinc-400 text-[10px] block font-semibold">Signing Time / समय</span>
+                  <span className="text-slate-500 dark:text-zinc-400 text-[11px] block font-semibold">Signing Time / समय</span>
                   <strong className="text-slate-900 dark:text-zinc-200 truncate block font-bold mt-0.5 font-mono tabular-nums">{signatures[0]?.signingTime || "Verified"}</strong>
                 </div>
                 <div className="p-2.5 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl">
-                  <span className="text-slate-500 dark:text-zinc-400 text-[10px] block font-semibold">Hash &amp; Encrypt Algo</span>
+                  <span className="text-slate-500 dark:text-zinc-400 text-[11px] block font-semibold">Hash &amp; Encrypt Algo</span>
                   <strong className="text-slate-900 dark:text-zinc-200 truncate block font-bold mt-0.5">{signatures[0]?.certificate?.algo || "SHA256withRSA"}</strong>
                 </div>
                 <div className="p-2.5 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl">
-                  <span className="text-slate-500 dark:text-zinc-400 text-[10px] block font-semibold">X.509 Serial Number</span>
-                  <strong className="text-slate-900 dark:text-zinc-200 truncate block font-bold mt-0.5 font-mono text-[9px]">{signatures[0]?.certificate?.serialNumber || "N/A"}</strong>
+                  <span className="text-slate-500 dark:text-zinc-400 text-[11px] block font-semibold">X.509 Serial Number</span>
+                  <strong className="text-slate-900 dark:text-zinc-200 truncate block font-bold mt-0.5 font-mono text-[11px]">{signatures[0]?.certificate?.serialNumber || "N/A"}</strong>
                 </div>
               </div>
 
               {/* Certificate issuer detailed block */}
-              <div className="p-3 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl space-y-2 text-[10px] text-slate-600 dark:text-zinc-400 leading-relaxed font-mono">
+              <div className="p-3 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl space-y-2 text-[11px] text-slate-600 dark:text-zinc-400 leading-relaxed font-mono">
                 <p className="truncate"><strong className="text-gray-700 dark:text-zinc-300 font-bold font-sans">Subject (DN):</strong> {signatures[0]?.certificate?.subject}</p>
                 <p className="truncate"><strong className="text-gray-700 dark:text-zinc-300 font-bold font-sans">Issuer (DN):</strong> {signatures[0]?.certificate?.issuer}</p>
-                <div className="grid grid-cols-2 gap-2 pt-1 font-sans text-[10px]">
+                <div className="grid grid-cols-2 gap-2 pt-1 font-sans text-[11px]">
                   <div>
-                    <span className="text-[8.5px] text-gray-400 font-bold block uppercase">Valid From</span>
+                    <span className="text-[11px] text-slate-600 dark:text-slate-300 font-bold block uppercase">Valid From</span>
                     <span className="text-gray-700 dark:text-zinc-300 font-semibold">{signatures[0]?.certificate?.validFrom}</span>
                   </div>
                   <div>
-                    <span className="text-[8.5px] text-gray-400 font-bold block uppercase">Valid Until</span>
+                    <span className="text-[11px] text-slate-600 dark:text-slate-300 font-bold block uppercase">Valid Until</span>
                     <span className="text-gray-700 dark:text-zinc-300 font-semibold">{signatures[0]?.certificate?.validTo}</span>
                   </div>
                 </div>
@@ -2660,7 +2698,7 @@ export function PdfStudio({
 
             {/* Real Cryptographic Digest Comparison */}
             {signatures[0]?.computedDigestHex && (
-              <div className="p-3 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl space-y-1.5 text-[10px] font-mono">
+              <div className="p-3 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl space-y-1.5 text-[11px] font-mono">
                 <div className="flex items-center justify-between font-sans">
                   <span className="font-bold text-slate-700 dark:text-zinc-300">
                     ByteRange Digest ({signatures[0].hashAlgorithm})
@@ -2681,26 +2719,26 @@ export function PdfStudio({
             )}
 
             {/* Integrity checks checklist */}
-            <div className="border-t border-gray-100 dark:border-zinc-800 pt-3 space-y-2 text-[10.5px]">
-              <span className="text-[10px] text-gray-400 uppercase font-bold block">Digital Signature Integrity Audits</span>
+            <div className="border-t border-gray-100 dark:border-zinc-800 pt-3 space-y-2 text-[11px]">
+              <span className="text-[11px] text-gray-400 uppercase font-bold block">Digital Signature Integrity Audits</span>
               <div className="grid grid-cols-3 gap-2">
-                <div className="border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/50 dark:bg-emerald-950/20 rounded-xl p-2 text-center text-[10px]">
+                <div className="border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/50 dark:bg-emerald-950/20 rounded-xl p-2 text-center text-[11px]">
                   <span className="text-emerald-700 dark:text-emerald-400 font-bold block">
                     {signatures[0]?.isTampered ? "Modified" : "Untampered"}
                   </span>
-                  <span className="text-[9px] text-slate-500">
+                  <span className="text-[11px] text-slate-600 dark:text-slate-300">
                     {signatures[0]?.digestVerified ? "Hash matched" : "ByteRange checked"}
                   </span>
                 </div>
-                <div className="border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/50 dark:bg-emerald-950/20 rounded-xl p-2 text-center text-[10px]">
+                <div className="border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/50 dark:bg-emerald-950/20 rounded-xl p-2 text-center text-[11px]">
                   <span className="text-emerald-700 dark:text-emerald-400 font-bold block">
                     {signatures[0]?.byteRangeCoversFile ? "Full File" : "Partial"}
                   </span>
-                  <span className="text-[9px] text-slate-500">ByteRange scope</span>
+                  <span className="text-[11px] text-slate-600 dark:text-slate-300">ByteRange scope</span>
                 </div>
-                <div className="border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/50 dark:bg-emerald-950/20 rounded-xl p-2 text-center text-[10px]">
+                <div className="border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/50 dark:bg-emerald-950/20 rounded-xl p-2 text-center text-[11px]">
                   <span className="text-emerald-700 dark:text-emerald-400 font-bold block">X.509 Cert</span>
-                  <span className="text-[9px] text-slate-500">
+                  <span className="text-[11px] text-slate-600 dark:text-slate-300">
                     {signatures[0]?.certChain.length || 1} cert(s) parsed
                   </span>
                 </div>
@@ -2712,14 +2750,12 @@ export function PdfStudio({
               <button
                 type="button"
                 onClick={() => setShowTrustReportModal(false)}
-                className="py-2 px-5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer"
+                className="min-h-[44px] sm:min-h-[38px] py-2 px-5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-900"
               >
                 Close Report
               </button>
             </div>
-          </div>
-        </div>
-      )}
+      </Modal>
 
       {/* E-AADHAAR PVC SMART CARD MAKER MODAL */}
       {showAadhaarCardMaker && pdfDoc && (

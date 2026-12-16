@@ -218,7 +218,7 @@ export const PhotoMetadataPanel: React.FC<PhotoMetadataPanelProps> = ({
               style={{ width: `${dpiBarPct}%` }}
             />
           </div>
-          <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-zinc-400 font-mono tabular-nums">
+          <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400 font-mono tabular-nums">
             <span>Target: {activeSizeLabel}</span>
             <span>
               {metadata.width}×{metadata.height} px
@@ -229,7 +229,7 @@ export const PhotoMetadataPanel: React.FC<PhotoMetadataPanelProps> = ({
         {/* Low / Medium Advisory + Optimal Print Size */}
         <div className="text-[11px] leading-snug text-slate-700 dark:text-zinc-300 space-y-1.5">
           <p>{quality.summary}</p>
-          <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/60 dark:border-zinc-800/80 text-[10px]">
+          <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/60 dark:border-zinc-800/80 text-[11px]">
             <span className="text-slate-500 dark:text-zinc-400">Optimal sharp size:</span>
             <span className="font-mono tabular-nums font-semibold text-slate-800 dark:text-zinc-200">
               up to {quality.optimal300WidthMm}×{quality.optimal300HeightMm} mm
@@ -258,7 +258,7 @@ export const PhotoMetadataPanel: React.FC<PhotoMetadataPanelProps> = ({
           <button
             type="button"
             onClick={() => setDetailsExpanded((prev) => !prev)}
-            className="w-full flex items-center justify-between text-[10px] font-semibold text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 cursor-pointer py-0.5"
+            className="w-full flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 cursor-pointer py-0.5"
           >
             <span className="flex items-center gap-1">
               <Info className="w-3 h-3" />
@@ -270,7 +270,7 @@ export const PhotoMetadataPanel: React.FC<PhotoMetadataPanelProps> = ({
           </button>
 
           {detailsExpanded && (
-            <div className="mt-2 pt-2 border-t border-slate-200/60 dark:border-zinc-800/80 space-y-1.5 text-[10px]">
+            <div className="mt-2 pt-2 border-t border-slate-200/60 dark:border-zinc-800/80 space-y-1.5 text-[11px]">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-500 dark:text-zinc-400">Camera</span>
                 <span
@@ -329,7 +329,7 @@ export const PhotoMetadataPanel: React.FC<PhotoMetadataPanelProps> = ({
                 </div>
               )}
               {metadata.missingExifReason && (
-                <p className="text-[10px] text-slate-500 dark:text-zinc-400 pt-1 leading-snug">
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400 pt-1 leading-snug">
                   {metadata.missingExifReason}
                 </p>
               )}
@@ -384,7 +384,7 @@ export const PhotoMetadataPanel: React.FC<PhotoMetadataPanelProps> = ({
                 <h3 className="text-xs font-bold text-slate-900 dark:text-zinc-100 truncate">
                   {metadata.fileName}
                 </h3>
-                <p className="text-[10px] text-slate-500 dark:text-zinc-400 font-mono tabular-nums">
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400 font-mono tabular-nums">
                   {metadata.formatLabel} · {metadata.fileSizeFormatted} · {metadata.aspectRatioLabel}
                 </p>
               </div>
@@ -420,7 +420,7 @@ export const PhotoMetadataPanel: React.FC<PhotoMetadataPanelProps> = ({
                     style={{ width: `${dpiBarPct}%` }}
                   />
                 </div>
-                <div className="flex items-center justify-between text-[9px] font-mono tabular-nums text-slate-500 dark:text-zinc-400">
+                <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-500 dark:text-zinc-400">
                   <span>Low &lt;150</span>
                   <span>Medium 150–249</span>
                   <span>High 250+</span>
@@ -432,7 +432,7 @@ export const PhotoMetadataPanel: React.FC<PhotoMetadataPanelProps> = ({
                 <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/60 dark:border-zinc-800/80">
                   <label
                     htmlFor="meta-print-size-select"
-                    className="text-[10px] font-semibold text-slate-600 dark:text-zinc-400 whitespace-nowrap"
+                    className="text-[11px] font-semibold text-slate-600 dark:text-zinc-400 whitespace-nowrap"
                   >
                     Print Size:
                   </label>
@@ -453,7 +453,7 @@ export const PhotoMetadataPanel: React.FC<PhotoMetadataPanelProps> = ({
                   </select>
                 </div>
               ) : (
-                <div className="flex items-center justify-between text-[10px] pt-1 border-t border-slate-200/60 dark:border-zinc-800/80">
+                <div className="flex items-center justify-between text-[11px] pt-1 border-t border-slate-200/60 dark:border-zinc-800/80">
                   <span className="text-slate-500 dark:text-zinc-400">Intended Print Size</span>
                   <span className="font-mono tabular-nums font-semibold text-slate-800 dark:text-zinc-200">
                     {activeSizeLabel}
@@ -476,7 +476,7 @@ export const PhotoMetadataPanel: React.FC<PhotoMetadataPanelProps> = ({
                     up to {quality.optimal300WidthMm}×{quality.optimal300HeightMm} mm
                   </span>
                 </div>
-                <div className="text-[10px] text-slate-500 dark:text-zinc-400 font-mono tabular-nums">
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400 font-mono tabular-nums">
                   Sharp 300 DPI limit · Acceptable 200 DPI up to {quality.optimal200WidthMm}×
                   {quality.optimal200HeightMm} mm
                 </div>
@@ -488,7 +488,7 @@ export const PhotoMetadataPanel: React.FC<PhotoMetadataPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => setSelectedGeneralPreset(quality.suggestedGeneralPreset!)}
-                      className="mt-1 w-full py-1 px-2 rounded-md bg-amber-700 hover:bg-amber-800 text-white text-[10px] font-semibold transition-colors cursor-pointer"
+                      className="mt-1 w-full py-1 px-2 rounded-md bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-semibold transition-colors cursor-pointer"
                     >
                       Check Recommended: {quality.suggestedGeneralPreset.label}
                     </button>
@@ -516,13 +516,13 @@ export const PhotoMetadataPanel: React.FC<PhotoMetadataPanelProps> = ({
 
             {/* Clean 2-Column EXIF & File Specification Grid */}
             <div className="space-y-1.5">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
                 Extracted Image Metadata (Read-Only)
               </div>
 
               <div className="grid grid-cols-2 gap-1.5">
                 <div className="p-2 rounded-lg border border-slate-200/80 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-950/60">
-                  <div className="text-[10px] text-slate-500 dark:text-zinc-400 flex items-center gap-1">
+                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 flex items-center gap-1">
                     <Camera className="w-3 h-3 shrink-0" />
                     <span>Camera Model</span>
                   </div>
@@ -539,7 +539,7 @@ export const PhotoMetadataPanel: React.FC<PhotoMetadataPanelProps> = ({
                 </div>
 
                 <div className="p-2 rounded-lg border border-slate-200/80 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-950/60">
-                  <div className="text-[10px] text-slate-500 dark:text-zinc-400 flex items-center gap-1">
+                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 flex items-center gap-1">
                     <Calendar className="w-3 h-3 shrink-0" />
                     <span>Date Taken</span>
                   </div>
@@ -556,33 +556,33 @@ export const PhotoMetadataPanel: React.FC<PhotoMetadataPanelProps> = ({
                 </div>
 
                 <div className="p-2 rounded-lg border border-slate-200/80 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-950/60">
-                  <div className="text-[10px] text-slate-500 dark:text-zinc-400 flex items-center gap-1">
+                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 flex items-center gap-1">
                     <Maximize2 className="w-3 h-3 shrink-0" />
                     <span>Dimensions</span>
                   </div>
                   <div className="mt-0.5 text-[11px] font-mono tabular-nums font-semibold text-slate-900 dark:text-zinc-100">
                     {metadata.width} × {metadata.height} px
                   </div>
-                  <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-zinc-400">
+                  <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-zinc-400">
                     {metadata.megapixels} MP
                   </div>
                 </div>
 
                 <div className="p-2 rounded-lg border border-slate-200/80 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-950/60">
-                  <div className="text-[10px] text-slate-500 dark:text-zinc-400 flex items-center gap-1">
+                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 flex items-center gap-1">
                     <Printer className="w-3 h-3 shrink-0" />
                     <span>Effective Print Res</span>
                   </div>
                   <div className={`mt-0.5 text-[11px] font-mono tabular-nums font-bold ${style.text}`}>
                     {quality.effectiveDpi} DPI
                   </div>
-                  <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-zinc-400">
+                  <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-zinc-400">
                     {quality.effectivePxW}×{quality.effectivePxH} crop px
                   </div>
                 </div>
 
                 <div className="p-2 rounded-lg border border-slate-200/80 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-950/60">
-                  <div className="text-[10px] text-slate-500 dark:text-zinc-400 flex items-center gap-1">
+                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 flex items-center gap-1">
                     <Info className="w-3 h-3 shrink-0" />
                     <span>File DPI (Header)</span>
                   </div>
@@ -598,21 +598,21 @@ export const PhotoMetadataPanel: React.FC<PhotoMetadataPanelProps> = ({
                 </div>
 
                 <div className="p-2 rounded-lg border border-slate-200/80 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-950/60">
-                  <div className="text-[10px] text-slate-500 dark:text-zinc-400 flex items-center gap-1">
+                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 flex items-center gap-1">
                     <HardDrive className="w-3 h-3 shrink-0" />
                     <span>File Size</span>
                   </div>
                   <div className="mt-0.5 text-[11px] font-mono tabular-nums font-semibold text-slate-900 dark:text-zinc-100">
                     {metadata.fileSizeFormatted}
                   </div>
-                  <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-zinc-400">
+                  <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-zinc-400">
                     {metadata.formatLabel} · Original intact
                   </div>
                 </div>
               </div>
 
               {metadata.exposureSummary && (
-                <div className="px-2.5 py-1.5 rounded-lg border border-slate-200/70 dark:border-zinc-800 bg-slate-50/50 dark:bg-zinc-950/40 flex items-center justify-between text-[10px]">
+                <div className="px-2.5 py-1.5 rounded-lg border border-slate-200/70 dark:border-zinc-800 bg-slate-50/50 dark:bg-zinc-950/40 flex items-center justify-between text-[11px]">
                   <span className="text-slate-500 dark:text-zinc-400 font-medium">
                     Capture Exposure
                   </span>
@@ -623,7 +623,7 @@ export const PhotoMetadataPanel: React.FC<PhotoMetadataPanelProps> = ({
               )}
 
               {metadata.missingExifReason && (
-                <div className="px-2.5 py-1.5 rounded-lg bg-slate-100/70 dark:bg-zinc-800/50 text-[10px] text-slate-600 dark:text-zinc-400 leading-snug flex items-start gap-1.5">
+                <div className="px-2.5 py-1.5 rounded-lg bg-slate-100/70 dark:bg-zinc-800/50 text-[11px] text-slate-600 dark:text-zinc-400 leading-snug flex items-start gap-1.5">
                   <Info className="w-3 h-3 shrink-0 mt-0.5 text-slate-400" />
                   <span>{metadata.missingExifReason}</span>
                 </div>

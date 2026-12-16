@@ -192,7 +192,7 @@ export function BackgroundControlsPanel({
                             <button
                               type="button"
                               onClick={resetBgEdits}
-                              className="text-[10px] font-semibold text-slate-500 hover:text-amber-600 dark:text-zinc-400 dark:hover:text-amber-400 flex items-center gap-1 cursor-pointer transition-colors"
+                              className="text-[11px] font-semibold text-slate-500 hover:text-amber-600 dark:text-zinc-400 dark:hover:text-amber-400 flex items-center gap-1 cursor-pointer transition-colors"
                               title="Restore original photo background"
                             >
                               <RotateCcw className="w-2.5 h-2.5" /> Reset BG
@@ -213,7 +213,7 @@ export function BackgroundControlsPanel({
                                   setBgColorDropdownOpen(false);
                                 }}
                                 title={col.label}
-                                className={`py-1.5 px-1 rounded-lg border text-[10px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                                className={`py-1.5 px-1 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
                                   active
                                     ? "border-amber-600 text-amber-700 dark:text-amber-400 bg-amber-50/70 dark:bg-amber-950/30"
                                     : "border-slate-200 dark:border-zinc-800 bg-slate-50/40 dark:bg-zinc-950 text-slate-700 dark:text-zinc-300 hover:border-slate-300 dark:hover:border-zinc-700"
@@ -246,7 +246,7 @@ export function BackgroundControlsPanel({
                             type="button"
                             onClick={() => setBgColorDropdownOpen((prev) => !prev)}
                             title="More background colors & custom color picker"
-                            className={`py-1.5 px-1 rounded-lg border text-[10px] font-semibold flex items-center justify-center gap-0.5 transition-colors cursor-pointer whitespace-nowrap ${
+                            className={`py-1.5 px-1 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-0.5 transition-colors cursor-pointer whitespace-nowrap ${
                               isExtraOrCustomActive || bgColorDropdownOpen
                                 ? "border-amber-600 text-amber-700 dark:text-amber-400 bg-amber-50/70 dark:bg-amber-950/30"
                                 : "border-slate-200 dark:border-zinc-800 bg-slate-50/40 dark:bg-zinc-950 text-slate-700 dark:text-zinc-300 hover:border-slate-300 dark:hover:border-zinc-700"
@@ -335,7 +335,7 @@ export function BackgroundControlsPanel({
                                 Custom Color / मनपसंद रंग:
                               </span>
                               <span className="flex items-center gap-1.5">
-                                <span className="font-mono text-[10px] uppercase text-slate-500 dark:text-zinc-400">
+                                <span className="font-mono text-[11px] uppercase text-slate-500 dark:text-zinc-400">
                                   {backgroundColor === "transparent" ? "TRANSP" : backgroundColor}
                                 </span>
                                 <input
@@ -393,7 +393,7 @@ export function BackgroundControlsPanel({
                             onClick={togglePreviewMatte}
                             aria-pressed={previewMatte}
                             title="Display subject in high-contrast black & white alpha matte for precise edge touch-ups (Shortcut: M)"
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                               previewMatte
                                 ? "bg-zinc-900 border-zinc-900 text-white dark:bg-zinc-100 dark:border-zinc-100 dark:text-zinc-950 shadow-xs"
                                 : "bg-white hover:bg-slate-100 border-slate-200 text-slate-700 dark:bg-zinc-950 dark:hover:bg-zinc-800 dark:border-zinc-700 dark:text-zinc-300"
@@ -439,7 +439,7 @@ export function BackgroundControlsPanel({
                       {/* 4. Compact 1-Row Face Shield Bar */}
                       <div className="p-2 rounded-xl bg-slate-50/70 dark:bg-zinc-950 border border-slate-200/80 dark:border-zinc-800 space-y-1.5">
                         <div className="flex items-center justify-between">
-                          <span className="text-[10px] font-semibold text-slate-600 dark:text-zinc-400 flex items-center gap-1">
+                          <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-400 flex items-center gap-1">
                             <Shield className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
                             Face Shield (चेहरा सुरक्षित करें)
                           </span>
@@ -449,7 +449,7 @@ export function BackgroundControlsPanel({
                               setShowShieldOverlay((prev) => !prev);
                               setTimeout(renderEditorCanvas, 10);
                             }}
-                            className={`text-[10px] font-semibold flex items-center gap-1 px-1.5 py-0.5 rounded cursor-pointer transition-colors ${
+                            className={`text-[11px] font-semibold flex items-center gap-1 px-1.5 py-0.5 rounded cursor-pointer transition-colors ${
                               showShieldOverlay
                                 ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400"
                                 : "text-slate-500 hover:text-slate-700 dark:text-zinc-400 dark:hover:text-zinc-200"
@@ -464,7 +464,7 @@ export function BackgroundControlsPanel({
                           <button
                             type="button"
                             onClick={runAutoProtectSubject}
-                            className="py-1 px-1.5 rounded-md border border-emerald-300/70 dark:border-emerald-800/70 bg-emerald-50/60 hover:bg-emerald-100/70 dark:bg-emerald-950/30 dark:hover:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 text-[10px] font-semibold cursor-pointer transition-colors whitespace-nowrap"
+                            className="py-1 px-1.5 rounded-md border border-emerald-300/70 dark:border-emerald-800/70 bg-emerald-50/60 hover:bg-emerald-100/70 dark:bg-emerald-950/30 dark:hover:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap"
                           >
                             Auto Shield
                           </button>
@@ -475,9 +475,9 @@ export function BackgroundControlsPanel({
                               setIsBgRemoved(true);
                               setBgTool("brush-protect");
                             }}
-                            className={`py-1 px-1.5 rounded-md border text-[10px] font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+                            className={`py-1 px-1.5 rounded-md border text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap ${
                               bgMethod === "canvas" && bgTool === "brush-protect"
-                                ? "bg-emerald-600 border-emerald-600 text-white"
+                                ? "bg-emerald-700 border-emerald-700 text-white"
                                 : "border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-300 hover:border-slate-300"
                             }`}
                           >
@@ -490,7 +490,7 @@ export function BackgroundControlsPanel({
                               setIsBgRemoved(true);
                               setBgTool("brush-unprotect");
                             }}
-                            className={`py-1 px-1.5 rounded-md border text-[10px] font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+                            className={`py-1 px-1.5 rounded-md border text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap ${
                               bgMethod === "canvas" && bgTool === "brush-unprotect"
                                 ? "bg-red-600 border-red-600 text-white"
                                 : "border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-300 hover:border-slate-300"
@@ -587,7 +587,7 @@ export function BackgroundControlsPanel({
                               </span>
                             </span>
                             <label
-                              className="flex items-center gap-1 text-[10px] font-semibold text-slate-600 dark:text-zinc-300 cursor-pointer select-none whitespace-nowrap"
+                              className="flex items-center gap-1 text-[11px] font-semibold text-slate-600 dark:text-zinc-300 cursor-pointer select-none whitespace-nowrap"
                               title="Add subtle DSLR studio backdrop depth shadow behind subject"
                             >
                               <input
@@ -687,7 +687,7 @@ export function BackgroundControlsPanel({
                             <button
                               type="button"
                               onClick={runCleanScanBorders}
-                              className="px-2 py-0.5 rounded-md bg-sky-700 hover:bg-sky-600 text-white text-[10px] font-semibold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+                              className="px-2 py-0.5 rounded-md bg-sky-700 hover:bg-sky-600 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
                             >
                               <Scissors className="w-2.5 h-2.5" /> Clean Lines
                             </button>
@@ -733,7 +733,7 @@ export function BackgroundControlsPanel({
                               <span className="block text-[11px] font-semibold text-amber-900 dark:text-amber-200">
                                 Need formal attire? Use the AI suit preset
                               </span>
-                              <span className="block text-[10px] leading-snug text-amber-800 dark:text-amber-300">
+                              <span className="block text-[11px] leading-snug text-amber-800 dark:text-amber-300">
                                 Opens AI Image Studio with this photo → “Formal Blazer &amp; Tie”. Needs an internet connection.
                               </span>
                             </span>
@@ -744,14 +744,14 @@ export function BackgroundControlsPanel({
                       {aiFallbackNotice?.kind === "bg" && (
                         <div
                           role="status"
-                          className="studio-enter p-2.5 pr-7 relative bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800/60 rounded-lg text-[10px] text-amber-900 dark:text-amber-200 font-medium leading-snug space-y-1.5"
+                          className="studio-enter p-2.5 pr-7 relative bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800/60 rounded-lg text-[11px] text-amber-900 dark:text-amber-200 font-medium leading-snug space-y-1.5"
                         >
                           <p>{aiFallbackNotice.message}</p>
                           <button
                             type="button"
                             disabled={isAiLoading}
                             onClick={handleAiBackgroundRemove}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-[10px] font-bold cursor-pointer transition-colors"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer transition-colors"
                           >
                             <RotateCcw className="w-2.5 h-2.5" />
                             Retry AI
@@ -769,13 +769,13 @@ export function BackgroundControlsPanel({
                       )}
 
                       {aiError && (
-                        <div className="studio-enter p-2 pr-6 relative bg-red-50 dark:bg-red-950/25 border border-red-200 dark:border-red-900/40 rounded-lg text-[10px] text-red-600 dark:text-red-400 font-medium leading-snug space-y-1.5">
+                        <div className="studio-enter p-2 pr-6 relative bg-red-50 dark:bg-red-950/25 border border-red-200 dark:border-red-900/40 rounded-lg text-[11px] text-red-600 dark:text-red-400 font-medium leading-snug space-y-1.5">
                           <p>{aiError}</p>
                           <button
                             type="button"
                             disabled={isAiLoading}
                             onClick={handleAiBackgroundRemove}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-[10px] font-bold cursor-pointer transition-colors"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer transition-colors"
                           >
                             <RotateCcw className="w-2.5 h-2.5" />
                             Retry AI

@@ -84,13 +84,13 @@ export const PrinterCalibrationControl: React.FC<PrinterCalibrationControlProps>
             <button
               type="button"
               onClick={resetActiveProfile}
-              className="text-[10.5px] font-semibold text-slate-500 hover:text-amber-600 flex items-center gap-1 cursor-pointer"
+              className="text-[11px] font-semibold text-slate-500 hover:text-amber-600 flex items-center gap-1 cursor-pointer"
             >
               <RotateCcw className="w-3 h-3" /> Reset 0
             </button>
           </div>
 
-          <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 leading-snug">
+          <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">
             Fix 1–3 mm tray shift or 1–2% print shrink on your printer. Saved automatically per printer profile.
           </p>
 

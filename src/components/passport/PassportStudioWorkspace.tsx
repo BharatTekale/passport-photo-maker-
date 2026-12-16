@@ -215,7 +215,9 @@ export function PassportStudioWorkspace(props: Controller) {
 
   return (
       <main
-        className={`flex-1 w-full mx-auto flex flex-col ${
+        id="studio-main-content"
+        tabIndex={-1}
+        className={`flex-1 w-full mx-auto flex flex-col outline-none ${
           isCompactStudioActive
             ? "max-w-[1440px] px-1.5 sm:px-4 py-1.5 md:py-2 min-h-0 overflow-hidden"
             : activeApp === "home"

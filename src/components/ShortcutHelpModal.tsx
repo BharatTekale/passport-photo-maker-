@@ -3,8 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect } from "react";
+import React from "react";
 import { X, Keyboard } from "lucide-react";
+import { Modal } from "./ui/Modal";
 
 interface ShortcutHelpModalProps {
   open?: boolean;
@@ -24,74 +25,62 @@ const SHORTCUT_ROWS: Array<{ keys: string; action: string; scope: string }> = [
 ];
 
 export const ShortcutHelpModal: React.FC<ShortcutHelpModalProps> = ({ open = true, onClose }) => {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
-
-  if (!open) return null;
-
   return (
-    <div
-      className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4"
-      onClick={onClose}
+    <Modal
+      open={open}
+      onClose={onClose}
+      labelledBy="shortcut-help-title"
+      initialFocus="panel"
+      overlayClassName="items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs"
+      panelClassName="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-900"
     >
-      <div
-        className="w-full max-w-md bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl shadow-2xl overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="px-4 py-3 border-b border-slate-100 dark:border-zinc-800 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-amber-700 text-white">
-              <Keyboard className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold text-slate-900 dark:text-zinc-100">
-                Operator Keyboard Shortcuts
-              </h3>
-              <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                Fast keyboard workflow for studio &amp; CSC counters
-              </p>
-            </div>
+      <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 dark:border-zinc-800">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="rounded-lg bg-amber-700 p-1.5 text-white" aria-hidden="true">
+            <Keyboard className="h-4 w-4" />
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close shortcuts dialog"
-            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="min-w-0">
+            <h2 id="shortcut-help-title" className="text-sm font-bold text-slate-900 dark:text-zinc-100">
+              Operator Keyboard Shortcuts
+            </h2>
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+              Fast keyboard workflow for studio &amp; CSC counters
+            </p>
+          </div>
         </div>
-
-        <div className="p-4 divide-y divide-slate-100 dark:divide-zinc-800 text-xs">
-          {SHORTCUT_ROWS.map((row) => (
-            <div key={row.keys} className="py-2.5 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="font-semibold text-slate-800 dark:text-zinc-100">{row.action}</div>
-                <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">{row.scope}</div>
-              </div>
-              <kbd className="px-2 py-1 rounded-md border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 font-mono text-[11px] font-bold text-slate-700 dark:text-zinc-200 whitespace-nowrap shrink-0">
-                {row.keys}
-              </kbd>
-            </div>
-          ))}
-        </div>
-
-        <div className="px-4 py-2.5 border-t border-slate-100 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-950/50 flex justify-end">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-3.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold cursor-pointer transition-colors"
-          >
-            Got it
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close shortcuts dialog"
+          className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:hover:bg-zinc-800 dark:focus-visible:ring-offset-zinc-900"
+        >
+          <X className="h-4 w-4" />
+        </button>
       </div>
-    </div>
+
+      <div className="max-h-[60dvh] divide-y divide-slate-100 overflow-y-auto p-4 text-xs dark:divide-zinc-800">
+        {SHORTCUT_ROWS.map((row) => (
+          <div key={row.keys} className="flex items-center justify-between gap-3 py-2.5">
+            <div className="min-w-0">
+              <div className="font-semibold text-slate-800 dark:text-zinc-100">{row.action}</div>
+              <div className="text-[11px] text-slate-500 dark:text-zinc-400">{row.scope}</div>
+            </div>
+            <kbd className="shrink-0 whitespace-nowrap rounded-md border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[11px] font-bold text-slate-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200">
+              {row.keys}
+            </kbd>
+          </div>
+        ))}
+      </div>
+
+      <div className="flex justify-end border-t border-slate-100 bg-slate-50/70 px-4 py-2.5 dark:border-zinc-800 dark:bg-zinc-950/50">
+        <button
+          type="button"
+          onClick={onClose}
+          className="min-h-[44px] cursor-pointer rounded-lg bg-amber-700 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-amber-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 sm:min-h-[36px] dark:focus-visible:ring-offset-zinc-900"
+        >
+          Got it
+        </button>
+      </div>
+    </Modal>
   );
 };

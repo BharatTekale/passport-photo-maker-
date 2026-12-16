@@ -228,14 +228,9 @@ export function usePassportStudioController() {
         });
     };
     refreshMobileReprints();
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setShowMobileMoreSheet(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
     window.addEventListener(REPRINT_SYNC_EVENT, refreshMobileReprints);
     return () => {
       cancelled = true;
-      window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener(REPRINT_SYNC_EVENT, refreshMobileReprints);
     };
   }, [showMobileMoreSheet]);
@@ -643,8 +638,16 @@ export function usePassportStudioController() {
       });
 
     const reader = new FileReader();
+    const handleReadFailure = () => {
+      setAiError(
+        "Could not read that image file from this device. Please try again or choose a smaller local copy."
+      );
+    };
+    reader.onerror = handleReadFailure;
+    reader.onabort = handleReadFailure;
     reader.onload = (event) => {
       if (event.target?.result) {
+        setAiError(null);
         const resultStr = event.target.result as string;
         if (mode === "append-next") {
           const newId = `photo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -3236,12 +3239,19 @@ export function usePassportStudioController() {
     }
 
     try {
+      const aiImagePayload = getCleanImageForAi(false);
+      if (aiImagePayload.length > 28 * 1024 * 1024) {
+        setAiError(
+          "Image is too large for AI processing (maximum about 21 MB). Use Instant Offline Auto-BG or resize the photo and try again."
+        );
+        return;
+      }
       const response = await fetch("/api/gemini/bg-remove", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
         body: JSON.stringify({
-          image: getCleanImageForAi(false),
+          image: aiImagePayload,
           bgColorName: colorName,
           aspectRatio: getTargetAspectRatio(),
         }),
@@ -3312,12 +3322,19 @@ export function usePassportStudioController() {
     }
 
     try {
+      const aiImagePayload = getCleanImageForAi(true);
+      if (aiImagePayload.length > 28 * 1024 * 1024) {
+        setAiError(
+          "Image is too large for AI processing (maximum about 21 MB). Use Instant Offline HD Enhance or resize the photo and try again."
+        );
+        return;
+      }
       const response = await fetch("/api/gemini/enhance", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
         body: JSON.stringify({
-          image: getCleanImageForAi(true),
+          image: aiImagePayload,
           aspectRatio: getTargetAspectRatio(),
         }),
       });
