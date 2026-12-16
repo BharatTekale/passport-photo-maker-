@@ -66,16 +66,8 @@ export function useSimplePrintStudio() {
   const [nativePrintError, setNativePrintError] = useState<string | null>(null);
   const [printToast, setPrintToast] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    void detectLocalPrintBridge().then((info) => {
-      if (active) setPrintBridge(info);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
+  // Bridge discovery happens lazily when the print dialog opens. Probing loopback on
+  // every mount makes browsers log CORS/PNA errors whenever the local bridge is absent.
   useEffect(() => {
     if (!printToast) return;
     const timer = window.setTimeout(() => setPrintToast(null), 5500);
