@@ -421,7 +421,8 @@ test.describe("P1 audit regressions", () => {
     const toolkit = modeGroup.getByRole("button", { name: /7-in-1 Toolkit/i });
     await expect(toolkit).toHaveAttribute("aria-pressed", "true");
     const size = await boundingSize(toolkit);
-    expect(size.height).toBeGreaterThanOrEqual(44);
+    // getBoundingClientRect can report 43.99999 due to sub-pixel layout; treat that as 44.
+    expect(Math.round(size.height)).toBeGreaterThanOrEqual(44);
     const sign = modeGroup.getByRole("button", { name: /Sign & Verify/i });
     await sign.click();
     await expect(sign).toHaveAttribute("aria-pressed", "true");

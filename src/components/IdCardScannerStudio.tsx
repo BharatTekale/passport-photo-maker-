@@ -16,6 +16,7 @@ import {
   Upload,
   Camera,
   RotateCw,
+  RotateCcw,
   Wand2,
   Printer,
   Download,
@@ -109,6 +110,12 @@ import {
   cropNormalizedBoxToCardCanvas,
   drawPrecisionCardCutMarks,
 } from "../utils/aadhaarAutoCapture";
+import {
+  applyAutoCardCorrectionToCanvas,
+  classifyCardPairFromCanvases,
+  cropCardRegionForEditing,
+  detectCardRegions,
+} from "../utils/idCardScanEngine";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -128,6 +135,8 @@ interface CardSideData {
   filter: ScanFilterPreset;
   brightness: number;
   contrast: number;
+  colorBoost: number;
+  sharpness: number;
 }
 
 type CardTypeTag = IndianCardTypeTag;
@@ -184,6 +193,8 @@ interface SerializedCardSideDraft {
   filter: ScanFilterPreset;
   brightness: number;
   contrast: number;
+  colorBoost?: number;
+  sharpness?: number;
 }
 
 interface SerializedBatchCardDraft {
@@ -523,6 +534,10 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [isImportingFiles, setIsImportingFiles] = useState<boolean>(false);
   const [isAutoCapturingCard, setIsAutoCapturingCard] = useState<boolean>(false);
+  const [autoCorrectCards, setAutoCorrectCards] = useState<boolean>(true);
+  const [autoMatchedBadge, setAutoMatchedBadge] = useState<boolean>(false);
+  const [isIdDropActive, setIsIdDropActive] = useState<boolean>(false);
+  const [isPreviewDragActive, setIsPreviewDragActive] = useState<boolean>(false);
   const [pendingAadhaarPdfBytes, setPendingAadhaarPdfBytes] = useState<Uint8Array | null>(null);
   const [aadhaarPdfPassword, setAadhaarPdfPassword] = useState<string>("");
   const [aadhaarPdfPasswordError, setAadhaarPdfPasswordError] = useState<string | null>(null);
@@ -649,7 +664,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
 
   const cardSideSig = (s: CardSideData | null) =>
     s
-      ? `${s.dataUrl}|${s.rotation}|${s.filter}|${s.brightness}|${s.contrast}|${s.corners
+      ? `${s.dataUrl}|${s.rotation}|${s.filter}|${s.brightness}|${s.contrast}|${s.colorBoost}|${s.sharpness}|${s.corners
           .map((c) => `${c.x.toFixed(3)},${c.y.toFixed(3)}`)
           .join(";")}`
       : "none";
@@ -954,6 +969,8 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
             filter: side.filter,
             brightness: side.brightness,
             contrast: side.contrast,
+            colorBoost: side.colorBoost,
+            sharpness: side.sharpness,
           };
         };
         const serialized: SerializedBatchCardDraft[] = [];
@@ -1048,6 +1065,8 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
             filter: s.filter,
             brightness: s.brightness,
             contrast: s.contrast,
+            colorBoost: s.colorBoost ?? 0,
+            sharpness: s.sharpness ?? 0,
           };
         };
         const restoredPairs: BatchCardPair[] = [];
@@ -1085,19 +1104,119 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
           hMm: CARD_SIZE_PRESETS.find((p) => p.id === sizePresetId)!.hMm,
         };
 
-  const loadSideFromDataUrl = async (side: "front" | "back", srcUrl: string, sourceBlob?: Blob) => {
-    const img = await loadHtmlImage(srcUrl);
-    const detected = detectDocumentQuad(img);
-    const data: CardSideData = {
-      dataUrl: srcUrl,
-      sourceBlob,
-      img,
-      corners: detected,
-      rotation: 0,
-      filter: "smart-card",
+  const CR80_TARGET_ASPECT = 85.6 / 54;
+  const FULL_FRAME_QUAD: QuadCorners = [
+    { x: 0, y: 0 },
+    { x: 1, y: 0 },
+    { x: 1, y: 1 },
+    { x: 0, y: 1 },
+  ];
+
+  /**
+   * Picks the most trustworthy card boundary:
+   * - an already-tight CR80 crop keeps its full frame (no 4% shave),
+   * - normal photos use the proven quad detector,
+   * - if that detector gives up, the engine's detected region is used.
+   */
+  const resolveCardCorners = (img: HTMLImageElement, fallback?: QuadCorners): QuadCorners => {
+    const aspect = img.naturalWidth / Math.max(1, img.naturalHeight);
+    if (Math.abs(aspect - CR80_TARGET_ASPECT) <= 0.16) {
+      return FULL_FRAME_QUAD.map((p) => ({ ...p })) as QuadCorners;
+    }
+    const quad = detectDocumentQuad(img);
+    const isDefault = quad.every(
+      (p, i) =>
+        Math.abs(p.x - DEFAULT_FULL_QUAD[i].x) < 0.002 &&
+        Math.abs(p.y - DEFAULT_FULL_QUAD[i].y) < 0.002
+    );
+    if (isDefault && fallback) {
+      return fallback.map((p) => ({ ...p })) as QuadCorners;
+    }
+    return quad;
+  };
+
+  const buildCardSide = (
+    srcUrl: string,
+    img: HTMLImageElement,
+    sourceBlob: Blob | undefined,
+    corners: QuadCorners
+  ): CardSideData => ({
+    dataUrl: srcUrl,
+    sourceBlob,
+    img,
+    corners: corners.map((p) => ({ ...p })) as QuadCorners,
+    rotation: 0,
+    filter: "smart-card",
+    brightness: 0,
+    contrast: 0,
+    colorBoost: 0,
+    sharpness: 0,
+  });
+
+  /**
+   * Runs the offline auto-correct pass on an already-warped CR80 card canvas.
+   * Called by the live A4 preview and every export so screen and print match.
+   */
+  const correctCardCanvas = useCallback(
+    (
+      canvas: HTMLCanvasElement,
+      side: CardSideData,
+      options?: { maxDimension?: number }
+    ): HTMLCanvasElement => {
+      const colorBoost = side.colorBoost ?? 0;
+      const sharpness = side.sharpness ?? 0;
+      if (!autoCorrectCards && colorBoost === 0 && sharpness === 0) return canvas;
+
+      // Live A4 preview draws the card at ~100 DPI on screen. Capping the
+      // correction pass keeps slider dragging responsive; exports and the
+      // clarity inspector stay at the full 1011 × 638 px (300 DPI).
+      let target = canvas;
+      const maxDimension = options?.maxDimension ?? 0;
+      if (maxDimension > 0 && Math.max(canvas.width, canvas.height) > maxDimension) {
+        const scale = maxDimension / Math.max(canvas.width, canvas.height);
+        target = document.createElement("canvas");
+        target.width = Math.max(1, Math.round(canvas.width * scale));
+        target.height = Math.max(1, Math.round(canvas.height * scale));
+        const targetCtx = target.getContext("2d");
+        if (!targetCtx) return canvas;
+        targetCtx.imageSmoothingEnabled = true;
+        targetCtx.imageSmoothingQuality = "high";
+        targetCtx.drawImage(canvas, 0, 0, target.width, target.height);
+      }
+
+      return applyAutoCardCorrectionToCanvas(target, {
+        autoCorrect: autoCorrectCards,
+        colorBoost,
+        sharpness,
+      });
+    },
+    [autoCorrectCards]
+  );
+
+  /** Small auto-corrected probe used only to decide which side is Front. */
+  const buildClassificationProbe = (card: CardSideData): HTMLCanvasElement => {
+    const probe = warpAndEnhanceDocument(card.img, card.corners, 360, 227, {
+      rotation: card.rotation,
+      filter: "original",
       brightness: 0,
       contrast: 0,
-    };
+    });
+    return applyAutoCardCorrectionToCanvas(probe, { autoCorrect: true });
+  };
+
+  const loadSideFromDataUrl = async (
+    side: "front" | "back",
+    srcUrl: string,
+    sourceBlob?: Blob,
+    cornersOverride?: QuadCorners
+  ) => {
+    const img = await loadHtmlImage(srcUrl);
+    const data = buildCardSide(
+      srcUrl,
+      img,
+      sourceBlob,
+      cornersOverride ?? resolveCardCorners(img)
+    );
     if (side === "front") {
       setFrontCard(data);
       setEditingSide("front");
@@ -1110,6 +1229,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
 
   const handleUploadCardFile = async (side: "front" | "back", file: File | null) => {
     if (!file || !file.type.startsWith("image/")) return;
+    setAutoMatchedBadge(false);
     const objUrl = createManagedObjectUrl(file);
     await loadSideFromDataUrl(side, objUrl, file);
   };
@@ -1120,7 +1240,8 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
    */
   const loadCroppedCanvasIntoSide = async (
     side: "front" | "back",
-    cardCanvas: HTMLCanvasElement
+    cardCanvas: HTMLCanvasElement,
+    cornersOverride?: QuadCorners
   ) => {
     const blob = await new Promise<Blob | null>((res) => cardCanvas.toBlob(res, "image/png"));
     const url = blob ? createManagedObjectUrl(blob) : cardCanvas.toDataURL("image/png");
@@ -1129,11 +1250,15 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
       dataUrl: url,
       sourceBlob: blob || undefined,
       img,
-      corners: DEFAULT_FULL_QUAD.map((p) => ({ ...p })) as QuadCorners,
+      corners: cornersOverride
+        ? cornersOverride.map((p) => ({ ...p })) as QuadCorners
+        : DEFAULT_FULL_QUAD.map((p) => ({ ...p })) as QuadCorners,
       rotation: 0,
       filter: "original",
       brightness: 0,
       contrast: 0,
+      colorBoost: 0,
+      sharpness: 0,
     };
     if (side === "front") {
       setFrontCard(data);
@@ -1198,14 +1323,17 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
   };
 
   /**
-   * 1-Click Auto Front+Back Capture:
-   *  - 1 e-Aadhaar / ID PDF -> auto-detects & crops BOTH Front and Back cards in one click!
-   *  - 2 Photos selected at once -> auto-assigns 1st to Front, 2nd to Back with auto-quad edge crop!
-   *  - 1 Wide Dual-Side photo (aspect >= 1.8) -> auto-splits Left (Front) & Right (Back)!
+   * 1-Click Smart Front+Back Capture:
+   *  - 1 e-Aadhaar / ID PDF -> auto-detects & crops BOTH Front and Back cards.
+   *  - 2 Photos selected at once -> detects card borders, auto-matches Front/Back
+   *    even when the upload order is reversed.
+   *  - 1 combined photo -> finds, splits, straightens and classifies both cards.
+   *  - Only one card found -> fills Front first, then Back.
    */
-  const handleAutoCaptureFrontBack = async (fileList: FileList | null) => {
-    if (!fileList || fileList.length === 0) return;
+  const handleAutoCaptureFrontBack = async (fileList: FileList | File[] | null) => {
+    if (!fileList) return;
     const files = Array.from(fileList);
+    if (files.length === 0) return;
 
     const pdfFile = files.find(
       (f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name)
@@ -1217,49 +1345,147 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
     }
 
     const imageFiles = files.filter((f) => f.type.startsWith("image/"));
-    if (imageFiles.length === 0) return;
+    if (imageFiles.length === 0) {
+      setStatusNotice("Please upload a JPG/PNG/WebP photo or an e-Aadhaar PDF.");
+      return;
+    }
+    const chosen = imageFiles.slice(0, 2);
+    const extraCount = imageFiles.length - chosen.length;
 
     setIsAutoCapturingCard(true);
+    setAutoMatchedBadge(false);
     try {
-      if (imageFiles.length >= 2) {
-        await handleUploadCardFile("front", imageFiles[0]);
-        await handleUploadCardFile("back", imageFiles[1]);
+      if (chosen.length >= 2) {
+        // ---- Two separate photos: detect, straighten and auto-match sides ----
+        const prepared: Array<{
+          file: File;
+          url: string;
+          img: HTMLImageElement;
+          corners: QuadCorners;
+        }> = [];
+        for (const file of chosen) {
+          const url = createManagedObjectUrl(file);
+          try {
+            const img = await loadHtmlImage(url);
+            prepared.push({
+              file,
+              url,
+              img,
+              corners: resolveCardCorners(img),
+            });
+          } catch {
+            revokeManagedObjectUrl(url);
+          }
+        }
+
+        if (prepared.length >= 2) {
+          const verdict = classifyCardPairFromCanvases(
+            buildClassificationProbe(
+              buildCardSide(
+                prepared[0].url,
+                prepared[0].img,
+                prepared[0].file,
+                prepared[0].corners
+              )
+            ),
+            buildClassificationProbe(
+              buildCardSide(
+                prepared[1].url,
+                prepared[1].img,
+                prepared[1].file,
+                prepared[1].corners
+              )
+            )
+          );
+          const ordered = verdict.frontIndex === 0 ? prepared : [prepared[1], prepared[0]];
+          setFrontCard(
+            buildCardSide(ordered[0].url, ordered[0].img, ordered[0].file, ordered[0].corners)
+          );
+          setBackCard(
+            buildCardSide(ordered[1].url, ordered[1].img, ordered[1].file, ordered[1].corners)
+          );
+          setEditingSide("front");
+          setAutoMatchedBadge(true);
+          setStatusNotice(
+            `Detected both cards, auto-matched Front & Back and auto-corrected to 1011 × 638 px (300 DPI).${
+              extraCount > 0 ? ` Only the first 2 of ${imageFiles.length} images were used.` : ""
+            }`
+          );
+          return;
+        }
+
+        if (prepared.length === 1) {
+          const only = prepared[0];
+          const target = !frontCard ? "front" : !backCard ? "back" : "front";
+          await loadSideFromDataUrl(target, only.url, only.file, only.corners);
+          setEditingSide(target);
+          setStatusNotice(
+            `Loaded the detected card as ${target === "front" ? "Front" : "Back"}. Add the other side next.`
+          );
+          return;
+        }
+
+        setStatusNotice("Could not read those images. Please try JPG, PNG or WebP photos.");
+        return;
+      }
+
+      // ---- Single photo / scan: split a combined pair or load one card ----
+      const singleFile = chosen[0];
+      const objUrl = createManagedObjectUrl(singleFile);
+      let img: HTMLImageElement;
+      try {
+        img = await loadHtmlImage(objUrl);
+      } catch {
+        revokeManagedObjectUrl(objUrl);
+        setStatusNotice("Could not read that image. Please try a JPG, PNG or WebP photo.");
+        return;
+      }
+
+      const detection = detectCardRegions(img);
+      if (detection.mode === "two" && detection.regions.length >= 2) {
+        const crops = detection.regions.slice(0, 2).map((region) =>
+          cropCardRegionForEditing(img, region)
+        );
+        const verdict = classifyCardPairFromCanvases(crops[0].canvas, crops[1].canvas);
+        const ordered = verdict.frontIndex === 0 ? crops : [crops[1], crops[0]];
+        await loadCroppedCanvasIntoSide("front", ordered[0].canvas, ordered[0].corners);
+        await loadCroppedCanvasIntoSide("back", ordered[1].canvas, ordered[1].corners);
         setEditingSide("front");
+        setAutoMatchedBadge(true);
+        revokeManagedObjectUrl(objUrl);
         setStatusNotice(
-          "Auto-captured both Front & Back photos with smart corner crop! Ready for PVC A4 print."
+          `Detected both cards in one photo, split them, auto-matched Front & Back and auto-corrected to 1011 × 638 px (300 DPI).${
+            extraCount > 0 ? ` Only the first image was used.` : ""
+          }`
         );
         return;
       }
 
-      // Single image: if wide dual-panel scan (Front + Back side-by-side), split automatically!
-      const singleFile = imageFiles[0];
-      const objUrl = createManagedObjectUrl(singleFile);
-      const img = await loadHtmlImage(objUrl);
-      const ratio = img.naturalWidth / Math.max(1, img.naturalHeight);
-      if (ratio >= 1.85) {
-        const tmp = document.createElement("canvas");
-        tmp.width = img.naturalWidth;
-        tmp.height = img.naturalHeight;
-        const tCtx = tmp.getContext("2d");
-        if (tCtx) {
-          tCtx.drawImage(img, 0, 0);
-          const detected = autoDetectAadhaarCardBounds(tmp);
-          const fCanvas = cropNormalizedBoxToCardCanvas(tmp, detected.front, 1011, 638);
-          const bCanvas = cropNormalizedBoxToCardCanvas(tmp, detected.back, 1011, 638);
-          await loadCroppedCanvasIntoSide("front", fCanvas);
-          await loadCroppedCanvasIntoSide("back", bCanvas);
-          setEditingSide("front");
-          revokeManagedObjectUrl(objUrl);
-          setStatusNotice(
-            "Detected side-by-side Front + Back scan and auto-split both PVC cards!"
-          );
-          return;
-        }
-      }
-      await loadSideFromDataUrl(!frontCard ? "front" : "back", objUrl, singleFile);
+      // Only one card in the frame: fill Front first, then Back.
+      const target = !frontCard ? "front" : !backCard ? "back" : "front";
+      const region = detection.regions[0];
+      await loadSideFromDataUrl(target, objUrl, singleFile, resolveCardCorners(img, region?.corners));
+      setEditingSide(target);
+      setStatusNotice(
+        target === "front"
+          ? "Loaded one card as Front. Add the Back photo, or upload one combined Front+Back photo."
+          : "Loaded one card as Back. Both sides are now ready for the A4 sheet."
+      );
     } finally {
       setIsAutoCapturingCard(false);
     }
+  };
+
+  const uploadIdCardFilesRef = useRef(handleAutoCaptureFrontBack);
+  uploadIdCardFilesRef.current = handleAutoCaptureFrontBack;
+
+  const handleSwapFrontBack = () => {
+    if (!frontCard && !backCard) return;
+    setFrontCard(backCard);
+    setBackCard(frontCard);
+    setEditingSide((prev) => (prev === "front" ? "back" : "front"));
+    setAutoMatchedBadge(false);
+    setStatusNotice("Swapped Front and Back cards. Print sheet preview updated.");
   };
 
   const updateActiveCard = (patch: Partial<CardSideData>) => {
@@ -1337,12 +1563,16 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
 
       const warpSide = (side: CardSideData | null) =>
         side
-          ? warpAndEnhanceDocument(side.img, side.corners, cardW, cardH, {
-              rotation: side.rotation,
-              filter: side.filter,
-              brightness: side.brightness,
-              contrast: side.contrast,
-            })
+          ? correctCardCanvas(
+              warpAndEnhanceDocument(side.img, side.corners, cardW, cardH, {
+                rotation: side.rotation,
+                filter: side.filter,
+                brightness: side.brightness,
+                contrast: side.contrast,
+              }),
+              side,
+              { maxDimension: dpi <= 260 ? 520 : 0 }
+            )
           : null;
 
       const frontFlat = warpSide(frontCard);
@@ -1483,6 +1713,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
       roundedBorder,
       mirrorForPvc,
       idPrintTone,
+      correctCardCanvas,
       printerCalib.offsetXmm,
       printerCalib.offsetYmm,
       printerCalib.scalePct,
@@ -1616,17 +1847,20 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
     const card = side === "front" ? frontCard : backCard;
     if (!card) return;
     const pxPerMm = 300 / 25.4;
-    const flat = warpAndEnhanceDocument(
-      card.img,
-      card.corners,
-      Math.round(activeCardDims.wMm * pxPerMm),
-      Math.round(activeCardDims.hMm * pxPerMm),
-      {
-        rotation: card.rotation,
-        filter: card.filter,
-        brightness: card.brightness,
-        contrast: card.contrast,
-      }
+    const flat = correctCardCanvas(
+      warpAndEnhanceDocument(
+        card.img,
+        card.corners,
+        Math.round(activeCardDims.wMm * pxPerMm),
+        Math.round(activeCardDims.hMm * pxPerMm),
+        {
+          rotation: card.rotation,
+          filter: card.filter,
+          brightness: card.brightness,
+          contrast: card.contrast,
+        }
+      ),
+      card
     );
     flat.toBlob((blob) => {
       if (blob) downloadBlob(blob, `ID_Card_${side.toUpperCase()}_300DPI.png`);
@@ -1964,8 +2198,17 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
 
   // Support Ctrl+V pasting scanned images from Windows Scan / HP Smart / Snipping Tool
   useEffect(() => {
-    if (studioMode !== "doc-scanner") return;
+    if (studioMode !== "doc-scanner" && studioMode !== "id-card") return;
     const handlePaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
       const items = e.clipboardData?.items;
       if (!items) return;
       const imageFiles: File[] = [];
@@ -1978,7 +2221,11 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
       }
       if (imageFiles.length > 0) {
         e.preventDefault();
-        uploadDocFilesRef.current(imageFiles);
+        if (studioMode === "doc-scanner") {
+          uploadDocFilesRef.current(imageFiles);
+        } else {
+          void uploadIdCardFilesRef.current(imageFiles.slice(0, 2));
+        }
       }
     };
     window.addEventListener("paste", handlePaste);
@@ -2779,20 +3026,26 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
     const hPx = Math.round(activeCardDims.hMm * pxPerMm);
     const urls: { front?: string; back?: string } = {};
     if (frontCard) {
-      urls.front = warpAndEnhanceDocument(frontCard.img, frontCard.corners, wPx, hPx, {
-        rotation: frontCard.rotation,
-        filter: frontCard.filter,
-        brightness: frontCard.brightness,
-        contrast: frontCard.contrast,
-      }).toDataURL("image/png");
+      urls.front = correctCardCanvas(
+        warpAndEnhanceDocument(frontCard.img, frontCard.corners, wPx, hPx, {
+          rotation: frontCard.rotation,
+          filter: frontCard.filter,
+          brightness: frontCard.brightness,
+          contrast: frontCard.contrast,
+        }),
+        frontCard
+      ).toDataURL("image/png");
     }
     if (backCard) {
-      urls.back = warpAndEnhanceDocument(backCard.img, backCard.corners, wPx, hPx, {
-        rotation: backCard.rotation,
-        filter: backCard.filter,
-        brightness: backCard.brightness,
-        contrast: backCard.contrast,
-      }).toDataURL("image/png");
+      urls.back = correctCardCanvas(
+        warpAndEnhanceDocument(backCard.img, backCard.corners, wPx, hPx, {
+          rotation: backCard.rotation,
+          filter: backCard.filter,
+          brightness: backCard.brightness,
+          contrast: backCard.contrast,
+        }),
+        backCard
+      ).toDataURL("image/png");
     }
     setIdCardInspectorUrls(urls);
     setIdCardInspectorZoom(side === "both" ? 1.25 : 1.75);
@@ -2910,7 +3163,26 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
 
                 <label
                   data-testid="id-auto-capture-btn"
-                  className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-dashed border-amber-500/70 bg-amber-50/70 dark:bg-amber-950/25 hover:bg-amber-100/70 dark:hover:bg-amber-950/40 text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "copy";
+                    if (!isIdDropActive) setIsIdDropActive(true);
+                  }}
+                  onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                      setIsIdDropActive(false);
+                    }
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setIsIdDropActive(false);
+                    void handleAutoCaptureFrontBack(e.dataTransfer.files);
+                  }}
+                  className={`w-full min-h-[42px] px-3 py-2 rounded-xl border border-dashed flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                    isIdDropActive
+                      ? "border-amber-600 bg-amber-100 ring-2 ring-amber-500/40 dark:bg-amber-950/50"
+                      : "border-amber-500/70 bg-amber-50/70 hover:bg-amber-100/70 dark:bg-amber-950/25 dark:hover:bg-amber-950/40"
+                  } text-amber-900 dark:text-amber-200`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     {isAutoCapturingCard ? (
@@ -2919,13 +3191,13 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                       <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
                     )}
                     <div className="min-w-0">
-                      <span className="block text-xs font-bold leading-tight truncate">
+                      <span className="block text-xs font-bold leading-tight">
                         {isAutoCapturingCard
-                          ? "Auto-Capturing Front & Back..."
-                          : "e-Aadhaar PDF or 2 Photos (Front + Back)"}
+                          ? "Detecting cards & auto-correcting..."
+                          : "Upload 2 Photos (Front + Back) or 1 Combined Photo / PDF"}
                       </span>
                       <span className="block text-[11px] text-amber-700/90 dark:text-amber-300/80 leading-tight truncate">
-                        Auto-crops both sides at exact CR80 + 2px cut marks
+                        Auto-detect, split, straighten &amp; auto-correct both sides
                       </span>
                     </div>
                   </div>
@@ -2934,8 +3206,9 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                   </span>
                   <input
                     type="file"
-                    accept="application/pdf,image/*"
+                    accept="image/*,application/pdf"
                     multiple
+                    disabled={isAutoCapturingCard}
                     onChange={(e) => {
                       void handleAutoCaptureFrontBack(e.target.files);
                       e.target.value = "";
@@ -3005,6 +3278,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                     return (
                       <div
                         key={side}
+                        data-testid={`id-card-${side}-slot`}
                         onClick={() => setEditingSide(side)}
                         className={`cursor-pointer space-y-2 rounded-xl border p-2.5 transition-colors ${
                           isSelected
@@ -3102,6 +3376,57 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                     );
                   })}
                 </div>
+
+                {autoMatchedBadge && (
+                  <div className="flex items-start gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[10.5px] font-semibold leading-snug text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300">
+                    <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>Auto-matched Front &amp; Back • Click ⇄ Swap if needed</span>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={autoCorrectCards}
+                      aria-label="Auto-correct both cards"
+                      onClick={() => setAutoCorrectCards((v) => !v)}
+                      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                        autoCorrectCards
+                          ? "border-emerald-700 bg-emerald-600"
+                          : "border-slate-300 bg-slate-300 dark:border-zinc-600 dark:bg-zinc-700"
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-sm transition-transform ${
+                          autoCorrectCards ? "translate-x-[18px]" : "translate-x-0.5"
+                        }`}
+                      />
+                    </button>
+                    <span className="text-[11px] font-bold text-slate-700 dark:text-zinc-200">
+                      Auto-Correct {autoCorrectCards ? "ON" : "OFF"}
+                    </span>
+                  </div>
+                  <span className="font-mono text-[10px] tabular-nums text-slate-500 dark:text-zinc-400">
+                    300 DPI · 1011×638
+                  </span>
+                </div>
+                <p className="text-[10px] leading-snug text-slate-500 dark:text-zinc-400">
+                  Perspective crop · shadow &amp; white-balance cleanup · adaptive sharpening
+                </p>
+
+                {(frontCard || backCard) && (
+                  <button
+                    type="button"
+                    onClick={handleSwapFrontBack}
+                    aria-label="⇄ Swap Front / Back"
+                    className="w-full min-h-[34px] rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-700 transition-colors hover:border-amber-400 hover:bg-amber-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-amber-700 dark:hover:bg-amber-950/30 flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <span aria-hidden="true">⇄</span>
+                    <span>Swap Front / Back</span>
+                  </button>
+                )}
               </div>
 
               {/* 2. Interactive 4-Corner Auto-Crop & Perspective Flatten */}
@@ -3109,7 +3434,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                 <div className="space-y-2.5 pt-3 border-t border-slate-100 dark:border-zinc-800">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-bold text-slate-700 dark:text-zinc-300 capitalize">
-                      2. {editingSide} Corner Straighten &amp; Scan
+                      2. {editingSide} Edit / Manual Adjust
                     </span>
                     <div className="flex items-center gap-1">
                       <button
@@ -3127,6 +3452,21 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                       <button
                         type="button"
                         onClick={() => {
+                          const nextRot = (activeSideData.rotation + 270) % 360;
+                          updateActiveCard({
+                            rotation: nextRot,
+                            corners: detectDocumentQuad(activeSideData.img, nextRot),
+                          });
+                        }}
+                        className="p-1 rounded-md border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
+                        title="Rotate −90°"
+                        aria-label={`Rotate ${editingSide} card −90 degrees`}
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
                           const nextRot = (activeSideData.rotation + 90) % 360;
                           updateActiveCard({
                             rotation: nextRot,
@@ -3134,24 +3474,10 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                           });
                         }}
                         className="p-1 rounded-md border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
-                        title="Rotate 90°"
+                        title="Rotate +90°"
+                        aria-label={`Rotate ${editingSide} card +90 degrees`}
                       >
                         <RotateCw className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateActiveCard({
-                            corners: DEFAULT_FULL_QUAD,
-                            brightness: 0,
-                            contrast: 0,
-                            filter: "original",
-                          })
-                        }
-                        className="p-1 rounded-md border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
-                        title="Reset corners & filter"
-                      >
-                        <RefreshCcw className="w-3 h-3" />
                       </button>
                     </div>
                   </div>
@@ -3191,6 +3517,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                         min={-35}
                         max={35}
                         value={activeSideData.brightness}
+                        aria-label={`${editingSide} card brightness`}
                         onChange={(e) => updateActiveCard({ brightness: Number(e.target.value) })}
                         className="w-full accent-amber-600"
                       />
@@ -3205,11 +3532,64 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                         min={-30}
                         max={50}
                         value={activeSideData.contrast}
+                        aria-label={`${editingSide} card contrast`}
                         onChange={(e) => updateActiveCard({ contrast: Number(e.target.value) })}
                         className="w-full accent-amber-600"
                       />
                     </div>
+                    <div>
+                      <div className="flex justify-between text-slate-500">
+                        <span className="font-sans">Color Boost</span>
+                        <span>{activeSideData.colorBoost > 0 ? `+${activeSideData.colorBoost}` : activeSideData.colorBoost}</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={-20}
+                        max={60}
+                        value={activeSideData.colorBoost}
+                        aria-label={`${editingSide} card colour boost`}
+                        onChange={(e) => updateActiveCard({ colorBoost: Number(e.target.value) })}
+                        className="w-full accent-amber-600"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex justify-between text-slate-500">
+                        <span className="font-sans">Sharpness</span>
+                        <span>{activeSideData.sharpness}</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={80}
+                        value={activeSideData.sharpness}
+                        aria-label={`${editingSide} card sharpness`}
+                        onChange={(e) => updateActiveCard({ sharpness: Number(e.target.value) })}
+                        className="w-full accent-amber-600"
+                      />
+                    </div>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateActiveCard({
+                        corners: resolveCardCorners(activeSideData.img),
+                        rotation: 0,
+                        filter: "original",
+                        brightness: 0,
+                        contrast: 0,
+                        colorBoost: 0,
+                        sharpness: 0,
+                      });
+                      setStatusNotice(
+                        `Reset ${editingSide} card to the original upload (auto-correct stays as selected).`
+                      );
+                    }}
+                    className="w-full min-h-[32px] rounded-lg border border-slate-200 dark:border-zinc-700 text-[11px] font-semibold text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshCcw className="w-3 h-3" />
+                    <span>Reset to Original</span>
+                  </button>
                 </div>
               ) : (
                 <div className="p-4 rounded-xl bg-slate-50 dark:bg-zinc-950 border border-dashed border-slate-200 dark:border-zinc-800 text-center text-xs text-slate-500 dark:text-zinc-400">
@@ -3556,7 +3936,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                     className="flex min-h-[36px] w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-40 dark:text-zinc-200 dark:hover:bg-zinc-800"
                   >
                     <Download className="h-3.5 w-3.5 text-amber-600" />
-                    <span>A4 Sheet PNG (260 DPI)</span>
+                    <span>A4 Sheet PNG (300 DPI)</span>
                   </button>
                   <button
                     type="button"
@@ -3764,7 +4144,26 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
             </div>
 
             <div
-              className="flex-1 min-h-0 md:min-h-[360px] p-3 sm:p-6 bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] overflow-auto"
+              className={`flex-1 min-h-0 md:min-h-[360px] p-3 sm:p-6 bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] overflow-auto transition-shadow ${
+                isPreviewDragActive ? "ring-2 ring-inset ring-amber-500/80" : ""
+              }`}
+              onDragOver={(e) => {
+                if (!e.dataTransfer.types.includes("Files")) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "copy";
+                if (!isPreviewDragActive) setIsPreviewDragActive(true);
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                  setIsPreviewDragActive(false);
+                }
+              }}
+              onDrop={(e) => {
+                if (e.dataTransfer.files.length === 0) return;
+                e.preventDefault();
+                setIsPreviewDragActive(false);
+                void handleAutoCaptureFrontBack(e.dataTransfer.files);
+              }}
               onWheel={(e) => {
                 if (e.ctrlKey || e.metaKey) {
                   e.preventDefault();
@@ -3776,6 +4175,11 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                 }
               }}
             >
+              {isPreviewDragActive && (
+                <div className="pointer-events-none sticky top-2 z-10 mx-auto mb-2 w-max rounded-full bg-amber-700 px-3 py-1 text-[11px] font-bold text-white shadow-lg">
+                  Drop 1–2 card photos or 1 combined photo / PDF
+                </div>
+              )}
               <div
                 className={
                   idSheetZoom === "fit"
@@ -3786,6 +4190,9 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                 <div className="bg-white shadow-[0_18px_45px_-12px_rgba(15,23,42,0.28)] border border-slate-200 rounded-sm overflow-hidden max-w-full">
                   <canvas
                     ref={sheetPreviewCanvasRef}
+                    data-testid="id-sheet-preview-canvas"
+                    role="img"
+                    aria-label="A4 ID card sheet preview"
                     style={
                       idSheetZoom === "fit"
                         ? undefined
