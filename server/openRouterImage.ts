@@ -17,6 +17,9 @@ export const OPENROUTER_FALLBACK_IMAGE_MODELS = [
   FALLBACK_OPENROUTER_IMAGE_MODEL,
 ] as const;
 
+import dns from "node:dns/promises";
+import net from "node:net";
+
 const MAX_REMOTE_IMAGE_BYTES = 20 * 1024 * 1024; // 20 MB ceiling
 const MODEL_SLUG_RE = /^[a-zA-Z0-9._:/-]{2,120}$/;
 
@@ -172,7 +175,7 @@ export function extractOpenRouterImageFromPayload(payload: unknown): {
           imageUrl = inlineMatch[0].replace(/\s+/g, "");
         }
       }
-      if (contentStr && !contentStr.startsWith("data:image/")) {
+      if (contentStr && !/data:image\/(?:png|jpeg|jpg|webp);base64,/i.test(contentStr)) {
         text = contentStr;
       }
     } else if (Array.isArray(message.content)) {
@@ -302,6 +305,86 @@ function mapOpenRouterHttpError(status: number, upstreamMsg: string, model: stri
   );
 }
 
+function isPublicIpAddress(rawIp: string): boolean {
+  const ip = rawIp.trim().toLowerCase();
+  const family = net.isIP(ip);
+  if (family === 4) {
+    const parts = ip.split(".").map((n) => Number(n));
+    if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+      return false;
+    }
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return false;
+    if (a === 100 && b >= 64 && b <= 127) return false;
+    if (a === 169 && b === 254) return false;
+    if (a === 172 && b >= 16 && b <= 31) return false;
+    if (a === 192 && b === 168) return false;
+    if (a === 192 && b === 0 && (parts[2] === 0 || parts[2] === 2)) return false;
+    if (a === 198 && (b === 18 || b === 19)) return false;
+    if (a === 198 && b === 51 && parts[2] === 100) return false;
+    if (a === 203 && b === 0 && parts[2] === 113) return false;
+    if (a >= 224) return false;
+    return true;
+  }
+  if (family === 6) {
+    if (ip === "::" || ip === "::1") return false;
+    if (ip.startsWith("::ffff:")) return isPublicIpAddress(ip.slice(7));
+    if (ip.startsWith("fc") || ip.startsWith("fd")) return false;
+    if (
+      ip.startsWith("fe8") ||
+      ip.startsWith("fe9") ||
+      ip.startsWith("fea") ||
+      ip.startsWith("feb")
+    ) {
+      return false;
+    }
+    if (ip.startsWith("ff")) return false;
+    if (ip.startsWith("2001:db8:")) return false;
+    return true;
+  }
+  return false;
+}
+
+async function resolvesOnlyToPublicIps(rawUrl: string): Promise<boolean> {
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
+    const records = await dns.lookup(host, { all: true, verbatim: true });
+    if (records.length === 0) return false;
+    return records.every((rec) => isPublicIpAddress(rec.address));
+  } catch {
+    return false;
+  }
+}
+
+async function readResponseBytesWithCap(resp: Response, maxBytes: number): Promise<Buffer | null> {
+  const contentLen = Number(resp.headers.get("content-length") || "0");
+  if (Number.isFinite(contentLen) && contentLen > maxBytes) return null;
+  if (!resp.body) {
+    const buf = Buffer.from(await resp.arrayBuffer());
+    return buf.length <= maxBytes ? buf : null;
+  }
+  const reader = resp.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total);
+}
+
 async function normalizeGeneratedImage(
   imageUrl: string,
   detectMagicMime: (base64Data: string) => string | null,
@@ -311,12 +394,14 @@ async function normalizeGeneratedImage(
   const dataUriMatch = trimmed.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/);
   if (dataUriMatch) {
     const cleanBase64 = dataUriMatch[2].replace(/\s+/g, "");
+    if (cleanBase64.length > Math.ceil((MAX_REMOTE_IMAGE_BYTES * 4) / 3) + 16) return null;
     const detectedMime = detectMagicMime(cleanBase64);
     if (!detectedMime) return null;
     return `data:${detectedMime};base64,${cleanBase64}`;
   }
 
   if (isSafePublicHttpsImageUrl(trimmed)) {
+    if (!(await resolvesOnlyToPublicIps(trimmed))) return null;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), Math.min(timeoutMs, 20_000));
     try {
@@ -326,14 +411,8 @@ async function normalizeGeneratedImage(
         signal: controller.signal,
       });
       if (!resp.ok) return null;
-      const contentLen = Number(resp.headers.get("content-length") || "0");
-      if (Number.isFinite(contentLen) && contentLen > MAX_REMOTE_IMAGE_BYTES) {
-        return null;
-      }
-      const buf = Buffer.from(await resp.arrayBuffer());
-      if (buf.length < 12 || buf.length > MAX_REMOTE_IMAGE_BYTES) {
-        return null;
-      }
+      const buf = await readResponseBytesWithCap(resp, MAX_REMOTE_IMAGE_BYTES);
+      if (!buf || buf.length < 12) return null;
       const cleanBase64 = buf.toString("base64");
       const detectedMime = detectMagicMime(cleanBase64);
       if (!detectedMime) return null;

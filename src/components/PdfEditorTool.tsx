@@ -1691,11 +1691,18 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
         becameModified && target?.kind === "text" && target.replacesSpanId
           ? currentList.filter((el) => el.id !== target.id)
           : currentList;
-      setUndoStack((prev) => [...prev.slice(-39), snapshotBefore]);
+      setUndoStack((prev) => {
+        const nextUndo = [...prev.slice(-39), snapshotBefore];
+        undoStackRef.current = nextUndo;
+        return nextUndo;
+      });
+      redoStackRef.current = [];
       setRedoStack([]);
+      elementsRef.current = next;
       setElements(next);
       setLastExported(null);
     } else {
+      elementsRef.current = next;
       setElements(next);
       setLastExported(null);
     }
@@ -1712,9 +1719,11 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
       let outDoc: PDFDocument;
       try {
         outDoc = await PDFDocument.load(pdfBytes.slice(), {
-          ignoreEncryption: true,
-          ...(pdfPassword ? { password: pdfPassword } : {}),
+          password: pdfPassword ?? "",
         });
+        if (outDoc.isEncrypted) {
+          throw new Error("Encrypted PDF requires raster fallback.");
+        }
       } catch {
         // Fallback for exotic encrypted PDFs: rasterize unlocked pages cleanly via pdf.js at 200 DPI
         outDoc = await PDFDocument.create();
@@ -1816,13 +1825,27 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
           const embedded = await embedAnyDataUrlInPdf(outDoc, el.dataUrl);
           if (!embedded) continue;
           const r = visualRectToPdfRect(el.xNorm, el.yNorm, el.wNorm, el.hNorm, box, rot);
-          page.drawImage(embedded, {
-            x: r.x,
-            y: r.y,
-            width: r.width,
-            height: r.height,
-            opacity: el.opacity,
-          });
+          const rotNorm = ((rot % 360) + 360) % 360;
+          if (rotNorm === 0) {
+            page.drawImage(embedded, {
+              x: r.x,
+              y: r.y,
+              width: r.width,
+              height: r.height,
+              opacity: el.opacity,
+            });
+          } else {
+            const anchor = visualNormToPdfPoint(el.xNorm, el.yNorm + el.hNorm, box, rot);
+            const isQuarterTurn = rotNorm === 90 || rotNorm === 270;
+            page.drawImage(embedded, {
+              x: anchor.x,
+              y: anchor.y,
+              width: isQuarterTurn ? r.height : r.width,
+              height: isQuarterTurn ? r.width : r.height,
+              rotate: degrees(rotNorm),
+              opacity: el.opacity,
+            });
+          }
         } else if (el.kind === "text") {
           // Skip untouched provisional overlays or empty text boxes on export
           if (el.replacesSpanId && !el.isModified && el.text === el.originalText) continue;
@@ -2152,9 +2175,21 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
           <button
             type="button"
             onClick={() => {
+              if (pdfDocRef.current) {
+                void pdfDocRef.current.destroy().catch(() => {});
+                pdfDocRef.current = null;
+              }
               setPdfDoc(null);
               setPdfBytes(null);
+              setPdfPassword("");
               setElements([]);
+              elementsRef.current = [];
+              setUndoStack([]);
+              undoStackRef.current = [];
+              setRedoStack([]);
+              redoStackRef.current = [];
+              setSelectedId(null);
+              setEditingTextId(null);
               setDetectedSpans([]);
               setLastExported(null);
               setErrorMsg(null);
@@ -2577,7 +2612,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
             <input
               type="color"
               aria-label="Custom color"
-              value={defaultColor}
+              value={activeTool === "whiteout" ? defaultBgColor : defaultColor}
               onChange={(e) => {
                 const hex = e.target.value;
                 if (activeTool === "whiteout") {

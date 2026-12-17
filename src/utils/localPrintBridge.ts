@@ -344,6 +344,17 @@ export function loadShopPrintPreset(): ShopPrintPreset | null {
       parsed.scaleMode === "shrink"
         ? parsed.scaleMode
         : undefined;
+    const paperSizeId: PrintPaperSizeId | undefined =
+      parsed.paperSizeId === "a6" ||
+      parsed.paperSizeId === "4x6" ||
+      parsed.paperSizeId === "a4" ||
+      parsed.paperSizeId === "custom"
+        ? parsed.paperSizeId
+        : undefined;
+    const orientation: "portrait" | "landscape" | undefined =
+      parsed.orientation === "portrait" || parsed.orientation === "landscape"
+        ? parsed.orientation
+        : undefined;
     return {
       printerName: parsed.printerName.trim(),
       printerProfileId,
@@ -358,6 +369,8 @@ export function loadShopPrintPreset(): ShopPrintPreset | null {
           : undefined,
       printQuality,
       colorMode,
+      paperSizeId,
+      orientation,
       borderless: typeof parsed.borderless === "boolean" ? parsed.borderless : undefined,
       cutMarks: typeof parsed.cutMarks === "boolean" ? parsed.cutMarks : undefined,
       mirrorHorizontal:
@@ -1217,10 +1230,26 @@ export function generateWindowsPrintBridgeBat(pairingToken?: string): string {
     "    $bmp = New-Object System.Windows.Media.Imaging.BitmapImage",
     "    $bmp.BeginInit(); $bmp.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad; $bmp.StreamSource = $bmpStream; $bmp.EndInit(); $bmp.Freeze()",
     "    $img = New-Object System.Windows.Controls.Image",
-    "    $img.Source = $bmp; $img.Width = $wDip; $img.Height = $hDip; $img.Stretch = [System.Windows.Media.Stretch]::Fill",
+    "    $img.Source = $bmp",
+    "    $scaleModeVal = [string]$job.scaleMode",
+    "    if ($scaleModeVal -eq 'shrink') {",
+    "      $inset = [Math]::Max(8.0, [Math]::Min($wDip, $hDip) * 0.025)",
+    "      $img.Width = [Math]::Max(10.0, $wDip - ($inset * 2.0)); $img.Height = [Math]::Max(10.0, $hDip - ($inset * 2.0))",
+    "      $img.Stretch = [System.Windows.Media.Stretch]::Uniform",
+    "      [System.Windows.Controls.Canvas]::SetLeft($img, $inset); [System.Windows.Controls.Canvas]::SetTop($img, $inset)",
+    "      $canvasHost = New-Object System.Windows.Controls.Canvas",
+    "      $canvasHost.Width = $wDip; $canvasHost.Height = $hDip",
+    "      [void]$canvasHost.Children.Add($img)",
+    "      [void]$fixedPage.Children.Add($canvasHost)",
+    "    } elseif ($scaleModeVal -eq 'fit') {",
+    "      $img.Width = $wDip; $img.Height = $hDip; $img.Stretch = [System.Windows.Media.Stretch]::Uniform",
+    "      [void]$fixedPage.Children.Add($img)",
+    "    } else {",
+    "      $img.Width = $wDip; $img.Height = $hDip; $img.Stretch = [System.Windows.Media.Stretch]::Fill",
+    "      [void]$fixedPage.Children.Add($img)",
+    "    }",
     "    if ($job.mirrorHorizontal -eq $true) { $img.RenderTransformOrigin = New-Object System.Windows.Point(0.5, 0.5); $img.RenderTransform = New-Object System.Windows.Media.ScaleTransform(-1.0, 1.0) }",
     "    [System.Windows.Media.RenderOptions]::SetBitmapScalingMode($img, [System.Windows.Media.BitmapScalingMode]::HighQuality)",
-    "    [void]$fixedPage.Children.Add($img)",
     "    $sz = New-Object System.Windows.Size($wDip, $hDip)",
     "    $fixedPage.Measure($sz); $fixedPage.Arrange((New-Object System.Windows.Rect(0,0,$wDip,$hDip))); $fixedPage.UpdateLayout()",
     "    $pc = New-Object System.Windows.Documents.PageContent",
@@ -1263,7 +1292,7 @@ export function generateWindowsPrintBridgeBat(pairingToken?: string): string {
     "    $hText = [System.Text.Encoding]::ASCII.GetString($all, 0, $headerEnd)",
     "    $hLines = $hText -split \"`r`n\"",
     "    $req = $hLines[0] -split ' '; $method = $req[0].ToUpper(); $path = ($req[1] -split '\\?')[0].ToLower()",
-    "    $cLen = 0; $orig = ''; $reqToken = ''",
+    "    $cLen = 0; $orig = ''; $reqToken = ''; $cors = 'https://sunilxerox.onrender.com'",
     "    foreach ($hl in $hLines) { if ($hl -match '^Content-Length:\\s*(\\d+)') { $cLen = [int]$matches[1] }; if ($hl -match '^Origin:\\s*(.+)$') { $orig = $matches[1].Trim() }; if ($hl -match '^X-Print-Bridge-Token:\\s*(.+)$') { $reqToken = $matches[1].Trim() } }",
     "    if (-not (Test-AllowedOrigin $orig)) { Send-Resp $stream 403 'Forbidden' 'application/json' ([System.Text.Encoding]::UTF8.GetBytes('{\"error\":\"Origin denied\"}')) 'null'; $client.Close(); continue }",
     "    if ($method -ne 'OPTIONS' -and $reqToken -ne $bridgeToken) { Send-Resp $stream 403 'Forbidden' 'application/json' ([System.Text.Encoding]::UTF8.GetBytes('{\"error\":\"Print bridge pairing token missing or invalid. Download the Setup .bat again from the app.\"}')) 'null'; $client.Close(); continue }",
@@ -1296,7 +1325,7 @@ export function generateWindowsPrintBridgeBat(pairingToken?: string): string {
     "    } else { Send-Resp $stream 404 'Not Found' 'application/json' ([System.Text.Encoding]::UTF8.GetBytes('{\"error\":\"Not found\"}')) $cors }",
     "  } catch {",
     "    $err = (@{ error = $_.Exception.Message } | ConvertTo-Json -Compress)",
-    "    try { Send-Resp $client.GetStream() 500 'Error' 'application/json' ([System.Text.Encoding]::UTF8.GetBytes($err)) 'https://sunilxerox.onrender.com' } catch {}",
+    "    try { Send-Resp $client.GetStream() 500 'Error' 'application/json' ([System.Text.Encoding]::UTF8.GetBytes($err)) $cors } catch {}",
     "  } finally { $client.Close() }",
     "}",
   ];

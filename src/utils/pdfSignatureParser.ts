@@ -391,10 +391,17 @@ async function extractDecryptedSigDictionaries(
 ): Promise<DecryptedSigDictMeta[]> {
   const results: DecryptedSigDictMeta[] = [];
   try {
-    const doc = await CantooPdfDocument.load(pdfBytes.slice(), {
-      ignoreEncryption: true,
-      ...(password ? { password } : {}),
-    });
+    let doc: Awaited<ReturnType<typeof CantooPdfDocument.load>>;
+    try {
+      doc = await CantooPdfDocument.load(pdfBytes.slice(), {
+        password: password ?? "",
+      });
+    } catch {
+      doc = await CantooPdfDocument.load(pdfBytes.slice(), {
+        ignoreEncryption: true,
+        ...(password !== undefined ? { password } : {}),
+      });
+    }
     const objects = doc.context.enumerateIndirectObjects();
     for (const [, obj] of objects) {
       if (!(obj instanceof PDFDict)) continue;
@@ -501,10 +508,16 @@ export async function detectPdfSignatures(
     const len2 = parseInt(match[4], 10);
 
     if (
-      Number.isNaN(start1) ||
-      Number.isNaN(len1) ||
-      Number.isNaN(start2) ||
-      Number.isNaN(len2) ||
+      !Number.isSafeInteger(start1) ||
+      !Number.isSafeInteger(len1) ||
+      !Number.isSafeInteger(start2) ||
+      !Number.isSafeInteger(len2) ||
+      start1 < 0 ||
+      len1 < 0 ||
+      len2 < 0 ||
+      start2 < start1 + len1 ||
+      !Number.isSafeInteger(start1 + len1) ||
+      !Number.isSafeInteger(start2 + len2) ||
       start1 + len1 > pdfBytes.length ||
       start2 + len2 > pdfBytes.length
     ) {
@@ -718,7 +731,8 @@ export async function detectPdfSignatures(
       location,
       subFilter,
       isTampered,
-      isValid: !isTampered && (digestVerified || (byteRangeCoversFile && certificate !== null)),
+      // Fail closed: only mark cryptographically valid when the embedded digest matched.
+      isValid: !isTampered && digestVerified,
       digestVerified,
       byteRangeCoversFile,
       hashAlgorithm,

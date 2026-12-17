@@ -653,10 +653,18 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
 
   const refreshRecentJobs = useCallback(async () => {
     const seq = ++recentRefreshSeqRef.current;
-    const jobs = await listReprintJobs();
-    if (seq !== recentRefreshSeqRef.current) return;
-    setRecentJobs(jobs.slice(0, MAX_REPRINT_JOBS));
-    setRecentLoaded(true);
+    try {
+      const jobs = await listReprintJobs();
+      if (seq !== recentRefreshSeqRef.current) return;
+      setRecentJobs(jobs.slice(0, MAX_REPRINT_JOBS));
+    } catch {
+      if (seq !== recentRefreshSeqRef.current) return;
+      setRecentActionError("Could not read recent print jobs from local storage.");
+    } finally {
+      if (seq === recentRefreshSeqRef.current) {
+        setRecentLoaded(true);
+      }
+    }
   }, []);
 
   const handleDeleteRecentJob = useCallback(async (id: string) => {

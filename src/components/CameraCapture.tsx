@@ -224,6 +224,9 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
     }
   }, [capturedImage, loading]);
 
+  const isMirroredRef = useRef(isMirrored);
+  isMirroredRef.current = isMirrored;
+
   const captureFrameNow = () => {
     const video = videoRef.current;
     if (!video || !video.videoWidth || !video.videoHeight) return;
@@ -235,7 +238,7 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    if (isMirrored) {
+    if (isMirroredRef.current) {
       ctx.translate(canvas.width, 0);
       ctx.scale(-1, 1);
     }

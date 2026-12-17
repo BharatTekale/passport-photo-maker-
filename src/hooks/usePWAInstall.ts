@@ -40,14 +40,20 @@ export function usePWAInstall() {
 
   const install = async () => {
     if (!deferredPrompt) return false;
-    await deferredPrompt.prompt();
-    const { outcome } = await deferredPrompt.userChoice;
-    if (outcome === "accepted") {
-      setIsInstalled(true);
+    try {
+      await deferredPrompt.prompt();
+      const { outcome } = await deferredPrompt.userChoice;
+      if (outcome === "accepted") {
+        setIsInstalled(true);
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      // Chromium consumes the deferred prompt event once prompted() regardless of outcome.
       setDeferredPrompt(null);
-      return true;
     }
-    return false;
   };
 
   return {

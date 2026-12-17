@@ -37,6 +37,7 @@ export function PassportStepDock({
           <button
             key={step.id}
             type="button"
+            aria-current={step.active ? "step" : undefined}
             onClick={() => {
               if (step.id === "print") {
                 onSelectPrint();
@@ -58,6 +59,7 @@ export function PassportStepDock({
 
       <button
         type="button"
+        aria-expanded={mobileToolsOpen}
         onClick={onToggleTools}
         className={`flex flex-col items-center justify-center py-1.5 rounded-lg transition-colors cursor-pointer ${
           mobileToolsOpen

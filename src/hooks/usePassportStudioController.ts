@@ -423,6 +423,7 @@ export function usePassportStudioController() {
   // Locks the exact 1-Click flattened snapshot so print-step auto-sync cannot
   // overwrite it with the pre-flattened editor canvas.
   const lockedPrintSnapshotRef = useRef<string | null>(null);
+  const printPreviewSeqRef = useRef(0);
   const [sheetPhotos, setSheetPhotos] = useState<SheetPhotoItem[]>([]);
   const [activeSheetPhotoId, setActiveSheetPhotoId] = useState<string | null>(null);
   const addNextPhotoInputRef = useRef<HTMLInputElement | null>(null);
@@ -515,6 +516,10 @@ export function usePassportStudioController() {
     edgeTrimPx,
     nameDateStrip,
   ]);
+
+  useEffect(() => {
+    lockedPrintSnapshotRef.current = null;
+  }, [selectedSize.id, customSize.widthMm, customSize.heightMm, filters, nameDateStrip]);
 
   // Automatically refresh high-resolution print snapshot if Photo Size or visual settings change while on Step 4
   useEffect(() => {
@@ -695,7 +700,13 @@ export function usePassportStudioController() {
   };
 
   const handleSaveCurrentAndAddNext = () => {
-    const latestSnapshot = finalProcessedImage || getEditorCanvasDataUrl();
+    const activeItem = activeSheetPhotoId
+      ? sheetPhotos.find((p) => p.id === activeSheetPhotoId)
+      : undefined;
+    const latestSnapshot =
+      (activeItem?.bgColor ? activeItem.dataUrl : "") ||
+      finalProcessedImage ||
+      getEditorCanvasDataUrl();
     if (latestSnapshot) {
       setSheetPhotos((prev) => {
         if (prev.length === 0) {
@@ -745,7 +756,13 @@ export function usePassportStudioController() {
     }
 
     // Snapshot the currently active studio photo before switching so edits are preserved
-    const latestSnapshot = finalProcessedImage || getEditorCanvasDataUrl();
+    const activeItem = activeSheetPhotoId
+      ? sheetPhotos.find((p) => p.id === activeSheetPhotoId)
+      : undefined;
+    const latestSnapshot =
+      (activeItem?.bgColor ? activeItem.dataUrl : "") ||
+      finalProcessedImage ||
+      getEditorCanvasDataUrl();
     if (latestSnapshot && activeSheetPhotoId) {
       setSheetPhotos((prev) =>
         prev.map((item) =>
@@ -833,6 +850,14 @@ export function usePassportStudioController() {
 
   // Reset all states back to default upon new upload
   const resetEditorStates = () => {
+    aiAbortRef.current?.abort();
+    aiAbortRef.current = null;
+    setIsAiLoading(false);
+    setIsAutoSegmenting(false);
+    segmentRequestIdRef.current++;
+    printPreviewSeqRef.current++;
+    lockedPrintSnapshotRef.current = null;
+    setFinalProcessedImage("");
     resetCropAndMaskAfterAi();
     lastBgActionRef.current = null;
     setLastFullCropRect(null);
@@ -2961,13 +2986,14 @@ export function usePassportStudioController() {
       snapshot = getEditorCanvasDataUrl();
     }
 
+    const previewSeq = ++printPreviewSeqRef.current;
     const effectiveBg = backgroundColor || DEFAULT_BG_COLOR;
-    const hasSolidBackdrop = (autoBgRemove || isBgRemoved) && effectiveBg !== "transparent";
+    const hasManualBrushMask = isBgRemoved && bgMethod === "canvas";
+    let didProduceSolidBackdrop = hasManualBrushMask && effectiveBg !== "transparent";
     let resolvedBg = effectiveBg;
     let cutoutUrl: string | undefined;
     let hdTier: AutoHdTier = "none";
 
-    const hasManualBrushMask = isBgRemoved && bgMethod === "canvas";
     if (autoBgRemove && !hasManualBrushMask && snapshot && effectiveBg !== "transparent") {
       try {
         const result = await replaceStudioBackgroundWithCutout(snapshot, effectiveBg, 48, {
@@ -2977,9 +3003,11 @@ export function usePassportStudioController() {
           widthMm,
           heightMm,
         });
+        if (previewSeq !== printPreviewSeqRef.current) return;
         if (result) {
           snapshot = result.dataUrl;
           cutoutUrl = result.cutoutUrl;
+          didProduceSolidBackdrop = true;
           hdTier = result.hdTier ?? "none";
           if (result.appliedColor) {
             resolvedBg = result.appliedColor;
@@ -2998,6 +3026,7 @@ export function usePassportStudioController() {
           widthMm,
           heightMm,
         });
+        if (previewSeq !== printPreviewSeqRef.current) return;
         if (hd) {
           snapshot = hd.dataUrl;
           hdTier = hd.tier;
@@ -3006,6 +3035,8 @@ export function usePassportStudioController() {
         // Keep the cropped snapshot if Auto-HD fails.
       }
     }
+
+    if (previewSeq !== printPreviewSeqRef.current) return;
 
     // Preserve Color / Auto-Enhance / Name & Date strip when coming directly
     // from the interactive Mouse Crop box without an intermediate Apply Crop.
@@ -3065,6 +3096,7 @@ export function usePassportStudioController() {
       }
     }
 
+    if (previewSeq !== printPreviewSeqRef.current) return;
     if (snapshot) {
       lockedPrintSnapshotRef.current = snapshot;
       setFinalProcessedImage(snapshot);
@@ -3078,7 +3110,7 @@ export function usePassportStudioController() {
                   ...item,
                   dataUrl: snapshot,
                   cutoutUrl,
-                  bgColor: hasSolidBackdrop ? resolvedBg : undefined,
+                  bgColor: didProduceSolidBackdrop ? resolvedBg : undefined,
                   bgMode: bgAutoMode ? "auto" : "manual",
                   hdTier,
                 }
@@ -3518,6 +3550,8 @@ export function usePassportStudioController() {
     if (!isPassportEditorActive) return;
 
     const handleStudioKeyDown = (e: KeyboardEvent) => {
+      if (typeof e.key !== "string") return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -3529,7 +3563,10 @@ export function usePassportStudioController() {
         return;
       }
 
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+      const delegatesUndoToStage =
+        currentStep === "print" || (currentStep === "crop" && cropViewMode === "mouse-crop");
+
+      if (!delegatesUndoToStage && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         if (e.shiftKey) {
           undoRedoRef.current.redo();
@@ -3539,7 +3576,7 @@ export function usePassportStudioController() {
         return;
       }
 
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "y") {
+      if (!delegatesUndoToStage && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "y") {
         e.preventDefault();
         undoRedoRef.current.redo();
         return;
@@ -3564,7 +3601,7 @@ export function usePassportStudioController() {
 
     window.addEventListener("keydown", handleStudioKeyDown);
     return () => window.removeEventListener("keydown", handleStudioKeyDown);
-  }, [isPassportEditorActive, currentStep]);
+  }, [isPassportEditorActive, currentStep, cropViewMode]);
 
   const togglePreviewMatte = () => {
     const next = !previewMatte;

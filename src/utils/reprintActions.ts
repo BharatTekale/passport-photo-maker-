@@ -37,6 +37,14 @@ export function downloadReprintJob(job: LocalReprintJob): void {
  * Falls back to a normal download if an embedded viewer cannot print.
  */
 export function printReprintJob(job: LocalReprintJob): void {
+  const isMobilePdf =
+    typeof navigator !== "undefined" &&
+    /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
+  if (isMobilePdf) {
+    downloadReprintJob(job);
+    return;
+  }
+
   const url = URL.createObjectURL(job.blob);
   const iframe = document.createElement("iframe");
   iframe.setAttribute("aria-hidden", "true");
@@ -58,9 +66,12 @@ export function printReprintJob(job: LocalReprintJob): void {
     cleaned = true;
     window.clearTimeout(fallbackTimer);
     window.clearTimeout(postPrintTimer);
+    window.removeEventListener("afterprint", cleanup);
     if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
     URL.revokeObjectURL(url);
   };
+
+  window.addEventListener("afterprint", cleanup, { once: true });
 
   iframe.onload = () => {
     window.clearTimeout(fallbackTimer);
@@ -69,6 +80,8 @@ export function printReprintJob(job: LocalReprintJob): void {
       iframe.contentWindow?.print();
     } catch {
       downloadReprintJob(job);
+      cleanup();
+      return;
     }
     postPrintTimer = window.setTimeout(cleanup, 60_000);
   };

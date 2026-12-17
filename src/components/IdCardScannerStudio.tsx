@@ -104,7 +104,12 @@ import { useStudioShortcuts } from "../utils/useStudioShortcuts";
 import { CameraCapture } from "./CameraCapture";
 import { PrinterScannerModal } from "./PrinterScannerModal";
 import { PrintStudioModal } from "./PrintStudioModal";
-import { useSimplePrintStudio } from "../hooks/useSimplePrintStudio";
+import {
+  useSimplePrintStudio,
+  type SimplePrintLayoutSnapshot,
+  type SimplePrintPage,
+} from "../hooks/useSimplePrintStudio";
+import { resolvePrintDimensionsMm, type PrintPaperSizeId } from "../utils/localPrintBridge";
 import {
   autoDetectAadhaarCardBounds,
   cropNormalizedBoxToCardCanvas,
@@ -151,8 +156,43 @@ interface BatchCardPair {
 
 type DocPageSizeId = "a4" | "legal" | "letter" | "a5" | "receipt" | "id-card" | "auto" | "custom";
 type PageOrientation = "portrait" | "landscape";
-type PrintPaperTarget = "match" | "a4" | "legal" | "letter" | "a5";
+type PrintPaperTarget = "match" | "a6" | "4x6" | "a4" | "legal" | "letter" | "a5";
 type PreviewZoomMode = "fit" | 75 | 100 | 125 | 150 | 200;
+type IdSheetPaperId = "a6" | "4x6" | "a4";
+
+interface IdSheetPaperMeta {
+  paperId: IdSheetPaperId;
+  widthMm: number;
+  heightMm: number;
+  shortLabel: string;
+  menuLabel: string;
+  fileTag: string;
+}
+
+function resolveIdSheetPaper(
+  paperId: PrintPaperSizeId | IdSheetPaperId,
+  orientation: "portrait" | "landscape",
+  fallbackId: IdSheetPaperId = "a4"
+): IdSheetPaperMeta {
+  const safeId: IdSheetPaperId =
+    paperId === "a6" || paperId === "4x6" || paperId === "a4" ? paperId : fallbackId;
+  const dims = resolvePrintDimensionsMm(safeId, orientation, 210, 297);
+  return {
+    paperId: safeId,
+    widthMm: dims.widthMm,
+    heightMm: dims.heightMm,
+    shortLabel: dims.shortName,
+    menuLabel: safeId === "4x6" ? "4×6" : safeId.toUpperCase(),
+    fileTag: safeId === "4x6" ? "4x6_Photo" : safeId.toUpperCase(),
+  };
+}
+
+interface IdSheetRenderOptions {
+  widthMm: number;
+  heightMm: number;
+  cutMarks: boolean;
+  tone: "color" | "bw";
+}
 
 interface ScannedDocPage {
   id: string;
@@ -231,11 +271,30 @@ const DOC_PAGE_SIZE_PRESETS: Array<{
 
 const PRINT_PAPER_TARGETS: Array<{ id: PrintPaperTarget; label: string; wMm: number; hMm: number }> = [
   { id: "match", label: "Match Page Size", wMm: 210, hMm: 297 },
+  { id: "a6", label: "A6 (105×148)", wMm: 105, hMm: 148 },
+  { id: "4x6", label: "4×6 Photo (102×152)", wMm: 102, hMm: 152 },
   { id: "a4", label: "A4 (210×297)", wMm: 210, hMm: 297 },
   { id: "legal", label: "Legal (216×356)", wMm: 215.9, hMm: 355.6 },
   { id: "letter", label: "Letter (216×279)", wMm: 215.9, hMm: 279.4 },
   { id: "a5", label: "A5 (148×210)", wMm: 148, hMm: 210 },
 ];
+
+function findPrintPaperTarget(id: PrintPaperTarget) {
+  return (
+    PRINT_PAPER_TARGETS.find((p) => p.id === id) ||
+    PRINT_PAPER_TARGETS.find((p) => p.id === "a4")!
+  );
+}
+
+function inferPrintPaperIdFromDims(widthMm: number, heightMm: number): PrintPaperSizeId {
+  const shortSide = Math.min(widthMm, heightMm);
+  const longSide = Math.max(widthMm, heightMm);
+  const matches = (a: number, b: number) => Math.abs(shortSide - a) <= 2 && Math.abs(longSide - b) <= 2;
+  if (matches(105, 148)) return "a6";
+  if (matches(102, 152)) return "4x6";
+  if (matches(210, 297)) return "a4";
+  return "custom";
+}
 
 const FILTER_PRESETS: Array<{ id: ScanFilterPreset; label: string }> = [
   { id: "original", label: "Original" },
@@ -527,6 +586,8 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
   const [sheetLayout, setSheetLayout] = useState<"side-by-side" | "stacked" | "bulk" | "multi-batch">("side-by-side");
   const [bulkPairs, setBulkPairs] = useState<number>(3);
   const [gapMm, setGapMm] = useState<number>(8);
+  const [idSheetPaperId, setIdSheetPaperId] = useState<IdSheetPaperId>("a4");
+  const [idSheetOrientation, setIdSheetOrientation] = useState<"portrait" | "landscape">("portrait");
   const [showCutMarks, setShowCutMarks] = useState<boolean>(true);
   const [roundedBorder, setRoundedBorder] = useState<boolean>(true);
   const [mirrorForPvc, setMirrorForPvc] = useState<boolean>(false);
@@ -609,10 +670,12 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
 
   // Print Preview & Printer settings for Multi-Doc Scanner
   const [printPaperTarget, setPrintPaperTarget] = useState<PrintPaperTarget>("match");
+  const [printOrientation, setPrintOrientation] = useState<PageOrientation | null>(null);
   const [printPagesPerSheet, setPrintPagesPerSheet] = useState<1 | 2>(1);
   const [printRangeMode, setPrintRangeMode] = useState<"all" | "current">("all");
   const [printCopies, setPrintCopies] = useState<number>(1);
   const [printForceBw, setPrintForceBw] = useState<boolean>(false);
+  const [printCutMarks, setPrintCutMarks] = useState<boolean>(false);
   const [printZoom, setPrintZoom] = useState<PreviewZoomMode>("fit");
   const [printSheetIdx, setPrintSheetIdx] = useState<number>(0);
   const [idSheetZoom, setIdSheetZoom] = useState<"fit" | number>("fit");
@@ -1104,6 +1167,11 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
           hMm: CARD_SIZE_PRESETS.find((p) => p.id === sizePresetId)!.hMm,
         };
 
+  const activeIdSheetDims = useMemo(
+    () => resolveIdSheetPaper(idSheetPaperId, idSheetOrientation),
+    [idSheetPaperId, idSheetOrientation]
+  );
+
   const CR80_TARGET_ASPECT = 85.6 / 54;
   const FULL_FRAME_QUAD: QuadCorners = [
     { x: 0, y: 0 },
@@ -1532,26 +1600,40 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
     }
   };
 
-  // Render exact 300 DPI flattened cards & live A4 print sheet preview whenever ID card parameters change
+  // Render exact 300 DPI flattened cards & live print sheet preview whenever ID card parameters change
   const renderIdCardSheet = useCallback(
-    (targetCanvas: HTMLCanvasElement, dpi: number) => {
+    (
+      targetCanvas: HTMLCanvasElement,
+      dpi: number,
+      opts?: {
+        widthMm?: number;
+        heightMm?: number;
+        cutMarks?: boolean;
+        tone?: "color" | "bw";
+      }
+    ) => {
+      const sheetWmm = opts?.widthMm ?? activeIdSheetDims.widthMm;
+      const sheetHmm = opts?.heightMm ?? activeIdSheetDims.heightMm;
+      const cutMarksOn = opts?.cutMarks ?? showCutMarks;
+      const tone = opts?.tone ?? idPrintTone;
+
       const pxPerMm = dpi / 25.4;
-      const a4W = Math.round(210 * pxPerMm);
-      const a4H = Math.round(297 * pxPerMm);
-      targetCanvas.width = a4W;
-      targetCanvas.height = a4H;
+      const sheetW = Math.max(240, Math.round(sheetWmm * pxPerMm));
+      const sheetH = Math.max(240, Math.round(sheetHmm * pxPerMm));
+      targetCanvas.width = sheetW;
+      targetCanvas.height = sheetH;
       const ctx = targetCanvas.getContext("2d");
       if (!ctx) return;
 
       ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, a4W, a4H);
+      ctx.fillRect(0, 0, sheetW, sheetH);
 
       const calibScale = Math.max(0.95, Math.min(1.05, (printerCalib.scalePct || 100) / 100));
       ctx.save();
       if (Math.abs(calibScale - 1) > 0.0005) {
-        ctx.translate(a4W / 2, a4H / 2);
+        ctx.translate(sheetW / 2, sheetH / 2);
         ctx.scale(calibScale, calibScale);
-        ctx.translate(-a4W / 2, -a4H / 2);
+        ctx.translate(-sheetW / 2, -sheetH / 2);
       }
 
       const cardW = Math.round(activeCardDims.wMm * pxPerMm);
@@ -1559,7 +1641,8 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
       const gapPx = Math.round(gapMm * pxPerMm);
       const calibShiftX = Math.round(printerCalib.offsetXmm * pxPerMm);
       const calibShiftY = Math.round(printerCalib.offsetYmm * pxPerMm);
-      const topMargin = Math.round(16 * pxPerMm) + calibShiftY;
+      const topMargin = Math.round(Math.min(16, Math.max(3, sheetHmm * 0.055)) * pxPerMm) + calibShiftY;
+      const bottomLimit = sheetH - Math.round(Math.min(8, Math.max(3, sheetHmm * 0.03)) * pxPerMm);
 
       const warpSide = (side: CardSideData | null) =>
         side
@@ -1587,27 +1670,32 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
         src: HTMLCanvasElement | null,
         x: number,
         y: number,
-        placeholderLabel: string
+        slotW: number,
+        slotH: number,
+        placeholderLabel: string,
+        rotate90 = false
       ) => {
         ctx.save();
-        const radius = roundedBorder ? Math.round(3.18 * pxPerMm) : 0;
+        const radius = roundedBorder
+          ? Math.min(Math.round(3.18 * pxPerMm), Math.floor(Math.min(slotW, slotH) / 2))
+          : 0;
 
         const traceRoundedRect = () => {
           ctx.beginPath();
           if (radius > 0) {
             if (typeof ctx.roundRect === "function") {
-              ctx.roundRect(x, y, cardW, cardH, radius);
+              ctx.roundRect(x, y, slotW, slotH, radius);
             } else {
-              const r = Math.min(radius, cardW / 2, cardH / 2);
+              const r = Math.min(radius, slotW / 2, slotH / 2);
               ctx.moveTo(x + r, y);
-              ctx.arcTo(x + cardW, y, x + cardW, y + cardH, r);
-              ctx.arcTo(x + cardW, y + cardH, x, y + cardH, r);
-              ctx.arcTo(x, y + cardH, x, y, r);
-              ctx.arcTo(x, y, x + cardW, y, r);
+              ctx.arcTo(x + slotW, y, x + slotW, y + slotH, r);
+              ctx.arcTo(x + slotW, y + slotH, x, y + slotH, r);
+              ctx.arcTo(x, y + slotH, x, y, r);
+              ctx.arcTo(x, y, x + slotW, y, r);
               ctx.closePath();
             }
           } else {
-            ctx.rect(x, y, cardW, cardH);
+            ctx.rect(x, y, slotW, slotH);
           }
         };
 
@@ -1615,15 +1703,28 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
           traceRoundedRect();
           ctx.save();
           ctx.clip();
-          if (idPrintTone === "bw") {
-            ctx.filter = "grayscale(100%) contrast(110%)";
-          }
-          if (mirrorForPvc) {
-            ctx.translate(x + cardW, y);
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = "high";
+          if (rotate90) {
+            ctx.translate(x + slotW / 2, y + slotH / 2);
+            if (mirrorForPvc) ctx.scale(-1, 1);
+            ctx.rotate(-Math.PI / 2);
+            if (tone === "bw") {
+              ctx.filter = "grayscale(100%) contrast(110%)";
+            }
+            ctx.drawImage(src, -slotH / 2, -slotW / 2, slotH, slotW);
+          } else if (mirrorForPvc) {
+            ctx.translate(x + slotW, y);
             ctx.scale(-1, 1);
-            ctx.drawImage(src, 0, 0, cardW, cardH);
+            if (tone === "bw") {
+              ctx.filter = "grayscale(100%) contrast(110%)";
+            }
+            ctx.drawImage(src, 0, 0, slotW, slotH);
           } else {
-            ctx.drawImage(src, x, y, cardW, cardH);
+            if (tone === "bw") {
+              ctx.filter = "grayscale(100%) contrast(110%)";
+            }
+            ctx.drawImage(src, x, y, slotW, slotH);
           }
           ctx.filter = "none";
           ctx.restore();
@@ -1643,14 +1744,14 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
           ctx.setLineDash([]);
 
           ctx.fillStyle = "#94a3b8";
-          ctx.font = `600 ${Math.max(11, Math.round(cardH * 0.085))}px "Plus Jakarta Sans", sans-serif`;
+          ctx.font = `600 ${Math.max(11, Math.round(Math.min(slotW, slotH) * 0.085))}px "Plus Jakarta Sans", sans-serif`;
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          ctx.fillText(placeholderLabel, x + cardW / 2, y + cardH / 2);
+          ctx.fillText(placeholderLabel, x + slotW / 2, y + slotH / 2);
         }
 
-        if (showCutMarks) {
-          drawPrecisionCardCutMarks(ctx, x, y, cardW, cardH, pxPerMm, {
+        if (cutMarksOn) {
+          drawPrecisionCardCutMarks(ctx, x, y, slotW, slotH, pxPerMm, {
             color: "#0f172a",
             includeMidSideTicks: true,
           });
@@ -1658,9 +1759,87 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
         ctx.restore();
       };
 
+      const usableW = sheetW - Math.round(6 * pxPerMm);
+      const usableH = bottomLimit - topMargin;
+      const fitsHorizontalPair = cardW * 2 + gapPx <= usableW;
+      const fitsVerticalPair = cardH * 2 + gapPx <= usableH;
+      const rotatedCardW = cardH;
+      const rotatedCardH = cardW;
+      const fitsRotatedPair =
+        rotatedCardW * 2 + gapPx <= usableW && rotatedCardH <= usableH;
+
+      type PairMode = "horizontal" | "vertical" | "rotated" | "single";
+      const choosePairMode = (preference: "horizontal" | "vertical"): PairMode => {
+        if (preference === "horizontal") {
+          if (fitsHorizontalPair) return "horizontal";
+          if (fitsRotatedPair) return "rotated";
+          if (fitsVerticalPair) return "vertical";
+        } else {
+          if (fitsVerticalPair) return "vertical";
+          if (fitsHorizontalPair) return "horizontal";
+          if (fitsRotatedPair) return "rotated";
+        }
+        return "single";
+      };
+
+      const drawPairAtRow = (
+        mode: PairMode,
+        clusterIndex: number,
+        front: HTMLCanvasElement | null,
+        back: HTMLCanvasElement | null,
+        frontLabel: string,
+        backLabel: string
+      ) => {
+        if (mode === "horizontal") {
+          const y = topMargin + clusterIndex * (cardH + gapPx);
+          if (y + cardH > bottomLimit) return;
+          const startX = Math.round((sheetW - (cardW * 2 + gapPx)) / 2) + calibShiftX;
+          drawCardSlot(front, startX, y, cardW, cardH, frontLabel);
+          drawCardSlot(back, startX + cardW + gapPx, y, cardW, cardH, backLabel);
+          return;
+        }
+        if (mode === "vertical") {
+          const stride = cardH * 2 + gapPx;
+          const y1 = topMargin + clusterIndex * stride;
+          const y2 = y1 + cardH + gapPx;
+          if (y2 + cardH > bottomLimit) return;
+          const startX = Math.round((sheetW - cardW) / 2) + calibShiftX;
+          drawCardSlot(front, startX, y1, cardW, cardH, frontLabel);
+          drawCardSlot(back, startX, y2, cardW, cardH, backLabel);
+          return;
+        }
+        if (mode === "rotated") {
+          const stride = cardW + gapPx;
+          const centeredY = Math.round((sheetH - cardW) / 2) + calibShiftY;
+          const y = Math.max(topMargin, centeredY) + clusterIndex * stride;
+          if (y + cardW > bottomLimit) return;
+          const startX = Math.round((sheetW - (rotatedCardW * 2 + gapPx)) / 2) + calibShiftX;
+          drawCardSlot(front, startX, y, rotatedCardW, rotatedCardH, frontLabel, true);
+          drawCardSlot(
+            back,
+            startX + rotatedCardW + gapPx,
+            y,
+            rotatedCardW,
+            rotatedCardH,
+            backLabel,
+            true
+          );
+          return;
+        }
+        // Single-card fallback: stack whichever sides fit on the sheet.
+        const startX = Math.round((sheetW - cardW) / 2) + calibShiftX;
+        const y1 = topMargin + clusterIndex * (cardH + gapPx) * 2;
+        if (y1 + cardH > bottomLimit) return;
+        drawCardSlot(front, startX, y1, cardW, cardH, frontLabel);
+        const y2 = y1 + cardH + gapPx;
+        if (y2 + cardH <= bottomLimit) {
+          drawCardSlot(back, startX, y2, cardW, cardH, backLabel);
+        }
+      };
+
+      const dimsLabel = `${activeCardDims.wMm.toFixed(1)} × ${activeCardDims.hMm.toFixed(1)} mm`;
+
       if (sheetLayout === "multi-batch" && customerBatch.length > 0) {
-        const totalPairW = cardW * 2 + gapPx;
-        const startX = Math.round((a4W - totalPairW) / 2) + calibShiftX;
         const rowPairs: Array<{ label: string; front: HTMLCanvasElement | null; back: HTMLCanvasElement | null }> =
           customerBatch.map((pair) => ({
             label: `${pair.customerName} (${pair.cardType})`,
@@ -1675,25 +1854,31 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
             back: backFlat,
           });
         }
+        const mode = choosePairMode("horizontal");
         rowPairs.slice(0, 4).forEach((entry, row) => {
-          const y = topMargin + row * (cardH + gapPx);
-          if (y + cardH > a4H - Math.round(6 * pxPerMm)) return;
-          drawCardSlot(entry.front, startX, y, `${entry.label} · FRONT`);
-          drawCardSlot(entry.back, startX + cardW + gapPx, y, `${entry.label} · BACK`);
+          drawPairAtRow(
+            mode,
+            row,
+            entry.front,
+            entry.back,
+            `${entry.label} · FRONT`,
+            `${entry.label} · BACK`
+          );
         });
       } else if (sheetLayout === "stacked") {
-        const startX = Math.round((a4W - cardW) / 2) + calibShiftX;
-        drawCardSlot(frontFlat, startX, topMargin, "FRONT SIDE (85.6 × 54 mm)");
-        drawCardSlot(backFlat, startX, topMargin + cardH + gapPx, "BACK SIDE (85.6 × 54 mm)");
+        drawPairAtRow(
+          choosePairMode("vertical"),
+          0,
+          frontFlat,
+          backFlat,
+          `FRONT SIDE (${dimsLabel})`,
+          `BACK SIDE (${dimsLabel})`
+        );
       } else {
         const pairCount = sheetLayout === "side-by-side" ? 1 : Math.min(4, Math.max(1, bulkPairs));
-        const totalPairW = cardW * 2 + gapPx;
-        const startX = Math.round((a4W - totalPairW) / 2) + calibShiftX;
+        const mode = choosePairMode("horizontal");
         for (let row = 0; row < pairCount; row++) {
-          const y = topMargin + row * (cardH + gapPx);
-          if (y + cardH > a4H - Math.round(8 * pxPerMm)) break;
-          drawCardSlot(frontFlat, startX, y, "FRONT SIDE");
-          drawCardSlot(backFlat, startX + cardW + gapPx, y, "BACK SIDE");
+          drawPairAtRow(mode, row, frontFlat, backFlat, "FRONT SIDE", "BACK SIDE");
         }
       }
       ctx.restore();
@@ -1706,6 +1891,8 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
       batchCardType,
       activeCardDims.wMm,
       activeCardDims.hMm,
+      activeIdSheetDims.widthMm,
+      activeIdSheetDims.heightMm,
       sheetLayout,
       bulkPairs,
       gapMm,
@@ -1739,16 +1926,20 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
 
     const pdf = await PDFDocument.create();
     const ptPerMm = 72 / 25.4;
-    const page = pdf.addPage([210 * ptPerMm, 297 * ptPerMm]);
+    const pageWmm = activeIdSheetDims.widthMm;
+    const pageHmm = activeIdSheetDims.heightMm;
+    const page = pdf.addPage([pageWmm * ptPerMm, pageHmm * ptPerMm]);
     const embedded = await pdf.embedJpg(jpgBytes);
     page.drawImage(embedded, {
       x: 0,
       y: 0,
-      width: 210 * ptPerMm,
-      height: 297 * ptPerMm,
+      width: pageWmm * ptPerMm,
+      height: pageHmm * ptPerMm,
     });
     return await pdf.save({ useObjectStreams: true });
   };
+
+  const idSheetFileBase = `ID_Card_CR80_${activeIdSheetDims.fileTag}_300DPI`;
 
   const hasAnyIdSheetContent = Boolean(frontCard || backCard || customerBatch.length > 0);
 
@@ -1757,20 +1948,22 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
     setIsExporting(true);
     try {
       const pdfBytes = await buildHighResA4SheetPdfBytes();
-      const filename = `ID_Card_CR80_A4_300DPI.pdf`;
+      const filename = `${idSheetFileBase}.pdf`;
       downloadPdfBytes(pdfBytes, filename);
       void saveReprintJob({
         category: "pvc-sheet",
         title:
           customerBatch.length > 0
             ? `ID Card Sheet (${customerBatch.length} batch cards)`
-            : `ID Card A4 Sheet (${activeCardDims.wMm}×${activeCardDims.hMm}mm)`,
-        subtitle: `A4 300 DPI · ${sheetLayout}`,
+            : `ID Card ${activeIdSheetDims.menuLabel} Sheet (${activeCardDims.wMm}×${activeCardDims.hMm}mm)`,
+        subtitle: `${activeIdSheetDims.menuLabel} 300 DPI · ${sheetLayout}`,
         filename,
         mimeType: "application/pdf",
         blob: new Blob([pdfBytes as BlobPart], { type: "application/pdf" }),
       });
-      setStatusNotice(`Downloaded 300 DPI A4 Print Sheet PDF (${formatBytes(pdfBytes.byteLength)}).`);
+      setStatusNotice(
+        `Downloaded 300 DPI ${activeIdSheetDims.menuLabel} Print Sheet PDF (${formatBytes(pdfBytes.byteLength)}).`
+      );
     } finally {
       setIsExporting(false);
     }
@@ -1790,13 +1983,13 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
           jpegBytes,
           imgWidthPx: hiCanvas.width,
           imgHeightPx: hiCanvas.height,
-          pageWidthMm: 210,
-          pageHeightMm: 297,
+          pageWidthMm: activeIdSheetDims.widthMm,
+          pageHeightMm: activeIdSheetDims.heightMm,
           marginMm: 0,
-          label: "ID Card A4 Sheet",
+          label: `ID Card ${activeIdSheetDims.menuLabel} Sheet`,
         },
       ]);
-      downloadBlob(blob, "ID_Card_CR80_A4_Sheet.docx");
+      downloadBlob(blob, `ID_Card_CR80_${activeIdSheetDims.fileTag}_Sheet.docx`);
       setStatusNotice(`Downloaded Word document (.docx · ${formatBytes(blob.size)}).`);
     } finally {
       setIsExporting(false);
@@ -1809,8 +2002,10 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
     renderIdCardSheet(hiCanvas, 300);
     hiCanvas.toBlob((blob) => {
       if (blob) {
-        downloadBlob(blob, "ID_Card_CR80_A4_300DPI.png");
-        setStatusNotice(`Downloaded 300 DPI A4 Sheet PNG (${formatBytes(blob.size)}).`);
+        downloadBlob(blob, `${idSheetFileBase}.png`);
+        setStatusNotice(
+          `Downloaded 300 DPI ${activeIdSheetDims.menuLabel} Sheet PNG (${formatBytes(blob.size)}).`
+        );
       }
     }, "image/png");
   };
@@ -1823,11 +2018,13 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
       if (!blob) return;
       const outcome = await shareOrDownloadBlob(
         blob,
-        `ID_Card_${batchCardType.replace(/\s+/g, "_")}_A4_300DPI.png`,
+        `ID_Card_${batchCardType.replace(/\s+/g, "_")}_${activeIdSheetDims.fileTag}_300DPI.png`,
         `${batchCardType} Print Sheet (300 DPI)`
       );
       if (outcome === "downloaded") {
-        setStatusNotice(`Saved 300 DPI A4 PNG (${formatBytes(blob.size)}).`);
+        setStatusNotice(
+          `Saved 300 DPI ${activeIdSheetDims.menuLabel} PNG (${formatBytes(blob.size)}).`
+        );
       }
     }, "image/png");
   };
@@ -1867,23 +2064,51 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
     }, "image/png");
   };
 
+  const renderIdSheetPagesForLayout = (
+    layout: SimplePrintLayoutSnapshot,
+    fallbackPaperId: IdSheetPaperId
+  ): SimplePrintPage[] => {
+    const meta = resolveIdSheetPaper(layout.paperSizeId, layout.orientation, fallbackPaperId);
+    const hiCanvas = document.createElement("canvas");
+    renderIdCardSheet(hiCanvas, 300, {
+      widthMm: meta.widthMm,
+      heightMm: meta.heightMm,
+      cutMarks: layout.cutMarks,
+      tone: layout.colorMode === "grayscale" ? "bw" : "color",
+    });
+    return [
+      {
+        dataUrl: hiCanvas.toDataURL("image/png"),
+        widthMm: meta.widthMm,
+        heightMm: meta.heightMm,
+      },
+    ];
+  };
+
   const handlePrintA4Sheet = () => {
     if (!hasAnyIdSheetContent) return;
-    const hiCanvas = document.createElement("canvas");
-    renderIdCardSheet(hiCanvas, 300);
-    const imgUrl = hiCanvas.toDataURL("image/png");
-    const filename = "ID_Card_CR80_A4_300DPI.pdf";
+    const initialPaperId = idSheetPaperId;
+    const initialOrientation = idSheetOrientation;
+    const initialLayout: SimplePrintLayoutSnapshot = {
+      paperSizeId: initialPaperId,
+      orientation: initialOrientation,
+      cutMarks: showCutMarks,
+      borderless: true,
+      colorMode: idPrintTone === "bw" ? "grayscale" : "color",
+    };
+    const initialMeta = resolveIdSheetPaper(initialPaperId, initialOrientation);
+    const pages = renderIdSheetPagesForLayout(initialLayout, initialPaperId);
     void printStudio.openPrintStudio({
-      pages: [{ dataUrl: imgUrl, widthMm: 210, heightMm: 297 }],
-      paperId: "a4",
-      paperShortName: "A4",
-      paperWidthMm: 210,
-      paperHeightMm: 297,
-      orientation: "portrait",
+      pages,
+      paperId: initialMeta.paperId,
+      paperShortName: initialMeta.shortLabel,
+      paperWidthMm: initialMeta.widthMm,
+      paperHeightMm: initialMeta.heightMm,
+      orientation: initialOrientation,
       totalPhotosCount: Math.max(1, customerBatch.length || 1),
       photoSizeLabel: `${activeCardDims.wMm}×${activeCardDims.hMm} mm ID`,
-      title: "Print ID Card A4 Sheet",
-      initialColorMode: idPrintTone === "bw" ? "grayscale" : "color",
+      title: `Print ID Card ${initialMeta.menuLabel} Sheet`,
+      initialColorMode: initialLayout.colorMode,
       initialPaperTypePreset: mirrorForPvc ? "pvc" : "glossy",
       initialCutMarks: showCutMarks,
       initialMirrorHorizontal: false,
@@ -1893,17 +2118,41 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
         offsetYmm: printerCalib.offsetYmm,
         scalePct: printerCalib.scalePct,
       },
+      onLayoutChange: (layout) => {
+        const meta = resolveIdSheetPaper(layout.paperSizeId, layout.orientation, initialPaperId);
+        setIdSheetPaperId(meta.paperId);
+        setIdSheetOrientation(layout.orientation);
+        setShowCutMarks(layout.cutMarks);
+        setIdPrintTone(layout.colorMode === "grayscale" ? "bw" : "color");
+        setStatusNotice(
+          `Print Studio sheet: ${meta.menuLabel} ${
+            layout.orientation === "landscape" ? "Landscape" : "Portrait"
+          } · ${layout.cutMarks ? "Cut marks ON" : "No cut marks"} · ${
+            layout.colorMode === "grayscale" ? "B&W" : "Color"
+          }`
+        );
+      },
+      renderPagesForLayout: (layout) => renderIdSheetPagesForLayout(layout, initialPaperId),
       onError: (msg) => setStatusNotice(msg),
-      onAfterPrint: (pages) => {
-        void buildSheetPdfBlob(pages)
+      onAfterPrint: (printedPages) => {
+        const p0 = printedPages[0];
+        const wMm = Number(p0?.widthMm) || initialMeta.widthMm;
+        const hMm = Number(p0?.heightMm) || initialMeta.heightMm;
+        const printedMeta = resolveIdSheetPaper(
+          inferPrintPaperIdFromDims(wMm, hMm),
+          wMm > hMm ? "landscape" : "portrait",
+          initialPaperId
+        );
+        const filename = `ID_Card_CR80_${printedMeta.fileTag}_300DPI.pdf`;
+        void buildSheetPdfBlob(printedPages)
           .then((blob) =>
             saveReprintJob({
               category: "pvc-sheet",
               title:
                 customerBatch.length > 0
                   ? `ID Card Sheet (${customerBatch.length} batch cards)`
-                  : `ID Card A4 Sheet (${activeCardDims.wMm}×${activeCardDims.hMm}mm)`,
-              subtitle: `A4 300 DPI · ${sheetLayout}`,
+                  : `ID Card ${printedMeta.menuLabel} Sheet (${activeCardDims.wMm}×${activeCardDims.hMm}mm)`,
+              subtitle: `${printedMeta.menuLabel} 300 DPI · ${sheetLayout}`,
               filename,
               mimeType: "application/pdf",
               blob,
@@ -1921,9 +2170,13 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
     setIsExporting(true);
     try {
       const pdfBytes = await buildHighResA4SheetPdfBytes();
-      const file = new File([pdfBytes as BlobPart], "ID_Card_CR80_A4_Sheet.pdf", {
-        type: "application/pdf",
-      });
+      const file = new File(
+        [pdfBytes as BlobPart],
+        `ID_Card_CR80_${activeIdSheetDims.fileTag}_Sheet.pdf`,
+        {
+          type: "application/pdf",
+        }
+      );
       onSendToPdfStudio(file);
     } finally {
       setIsExporting(false);
@@ -2386,51 +2639,108 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
   }, [printSheetIdx, printSheetGroups.length]);
 
   const resolvePrintSheetDimsMm = useCallback(
-    (group: ScannedDocPage[]): { wMm: number; hMm: number; label: string } => {
-      const first = group[0];
-      if (!first) return { wMm: 210, hMm: 297, label: "A4 Portrait" };
-
-      if (printPagesPerSheet === 2) {
-        const target =
-          printPaperTarget === "match"
-            ? PRINT_PAPER_TARGETS[1]
-            : PRINT_PAPER_TARGETS.find((p) => p.id === printPaperTarget) || PRINT_PAPER_TARGETS[1];
-        // 2-Up looks cleanest side-by-side on Landscape paper
-        const longS = Math.max(target.wMm, target.hMm);
-        const shortS = Math.min(target.wMm, target.hMm);
-        return { wMm: longS, hMm: shortS, label: `${target.id.toUpperCase()} Landscape (2-Up)` };
+    (
+      group: ScannedDocPage[],
+      overrides?: {
+        paperTarget?: PrintPaperTarget;
+        orientation?: PageOrientation | null;
+        pagesPerSheet?: 1 | 2;
       }
+    ): { wMm: number; hMm: number; label: string; orientation: PageOrientation } => {
+      const first = group[0];
+      if (!first) {
+        return { wMm: 210, hMm: 297, label: "A4 Portrait", orientation: "portrait" };
+      }
+      const targetId =
+        overrides && overrides.paperTarget !== undefined
+          ? overrides.paperTarget
+          : printPaperTarget;
+      const perSheet =
+        overrides && overrides.pagesPerSheet !== undefined
+          ? overrides.pagesPerSheet
+          : printPagesPerSheet;
+      const orientOverride =
+        overrides && "orientation" in overrides
+          ? overrides.orientation ?? null
+          : printOrientation;
+      const orientSized = (
+        baseW: number,
+        baseH: number,
+        orientation: PageOrientation
+      ): { wMm: number; hMm: number } => {
+        const shortSide = Math.min(baseW, baseH);
+        const longSide = Math.max(baseW, baseH);
+        return orientation === "landscape"
+          ? { wMm: longSide, hMm: shortSide }
+          : { wMm: shortSide, hMm: longSide };
+      };
+      const shortTargetLabel = (id: PrintPaperTarget) =>
+        id === "match" ? "A4" : id === "4x6" ? "4×6" : id.toUpperCase();
 
-      if (printPaperTarget === "match") {
-        const dims = resolveDocPageDimsMm(first);
+      if (perSheet === 2) {
+        const target =
+          targetId === "match" ? findPrintPaperTarget("a4") : findPrintPaperTarget(targetId);
+        const orientation: PageOrientation = orientOverride ?? "landscape";
+        const { wMm, hMm } = orientSized(target.wMm, target.hMm, orientation);
         return {
-          wMm: dims.wMm,
-          hMm: dims.hMm,
-          label: `${dims.tag} (${dims.wMm.toFixed(0)}×${dims.hMm.toFixed(0)} mm)`,
+          wMm,
+          hMm,
+          orientation,
+          label: `${shortTargetLabel(target.id)} ${
+            orientation === "landscape" ? "Landscape" : "Portrait"
+          } (2-Up)`,
         };
       }
 
-      const target = PRINT_PAPER_TARGETS.find((p) => p.id === printPaperTarget) || PRINT_PAPER_TARGETS[1];
+      if (targetId === "match") {
+        const dims = resolveDocPageDimsMm(first);
+        const defaultOrientation: PageOrientation =
+          dims.wMm > dims.hMm * 1.05 ? "landscape" : "portrait";
+        const orientation = orientOverride ?? defaultOrientation;
+        const { wMm, hMm } = orientSized(dims.wMm, dims.hMm, orientation);
+        return {
+          wMm,
+          hMm,
+          orientation,
+          label: `${dims.tag} (${wMm.toFixed(0)}×${hMm.toFixed(0)} mm)`,
+        };
+      }
+
+      const target = findPrintPaperTarget(targetId);
       const pageDims = resolveDocPageDimsMm(first);
-      const isPageLandscape = pageDims.wMm > pageDims.hMm * 1.05;
-      const shortS = Math.min(target.wMm, target.hMm);
-      const longS = Math.max(target.wMm, target.hMm);
+      const defaultOrientation: PageOrientation =
+        pageDims.wMm > pageDims.hMm * 1.05 ? "landscape" : "portrait";
+      const orientation = orientOverride ?? defaultOrientation;
+      const { wMm, hMm } = orientSized(target.wMm, target.hMm, orientation);
       return {
-        wMm: isPageLandscape ? longS : shortS,
-        hMm: isPageLandscape ? shortS : longS,
-        label: `${target.id.toUpperCase()} ${isPageLandscape ? "Landscape" : "Portrait"}`,
+        wMm,
+        hMm,
+        orientation,
+        label: `${shortTargetLabel(target.id)} ${
+          orientation === "landscape" ? "Landscape" : "Portrait"
+        }`,
       };
     },
-    [printPagesPerSheet, printPaperTarget]
+    [printPagesPerSheet, printPaperTarget, printOrientation]
   );
 
   const renderDocPrintSheetCanvas = useCallback(
     (
       group: ScannedDocPage[],
       dpi: number,
-      targetCanvas?: HTMLCanvasElement
+      targetCanvas?: HTMLCanvasElement,
+      overrides?: {
+        paperTarget?: PrintPaperTarget;
+        orientation?: PageOrientation | null;
+        pagesPerSheet?: 1 | 2;
+        forceBw?: boolean;
+        cutMarks?: boolean;
+      }
     ): { canvas: HTMLCanvasElement; wMm: number; hMm: number; label: string } => {
-      const sheet = resolvePrintSheetDimsMm(group);
+      const sheet = resolvePrintSheetDimsMm(group, overrides);
+      const effectiveForceBw = overrides?.forceBw ?? printForceBw;
+      const effectiveCutMarks = overrides?.cutMarks ?? printCutMarks;
+      const effectivePagesPerSheet = overrides?.pagesPerSheet ?? printPagesPerSheet;
       const pxPerMm = dpi / 25.4;
       const rawW = Math.round(sheet.wMm * pxPerMm);
       const rawH = Math.round(sheet.hMm * pxPerMm);
@@ -2450,7 +2760,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
       const marginPx = Math.round(docPdfMarginMm * effPxPerMm);
       const shiftXPx = Math.round(printerCalib.offsetXmm * effPxPerMm);
       const shiftYPx = Math.round(printerCalib.offsetYmm * effPxPerMm);
-      const toneFilter = printForceBw ? "grayscale(100%) contrast(112%)" : "none";
+      const toneFilter = effectiveForceBw ? "grayscale(100%) contrast(112%)" : "none";
       const calibScale = Math.max(0.95, Math.min(1.05, (printerCalib.scalePct || 100) / 100));
 
       ctx.save();
@@ -2460,7 +2770,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
         ctx.translate(-canvasW / 2, -canvasH / 2);
       }
 
-      if (group.length === 1 && printPagesPerSheet === 1) {
+      if (group.length === 1 && effectivePagesPerSheet === 1) {
         const { canvas: flat } = renderFlattenedDocPage(group[0], dpi);
         ctx.save();
         ctx.filter = toneFilter;
@@ -2502,12 +2812,38 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
       }
 
       ctx.restore();
+
+      // Baked exterior corner registration / cut marks (4.5mm brackets at 1.5mm inset)
+      if (effectiveCutMarks) {
+        const inset = Math.round(1.5 * effPxPerMm);
+        const len = Math.max(12, Math.round(4.5 * effPxPerMm));
+        ctx.save();
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = Math.max(2, Math.round(effPxPerMm * 0.35));
+        ctx.lineCap = "butt";
+        const cornerBrackets: Array<[number, number, number, number]> = [
+          [inset, inset, 1, 1],
+          [canvasW - inset, inset, -1, 1],
+          [inset, canvasH - inset, 1, -1],
+          [canvasW - inset, canvasH - inset, -1, -1],
+        ];
+        for (const [cx, cy, dx, dy] of cornerBrackets) {
+          ctx.beginPath();
+          ctx.moveTo(cx + dx * len, cy);
+          ctx.lineTo(cx, cy);
+          ctx.lineTo(cx, cy + dy * len);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
       return { canvas, wMm: sheet.wMm, hMm: sheet.hMm, label: sheet.label };
     },
     [
       resolvePrintSheetDimsMm,
       docPdfMarginMm,
       printForceBw,
+      printCutMarks,
       printPagesPerSheet,
       docScaleMode,
       printerCalib.offsetXmm,
@@ -2533,37 +2869,132 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
     setIsExporting(true);
     setStatusNotice(null);
     try {
-      const targetDpi = printSheetGroups.length > 12 ? 210 : 260;
-      const renderedSheets: Array<{ dataUrl: string; widthMm: number; heightMm: number }> = [];
-      for (let copy = 0; copy < Math.max(1, Math.min(10, printCopies)); copy++) {
-        for (const group of printSheetGroups) {
-          const { canvas, wMm, hMm } = renderDocPrintSheetCanvas(group, targetDpi);
-          renderedSheets.push({
-            dataUrl: canvas.toDataURL("image/png"),
-            widthMm: wMm,
-            heightMm: hMm,
-          });
+      const groups = printSheetGroups;
+      const targetDpi = groups.length > 12 ? 210 : 260;
+      const initialPaperTarget: PrintPaperTarget = printPaperTarget;
+      const initialOrientation = resolvePrintSheetDimsMm(groups[0]).orientation;
+      const copiesAtOpen = Math.max(1, Math.min(10, printCopies));
+      const pagesPerSheetAtOpen = printPagesPerSheet;
+
+      let activePaperTarget: PrintPaperTarget = initialPaperTarget;
+      let userChangedPaperInModal = false;
+      const resolveLayoutTarget = (layout: SimplePrintLayoutSnapshot): PrintPaperTarget => {
+        if (
+          userChangedPaperInModal &&
+          (layout.paperSizeId === "a6" ||
+            layout.paperSizeId === "4x6" ||
+            layout.paperSizeId === "a4")
+        ) {
+          return layout.paperSizeId;
         }
-      }
-      const firstW = Number(renderedSheets[0]?.widthMm) || 210;
-      const firstH = Number(renderedSheets[0]?.heightMm) || 297;
-      const paperId = printPaperTarget === "match" ? "a4" : printPaperTarget;
-      const paperShortName = paperId.toUpperCase();
-      const filename = `Scanned_Documents_${renderedSheets.length}_Sheets_Print.pdf`;
+        return activePaperTarget;
+      };
+      const renderDocPagesForLayout = (
+        layout: SimplePrintLayoutSnapshot,
+        dpi: number
+      ): SimplePrintPage[] => {
+        const target = resolveLayoutTarget(layout);
+        const sheets: SimplePrintPage[] = [];
+        for (let copy = 0; copy < copiesAtOpen; copy++) {
+          for (const group of groups) {
+            const { canvas, wMm, hMm } = renderDocPrintSheetCanvas(group, dpi, undefined, {
+              paperTarget: target,
+              orientation: layout.orientation,
+              pagesPerSheet: pagesPerSheetAtOpen,
+              forceBw: layout.colorMode === "grayscale",
+              cutMarks: layout.cutMarks,
+            });
+            sheets.push({
+              dataUrl: canvas.toDataURL("image/png"),
+              widthMm: wMm,
+              heightMm: hMm,
+            });
+          }
+        }
+        return sheets;
+      };
+
+      const initialLayout: SimplePrintLayoutSnapshot = {
+        paperSizeId:
+          initialPaperTarget === "a6" ||
+          initialPaperTarget === "4x6" ||
+          initialPaperTarget === "a4"
+            ? initialPaperTarget
+            : "custom",
+        orientation: initialOrientation,
+        cutMarks: printCutMarks,
+        borderless: true,
+        colorMode: printForceBw ? "grayscale" : "color",
+      };
+      const initialRendered = renderDocPagesForLayout(initialLayout, targetDpi);
+      const firstW = Number(initialRendered[0]?.widthMm) || 210;
+      const firstH = Number(initialRendered[0]?.heightMm) || 297;
+      const inferredPaper = inferPrintPaperIdFromDims(firstW, firstH);
+      const modalPaperId: PrintPaperSizeId =
+        initialPaperTarget === "a6" ||
+        initialPaperTarget === "4x6" ||
+        initialPaperTarget === "a4"
+          ? initialPaperTarget
+          : initialPaperTarget === "match" && inferredPaper !== "custom"
+            ? inferredPaper
+            : "custom";
+      const modalPaperShortName =
+        modalPaperId === "custom"
+          ? initialPaperTarget === "match"
+            ? resolveDocPageDimsMm(groups[0][0]).tag
+            : initialPaperTarget === "4x6"
+              ? "4×6"
+              : initialPaperTarget.toUpperCase()
+          : modalPaperId === "4x6"
+            ? "4×6"
+            : modalPaperId.toUpperCase();
 
       await printStudio.openPrintStudio({
-        pages: renderedSheets,
-        paperId,
-        paperShortName,
+        pages: initialRendered,
+        paperId: modalPaperId,
+        paperShortName: modalPaperShortName,
         paperWidthMm: firstW,
         paperHeightMm: firstH,
-        orientation: firstW > firstH ? "landscape" : "portrait",
-        totalPhotosCount: renderedSheets.length,
+        orientation: initialOrientation,
+        totalPhotosCount: initialRendered.length,
         photoSizeLabel: printPagesPerSheet === 2 ? "2-Up Document" : "Scanned Document",
-        title: `Print Scanned Documents (${renderedSheets.length} Sheets)`,
-        initialColorMode: printForceBw ? "grayscale" : "color",
+        title: `Print Scanned Documents (${initialRendered.length} Sheets)`,
+        initialColorMode: initialLayout.colorMode,
+        initialCutMarks: initialLayout.cutMarks,
+        initialBorderless: true,
+        hasBakedCutMarks: initialLayout.cutMarks,
+        calibration: {
+          offsetXmm: printerCalib.offsetXmm,
+          offsetYmm: printerCalib.offsetYmm,
+          scalePct: printerCalib.scalePct,
+        },
+        onLayoutChange: (layout) => {
+          if (layout.paperSizeId !== modalPaperId || userChangedPaperInModal) {
+            userChangedPaperInModal = true;
+          }
+          const nextTarget =
+            layout.paperSizeId === "custom"
+              ? activePaperTarget
+              : resolveLayoutTarget(layout);
+          activePaperTarget = nextTarget;
+          setPrintPaperTarget(nextTarget);
+          setPrintOrientation(layout.orientation);
+          setPrintForceBw(layout.colorMode === "grayscale");
+          setPrintCutMarks(layout.cutMarks);
+        },
+        renderPagesForLayout: (layout) => renderDocPagesForLayout(layout, targetDpi),
         onError: (msg) => setStatusNotice(msg),
         onAfterPrint: (pages) => {
+          const p0 = pages[0];
+          const printedW = Number(p0?.widthMm) || firstW;
+          const printedH = Number(p0?.heightMm) || firstH;
+          const printedPaper = inferPrintPaperIdFromDims(printedW, printedH);
+          const label =
+            printedPaper === "custom"
+              ? `${Math.round(printedW)}×${Math.round(printedH)}mm`
+              : printedPaper === "4x6"
+                ? "4×6"
+                : printedPaper.toUpperCase();
           void buildSheetPdfBlob(pages)
             .then((blob) =>
               saveReprintJob({
@@ -2571,9 +3002,10 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                 title: `Scanned Document Print (${pages.length} ${
                   pages.length === 1 ? "sheet" : "sheets"
                 })`,
-                subtitle:
-                  printPagesPerSheet === 2 ? "2-Up Print Layout" : "Multi-Document Scan",
-                filename,
+                subtitle: `${label} · ${
+                  printPagesPerSheet === 2 ? "2-Up Print Layout" : "Multi-Document Scan"
+                }`,
+                filename: `Scanned_Documents_${pages.length}_Sheets_${label.replace(/[^\w]+/g, "")}.pdf`,
                 mimeType: "application/pdf",
                 blob,
               })
@@ -3896,7 +4328,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
               </div>
             </div>
 
-            {/* PINNED 1-ROW EXPORT FOOTER (Print A4 + A4 PDF + More Exports Popover) */}
+            {/* PINNED 1-ROW EXPORT FOOTER (Download PDF + Print Now Print Studio + More Exports Popover) */}
             <div
               ref={moreIdExportsRef}
               className={`${
@@ -4003,20 +4435,20 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                 <button
                   type="button"
                   disabled={isExporting || !hasAnyIdSheetContent}
-                  onClick={handlePrintA4Sheet}
-                  className="flex-1 min-h-[40px] py-2 px-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 whitespace-nowrap"
-                >
-                  <Printer className="w-4 h-4 shrink-0" />
-                  <span>Print A4</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={isExporting || !hasAnyIdSheetContent}
                   onClick={handleDownloadIdSheetPdf}
                   className="flex-1 min-h-[40px] py-2 px-2.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 whitespace-nowrap"
                 >
                   <FileText className="w-4 h-4 shrink-0" />
-                  <span>{isExporting ? "Saving..." : "A4 PDF"}</span>
+                  <span>{isExporting ? "Saving..." : "Download PDF"}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isExporting || !hasAnyIdSheetContent}
+                  onClick={handlePrintA4Sheet}
+                  className="flex-1 min-h-[40px] py-2 px-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                >
+                  <Printer className="w-4 h-4 shrink-0" />
+                  <span>Print Now</span>
                 </button>
                 <button
                   type="button"
@@ -4050,11 +4482,12 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
           >
             <div className="px-3 sm:px-4 py-1.5 sm:py-2 border-b border-slate-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
               <span className="font-bold text-slate-900 dark:text-zinc-100 truncate">
-                Live A4 Print Sheet (210×297mm)
+                Live {activeIdSheetDims.menuLabel} Print Sheet (
+                {`${activeIdSheetDims.widthMm.toFixed(0)}×${activeIdSheetDims.heightMm.toFixed(0)}mm`})
               </span>
               <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
                 <span className="hidden sm:inline font-mono tabular-nums text-[11px] text-slate-500 dark:text-zinc-400">
-                  Card: {activeCardDims.wMm.toFixed(1)} × {activeCardDims.hMm.toFixed(1)} mm · 260 DPI
+                  Card: {activeCardDims.wMm.toFixed(1)} × {activeCardDims.hMm.toFixed(1)} mm · 300 DPI export
                 </span>
                 {(frontCard || backCard) && (
                   <button
@@ -4077,8 +4510,8 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                       })
                     }
                     className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 cursor-pointer"
-                    aria-label="Zoom out A4 ID sheet"
-                    title="Zoom Out A4 Sheet"
+                    aria-label={`Zoom out ${activeIdSheetDims.menuLabel} ID sheet`}
+                    title={`Zoom Out ${activeIdSheetDims.menuLabel} Sheet`}
                   >
                     <ZoomOut className="w-3.5 h-3.5" />
                   </button>
@@ -4086,7 +4519,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                     type="button"
                     onClick={() => setIdSheetZoom("fit")}
                     className="px-1.5 py-0.5 text-[11px] font-semibold cursor-pointer"
-                    title="Fit A4 Sheet"
+                    title={`Fit ${activeIdSheetDims.menuLabel} Sheet`}
                   >
                     {idSheetZoom === "fit" ? "Fit" : `${Math.round(idSheetZoom * 100)}%`}
                   </button>
@@ -4099,8 +4532,8 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                       })
                     }
                     className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 cursor-pointer"
-                    aria-label="Zoom in A4 ID sheet"
-                    title="Zoom In A4 Sheet"
+                    aria-label={`Zoom in ${activeIdSheetDims.menuLabel} ID sheet`}
+                    title={`Zoom In ${activeIdSheetDims.menuLabel} Sheet`}
                   >
                     <ZoomIn className="w-3.5 h-3.5" />
                   </button>
@@ -4112,7 +4545,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                         ? "bg-amber-700 text-white"
                         : "text-slate-600 dark:text-zinc-300 hover:bg-slate-200/70 dark:hover:bg-zinc-800"
                     }`}
-                    title="Zoom A4 Sheet to 200%"
+                    title={`Zoom ${activeIdSheetDims.menuLabel} Sheet to 200%`}
                   >
                     200%
                   </button>
@@ -4125,7 +4558,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                     className="md:hidden px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer shadow-xs"
                   >
                     <Printer className="w-3 h-3" />
-                    <span>Print A4</span>
+                    <span>Print Now</span>
                   </button>
                 )}
                 <button
@@ -4192,12 +4625,14 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                     ref={sheetPreviewCanvasRef}
                     data-testid="id-sheet-preview-canvas"
                     role="img"
-                    aria-label="A4 ID card sheet preview"
+                    aria-label={`${activeIdSheetDims.menuLabel} ID card sheet preview`}
                     style={
                       idSheetZoom === "fit"
                         ? undefined
                         : {
-                            width: `${Math.round(210 * (96 / 25.4) * idSheetZoom)}px`,
+                            width: `${Math.round(
+                              activeIdSheetDims.widthMm * (96 / 25.4) * idSheetZoom
+                            )}px`,
                             height: "auto",
                           }
                     }
@@ -4231,7 +4666,10 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
               <select
                 aria-label="Target printer paper size"
                 value={printPaperTarget}
-                onChange={(e) => setPrintPaperTarget(e.target.value as PrintPaperTarget)}
+                onChange={(e) => {
+                  setPrintPaperTarget(e.target.value as PrintPaperTarget);
+                  setPrintOrientation(null);
+                }}
                 className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 text-[11px] font-semibold text-slate-800 dark:text-zinc-100 cursor-pointer"
               >
                 {PRINT_PAPER_TARGETS.map((p) => (

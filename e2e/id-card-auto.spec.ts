@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
 type CardKind = "front" | "back";
-type DropLayout = "combined" | "pair" | "single";
+type DropLayout = "combined" | "pair" | "single" | "a4page";
 type DropTarget = "upload" | "preview";
 
 /**
@@ -60,7 +60,7 @@ async function dropCards(
         ctx.fillRect(x, y + 8, w * 0.3, 22);
         const qrX = x + w * 0.66;
         const qrY = y + 50;
-        const module = 6;
+        const module = Math.max(2, Math.round(w / 70));
         for (let ry = 0; ry < 16; ry++) {
           for (let rx = 0; rx < 16; rx++) {
             const dark =
@@ -105,6 +105,25 @@ async function dropCards(
         drawCard(ctx, frontX, 100, 500, 315, "front");
         drawCard(ctx, backX, 100, 500, 315, "back");
         dataTransfer.items.add(await toFile(canvas, "combined-cards.png"));
+      } else if (layout === "a4page") {
+        // White A4-style page with a thin dark screenshot frame, two small cards
+        // in the top band and a large blank area below. This used to be split
+        // into "top half" (both cards) and "bottom half" (blank).
+        const canvas = document.createElement("canvas");
+        canvas.width = 472;
+        canvas.height = 651;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw new Error("Canvas unavailable");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#000000";
+        ctx.fillRect(0, 0, canvas.width, 2);
+        ctx.fillRect(0, canvas.height - 2, canvas.width, 2);
+        ctx.fillRect(0, 0, 2, canvas.height);
+        ctx.fillRect(canvas.width - 2, 0, 2, canvas.height);
+        drawCard(ctx, 20, 50, 212, 134, "front");
+        drawCard(ctx, 245, 50, 212, 134, "back");
+        dataTransfer.items.add(await toFile(canvas, "aadhaar-page.png"));
       } else if (layout === "pair") {
         const makeSingle = async (kind: CardKind) => {
           const canvas = document.createElement("canvas");
@@ -224,6 +243,42 @@ async function slotSkinFractions(page: Page) {
   });
 }
 
+/**
+ * Measures warm skin (Front portrait) and dark ink (Back QR/text) per card slot
+ * on the live A4 preview. A blank slot contains neither, which is exactly the
+ * Aadhaar-page regression this guards against.
+ */
+async function slotContentFractions(page: Page) {
+  return page.getByTestId("id-sheet-preview-canvas").evaluate((el) => {
+    const canvas = el as HTMLCanvasElement;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Preview canvas context unavailable");
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const measure = (fromX: number, toX: number) => {
+      let skin = 0;
+      let dark = 0;
+      let total = 0;
+      const y0 = Math.floor(canvas.height * 0.08);
+      const y1 = Math.floor(canvas.height * 0.3);
+      const x0 = Math.floor(canvas.width * fromX);
+      const x1 = Math.floor(canvas.width * toX);
+      for (let y = y0; y < y1; y += 2) {
+        for (let x = x0; x < x1; x += 2) {
+          const p = (y * canvas.width + x) * 4;
+          const r = data[p];
+          const g = data[p + 1];
+          const b = data[p + 2];
+          total++;
+          if (r > 120 && r > g + 8 && g > b + 4 && r - b > 18) skin++;
+          if ((r + g + b) / 3 < 90) dark++;
+        }
+      }
+      return { skin: skin / Math.max(1, total), dark: dark / Math.max(1, total) };
+    };
+    return { left: measure(0.12, 0.44), right: measure(0.56, 0.88) };
+  });
+}
+
 test("combined photo dropped on the A4 preview is split, auto-matched and auto-corrected", async ({
   page,
 }) => {
@@ -277,6 +332,32 @@ test("combined photo dropped on the A4 preview is split, auto-matched and auto-c
   await page.getByRole("button", { name: "Reset to Original" }).click();
   await expect(page.getByText(/Reset back card to the original upload/)).toBeVisible();
   await expect(page.getByLabel("back card colour boost")).toHaveValue("0");
+});
+
+test("two cards on a mostly blank A4 page become two real, separate cards", async ({
+  page,
+}) => {
+  await openIdCardStudio(page);
+  await dropCards(page, { layout: "a4page" });
+
+  await expect(
+    page.getByText("Auto-matched Front & Back • Click ⇄ Swap if needed")
+  ).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("Ready", { exact: true })).toHaveCount(2);
+  await expect(page.getByText(/Detected both cards in one photo/)).toBeVisible();
+
+  // Both slots must carry real card content: portrait skin on the Front, QR ink
+  // on the Back. Before the fix the Back slot was the blank lower page half.
+  await expect
+    .poll(async () => {
+      const content = await slotContentFractions(page);
+      return (
+        content.left.skin > 0.05 &&
+        content.left.skin > content.right.skin * 2 &&
+        content.right.dark > 0.01
+      );
+    })
+    .toBe(true);
 });
 
 test("two separate photos in reverse order still land on the correct sides", async ({
@@ -342,6 +423,39 @@ test("exports true 300 DPI CR80 cards and a full A4 sheet", async ({ page }) => 
   const sheetPath = await (await sheetDownloadPromise).path();
   expect(sheetPath).toBeTruthy();
   expect(readPngSize(sheetPath!)).toEqual({ width: 2480, height: 3508 });
+});
+
+test("Print Now opens shared Print Studio and reflows the sheet for A6 and 4×6", async ({
+  page,
+}) => {
+  await openIdCardStudio(page);
+  await dropCards(page, { layout: "combined" });
+  await expect(page.getByText("Ready", { exact: true })).toHaveCount(2);
+
+  await page.getByRole("button", { name: "Print Now", exact: true }).click();
+  const modal = page.getByRole("dialog", { name: /Print Studio/i });
+  await expect(modal).toBeVisible({ timeout: 15_000 });
+
+  const sheetImg = modal.locator('[data-testid="print-studio-preview-sheet"] img');
+  const sheetSize = () =>
+    sheetImg.evaluate((el) => {
+      const img = el as HTMLImageElement;
+      return { w: img.naturalWidth, h: img.naturalHeight };
+    });
+
+  // Initial A4 portrait sheet at 300 DPI (210×297 mm → 2480×3508 px)
+  await expect.poll(sheetSize).toEqual({ w: 2480, h: 3508 });
+
+  // Paper pills re-render the ID card sheet at the selected paper size & orientation
+  await modal.getByRole("button", { name: "A6", exact: true }).click();
+  await expect.poll(sheetSize).toEqual({ w: 1748, h: 1240 });
+
+  await modal.getByRole("button", { name: "4×6", exact: true }).click();
+  await expect.poll(sheetSize).toEqual({ w: 1795, h: 1205 });
+
+  await modal.getByRole("button", { name: "Close Print Studio" }).click();
+  await expect(modal).toBeHidden();
+  await expect(page.getByText("Live 4×6 Print Sheet (152×102mm)")).toBeVisible();
 });
 
 test("Ctrl+V paste fills the Front card slot", async ({ page }) => {

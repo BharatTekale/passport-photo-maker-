@@ -53,7 +53,11 @@ import {
 } from "../utils/draftStorage";
 import { buildSheetPdfBlob } from "../utils/printSheetPdf";
 import { PrintStudioModal } from "./PrintStudioModal";
-import { useSimplePrintStudio } from "../hooks/useSimplePrintStudio";
+import {
+  useSimplePrintStudio,
+  type SimplePrintLayoutSnapshot,
+  type SimplePrintPage,
+} from "../hooks/useSimplePrintStudio";
 import {
   autoDetectAadhaarCardBounds as detectAadhaarBoundsShared,
   drawPrecisionCardCutMarks,
@@ -92,7 +96,7 @@ interface CropPreset {
 
 type DragHandle = "move" | "n" | "s" | "e" | "w" | "nw" | "ne" | "sw" | "se";
 
-type PaperSizeId = "a4" | "4x6" | "5x7" | "a5" | "letter" | "pvc-tray";
+type PaperSizeId = "a4" | "a6" | "4x6" | "5x7" | "a5" | "letter" | "pvc-tray";
 type PaperOrientation = "portrait" | "landscape";
 type CardArrangement = "side-by-side" | "stacked";
 type SheetVerticalAlign = "top" | "center";
@@ -126,6 +130,16 @@ const PAPER_SPECS: PaperSpec[] = [
     defaultOrientation: "portrait",
     defaultArrangement: "side-by-side",
     description: "Standard laser / inkjet A4 sheet · up to 4 card pairs",
+  },
+  {
+    id: "a6",
+    label: "A6 Sheet (105 × 148 mm)",
+    shortLabel: "A6",
+    widthMm: 105,
+    heightMm: 148,
+    defaultOrientation: "portrait",
+    defaultArrangement: "stacked",
+    description: "A6 half-postcard sheet · Front & Back exact CR80",
   },
   {
     id: "4x6",
@@ -196,6 +210,19 @@ interface PrintPagePlan {
   heightMm: number;
   items: PrintCardPlacement[];
   allowCutMarks: boolean;
+}
+
+interface AadhaarPrintCtx {
+  paperSizeId: PaperSizeId;
+  orientation: PaperOrientation;
+  arrangement: CardArrangement;
+  verticalAlign: SheetVerticalAlign;
+  scalePct: number;
+  copies: number;
+  topMarginMm: number;
+  cardGapMm: number;
+  cutMarks: boolean;
+  colorMode: PrintColorMode;
 }
 
 function getPaperDimensionsMm(
@@ -470,6 +497,122 @@ function renderPrintPageToCanvas(
 
   ctx.restore();
   return canvas;
+}
+
+const AADHAAR_CARD_PAINT_W = 1180;
+const AADHAAR_CARD_PAINT_H = 744;
+
+interface PaintAadhaarCardOptions {
+  target: HTMLCanvasElement | null;
+  src: HTMLCanvasElement;
+  box: CropBox;
+  side: "front" | "back";
+  fitMode: "fill" | "contain";
+  colorMode: PrintColorMode;
+  maskAadhaar: boolean;
+  maskScope: "both" | "front";
+  maskOffsetY: number;
+  showCardBorder: boolean;
+}
+
+/** Paint one flattened CR80 card (1180×744 px, ~350 DPI) with an explicit color mode. */
+function paintAadhaarCardCanvas(opts: PaintAadhaarCardOptions): HTMLCanvasElement | null {
+  const {
+    target,
+    src,
+    box,
+    side,
+    fitMode,
+    colorMode,
+    maskAadhaar,
+    maskScope,
+    maskOffsetY,
+    showCardBorder,
+  } = opts;
+  if (!target) return null;
+  const CR80_W = AADHAAR_CARD_PAINT_W;
+  const CR80_H = AADHAAR_CARD_PAINT_H;
+
+  target.width = CR80_W;
+  target.height = CR80_H;
+  const ctx = target.getContext("2d");
+  if (!ctx) return target;
+
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, CR80_W, CR80_H);
+
+  const sx = Math.max(0, Math.min(src.width - 2, (box.x / 100) * src.width));
+  const sy = Math.max(0, Math.min(src.height - 2, (box.y / 100) * src.height));
+  const sw = Math.max(2, Math.min(src.width - sx, (box.w / 100) * src.width));
+  const sh = Math.max(2, Math.min(src.height - sy, (box.h / 100) * src.height));
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+
+  if (fitMode === "contain") {
+    const srcAspect = sw / sh;
+    let dw = CR80_W;
+    let dh = CR80_H;
+    if (srcAspect > CR80_RATIO) {
+      dh = CR80_W / srcAspect;
+    } else {
+      dw = CR80_H * srcAspect;
+    }
+    const dx = (CR80_W - dw) / 2;
+    const dy = (CR80_H - dh) / 2;
+    ctx.drawImage(src, sx, sy, sw, sh, dx, dy, dw, dh);
+  } else {
+    ctx.drawImage(src, sx, sy, sw, sh, 0, 0, CR80_W, CR80_H);
+  }
+
+  if (colorMode !== "color") {
+    const imgData = ctx.getImageData(0, 0, CR80_W, CR80_H);
+    const data = imgData.data;
+    if (colorMode === "bw") {
+      for (let i = 0; i < data.length; i += 4) {
+        const lum = Math.round(data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114);
+        data[i] = lum;
+        data[i + 1] = lum;
+        data[i + 2] = lum;
+      }
+    } else {
+      // High-contrast Xerox / laser B&W for razor-sharp Aadhaar text & QR code
+      for (let i = 0; i < data.length; i += 4) {
+        const lum = data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
+        const boosted = Math.max(0, Math.min(255, Math.round((lum - 128) * 1.38 + 138)));
+        data[i] = boosted;
+        data[i + 1] = boosted;
+        data[i + 2] = boosted;
+      }
+    }
+    ctx.putImageData(imgData, 0, 0);
+  }
+
+  if (maskAadhaar && (maskScope === "both" || side === "front")) {
+    // UIDAI Masked Aadhaar: cover the first 8 digits (XXXX XXXX) while keeping the last 4 digits intact
+    const maskX = Math.round(CR80_W * 0.235);
+    const maskW = Math.round(CR80_W * 0.365);
+    const maskH = Math.round(CR80_H * 0.095);
+    const baseMaskY = CR80_H * 0.775 + (maskOffsetY / 100) * CR80_H;
+    const maskY = Math.max(10, Math.min(CR80_H - maskH - 10, Math.round(baseMaskY)));
+
+    ctx.save();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(maskX, maskY, maskW, maskH);
+    ctx.fillStyle = "#0f172a";
+    ctx.font = `700 ${Math.round(maskH * 0.68)}px "JetBrains Mono", "Courier New", monospace`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("XXXX  XXXX", maskX + maskW / 2, maskY + maskH / 2 + 1);
+    ctx.restore();
+  }
+
+  if (showCardBorder) {
+    ctx.strokeStyle = colorMode === "color" ? "#cbd5e1" : "#94a3b8";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(1, 1, CR80_W - 2, CR80_H - 2);
+  }
+  return target;
 }
 
 const AADHAAR_PRESETS: CropPreset[] = [
@@ -778,6 +921,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
   const [cardInspectorZoom, setCardInspectorZoom] = useState<number>(1.5);
   const [cardInspectorUrls, setCardInspectorUrls] = useState<{ front: string; back: string } | null>(null);
   const printStudio = useSimplePrintStudio();
+  const printCtxRef = useRef<AadhaarPrintCtx | null>(null);
 
   const cropUndoStackRef = useRef(cropUndoStack);
   const cropRedoStackRef = useRef(cropRedoStack);
@@ -1406,101 +1550,30 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
     const src = sourceCanvasRef.current;
     if (!src) return;
 
-    const CR80_W = 1180;
-    const CR80_H = 744;
-
-    const drawCard = (
-      target: HTMLCanvasElement | null,
-      box: CropBox,
-      side: "front" | "back"
-    ) => {
-      if (!target) return;
-      target.width = CR80_W;
-      target.height = CR80_H;
-      const ctx = target.getContext("2d");
-      if (!ctx) return;
-
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, CR80_W, CR80_H);
-
-      const sx = Math.max(0, Math.min(src.width - 2, (box.x / 100) * src.width));
-      const sy = Math.max(0, Math.min(src.height - 2, (box.y / 100) * src.height));
-      const sw = Math.max(2, Math.min(src.width - sx, (box.w / 100) * src.width));
-      const sh = Math.max(2, Math.min(src.height - sy, (box.h / 100) * src.height));
-
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = "high";
-
-      if (fitMode === "contain") {
-        const srcAspect = sw / sh;
-        let dw = CR80_W;
-        let dh = CR80_H;
-        if (srcAspect > CR80_RATIO) {
-          dh = CR80_W / srcAspect;
-        } else {
-          dw = CR80_H * srcAspect;
-        }
-        const dx = (CR80_W - dw) / 2;
-        const dy = (CR80_H - dh) / 2;
-        ctx.drawImage(src, sx, sy, sw, sh, dx, dy, dw, dh);
-      } else {
-        ctx.drawImage(src, sx, sy, sw, sh, 0, 0, CR80_W, CR80_H);
-      }
-
-      if (colorMode !== "color") {
-        const imgData = ctx.getImageData(0, 0, CR80_W, CR80_H);
-        const data = imgData.data;
-        if (colorMode === "bw") {
-          for (let i = 0; i < data.length; i += 4) {
-            const lum = Math.round(data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114);
-            data[i] = lum;
-            data[i + 1] = lum;
-            data[i + 2] = lum;
-          }
-        } else {
-          // High-contrast Xerox / laser B&W for razor-sharp Aadhaar text & QR code
-          for (let i = 0; i < data.length; i += 4) {
-            const lum = data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
-            const boosted = Math.max(0, Math.min(255, Math.round((lum - 128) * 1.38 + 138)));
-            data[i] = boosted;
-            data[i + 1] = boosted;
-            data[i + 2] = boosted;
-          }
-        }
-        ctx.putImageData(imgData, 0, 0);
-      }
-
-      if (maskAadhaar && (maskScope === "both" || side === "front")) {
-        // UIDAI Masked Aadhaar: cover the first 8 digits (XXXX XXXX) while keeping the last 4 digits intact
-        const maskX = Math.round(CR80_W * 0.235);
-        const maskW = Math.round(CR80_W * 0.365);
-        const maskH = Math.round(CR80_H * 0.095);
-        const baseMaskY = CR80_H * 0.775 + (maskOffsetY / 100) * CR80_H;
-        const maskY = Math.max(10, Math.min(CR80_H - maskH - 10, Math.round(baseMaskY)));
-
-        ctx.save();
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(maskX, maskY, maskW, maskH);
-        ctx.fillStyle = "#0f172a";
-        ctx.font = `700 ${Math.round(maskH * 0.68)}px "JetBrains Mono", "Courier New", monospace`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText("XXXX  XXXX", maskX + maskW / 2, maskY + maskH / 2 + 1);
-        ctx.restore();
-      }
-
-      if (showCardBorder) {
-        ctx.strokeStyle = colorMode === "color" ? "#cbd5e1" : "#94a3b8";
-        ctx.lineWidth = 2;
-        ctx.strokeRect(1, 1, CR80_W - 2, CR80_H - 2);
-      }
-    };
-
     const effFront = swapSides ? backBox : frontBox;
     const effBack = swapSides ? frontBox : backBox;
+    const common = {
+      src,
+      fitMode,
+      colorMode,
+      maskAadhaar,
+      maskScope,
+      maskOffsetY,
+      showCardBorder,
+    } as const;
 
-    drawCard(frontCanvasRef.current, effFront, "front");
-    drawCard(backCanvasRef.current, effBack, "back");
+    paintAadhaarCardCanvas({
+      ...common,
+      target: frontCanvasRef.current,
+      box: effFront,
+      side: "front",
+    });
+    paintAadhaarCardCanvas({
+      ...common,
+      target: backCanvasRef.current,
+      box: effBack,
+      side: "back",
+    });
     setCardsVersion((v) => v + 1);
   }, [
     sourceReady,
@@ -1709,6 +1782,99 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
     setCardInspectorSide(side);
   };
 
+  /**
+   * Render 300 DPI print pages for an explicit Print Studio layout snapshot.
+   * Used for both the initial sheet and every live paper/orientation/cut-mark/tone
+   * change inside PrintStudioModal so the printed sheet always matches the dialog.
+   */
+  const buildAadhaarPagesForLayout = (
+    layout: SimplePrintLayoutSnapshot,
+    frontCanvas: HTMLCanvasElement,
+    backCanvas: HTMLCanvasElement
+  ): SimplePrintPage[] => {
+    const liveCtx = printCtxRef.current;
+    const fallbackPaper: PaperSizeId = liveCtx?.paperSizeId ?? paperSizeId;
+    const nextPaperId: PaperSizeId =
+      layout.paperSizeId === "a6" ||
+      layout.paperSizeId === "4x6" ||
+      layout.paperSizeId === "a4"
+        ? layout.paperSizeId
+        : fallbackPaper;
+    const spec = PAPER_SPECS.find((p) => p.id === nextPaperId) || PAPER_SPECS[0];
+    const currentColor: PrintColorMode = liveCtx?.colorMode ?? colorMode;
+    const nextColorMode: PrintColorMode =
+      layout.colorMode === "color"
+        ? "color"
+        : currentColor === "bw-sharp"
+          ? "bw-sharp"
+          : "bw";
+
+    let pageFront = frontCanvas;
+    let pageBack = backCanvas;
+    const src = sourceCanvasRef.current;
+    if (src) {
+      const tonedFront = document.createElement("canvas");
+      const tonedBack = document.createElement("canvas");
+      const effFront = swapSides ? backBox : frontBox;
+      const effBack = swapSides ? frontBox : backBox;
+      paintAadhaarCardCanvas({
+        target: tonedFront,
+        src,
+        box: effFront,
+        side: "front",
+        fitMode,
+        colorMode: nextColorMode,
+        maskAadhaar,
+        maskScope,
+        maskOffsetY,
+        showCardBorder,
+      });
+      paintAadhaarCardCanvas({
+        target: tonedBack,
+        src,
+        box: effBack,
+        side: "back",
+        fitMode,
+        colorMode: nextColorMode,
+        maskAadhaar,
+        maskScope,
+        maskOffsetY,
+        showCardBorder,
+      });
+      pageFront = tonedFront;
+      pageBack = tonedBack;
+    }
+
+    const plan = computePrintSheetPlan(
+      spec,
+      layout.orientation,
+      liveCtx?.arrangement ?? cardArrangement,
+      liveCtx?.verticalAlign ?? verticalAlign,
+      liveCtx?.scalePct ?? printScalePct,
+      liveCtx?.copies ?? printCopies,
+      liveCtx?.topMarginMm ?? topMarginMm,
+      liveCtx?.cardGapMm ?? cardGapMm
+    );
+    // Exact 300 DPI print raster (300 / 25.4 = 11.811 px/mm) with saved printer ±mm calibration
+    const printPxPerMm = 300 / 25.4;
+    return plan.pages.map((page) => ({
+      widthMm: page.widthMm,
+      heightMm: page.heightMm,
+      dataUrl: renderPrintPageToCanvas(
+        page,
+        pageFront,
+        pageBack,
+        printPxPerMm,
+        layout.cutMarks,
+        printerCalib.offsetXmm,
+        printerCalib.offsetYmm,
+        savedBatchPairs.length > 0 ? savedBatchPairs : undefined,
+        printerCalib.scalePct,
+        mirrorForPvc
+      ).toDataURL("image/png"),
+    }));
+  };
+
   // Direct Print via Print Studio (exposes Paper Type, Paper Source, Driver Properties & 100% Scale)
   const handleDirectPrint = async () => {
     const front = frontCanvasRef.current;
@@ -1718,52 +1884,107 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
     setIsPrinting(true);
     setExportError(null);
     try {
-      // Exact 300 DPI print raster (300 / 25.4 = 11.811 px/mm) with saved printer ±mm calibration
-      const printPxPerMm = 300 / 25.4;
-      const renderedPages = printPlan.pages.map((page) => ({
-        widthMm: page.widthMm,
-        heightMm: page.heightMm,
-        dataUrl: renderPrintPageToCanvas(
-          page,
-          front,
-          back,
-          printPxPerMm,
-          showCutMarks,
-          printerCalib.offsetXmm,
-          printerCalib.offsetYmm,
-          savedBatchPairs.length > 0 ? savedBatchPairs : undefined,
-          printerCalib.scalePct,
-          mirrorForPvc
-        ).toDataURL("image/png"),
-      }));
+      const initialCtx: AadhaarPrintCtx = {
+        paperSizeId,
+        orientation: selectedPaper.isDirectTray ? "landscape" : paperOrientation,
+        arrangement: cardArrangement,
+        verticalAlign,
+        scalePct: printScalePct,
+        copies: printCopies,
+        topMarginMm,
+        cardGapMm,
+        cutMarks: showCutMarks,
+        colorMode,
+      };
+      printCtxRef.current = initialCtx;
 
+      const initialLayout: SimplePrintLayoutSnapshot = {
+        paperSizeId:
+          paperSizeId === "a6" || paperSizeId === "4x6" || paperSizeId === "a4"
+            ? paperSizeId
+            : "custom",
+        orientation: initialCtx.orientation,
+        cutMarks: initialCtx.cutMarks,
+        borderless: true,
+        colorMode: initialCtx.colorMode === "color" ? "color" : "grayscale",
+      };
+      const renderedPages = buildAadhaarPagesForLayout(initialLayout, front, back);
       const firstW = Number(renderedPages[0]?.widthMm) || 210;
       const firstH = Number(renderedPages[0]?.heightMm) || 297;
-      const safePaper = selectedPaper.shortLabel.replace(/[^a-zA-Z0-9]+/g, "_");
-      const printFilename = `Aadhaar_PVC_${maskAadhaar ? "Masked_" : ""}${safePaper}_PrintReady.pdf`;
 
       await printStudio.openPrintStudio({
         pages: renderedPages,
-        paperId: selectedPaper.id,
+        paperId: paperSizeId,
         paperShortName: selectedPaper.shortLabel,
         paperWidthMm: firstW,
         paperHeightMm: firstH,
-        orientation: firstW > firstH ? "landscape" : "portrait",
+        orientation: initialLayout.orientation,
         totalPhotosCount: Math.max(1, savedBatchPairs.length || printCopies),
         photoSizeLabel: "85.6×54 mm PVC",
         title: `e-Aadhaar PVC Smart Card Print (${selectedPaper.shortLabel})`,
-        initialColorMode: colorMode === "color" ? "color" : "grayscale",
+        initialColorMode: initialLayout.colorMode,
         initialPaperTypePreset: mirrorForPvc ? "pvc" : "glossy",
-        initialCutMarks: showCutMarks,
+        initialCutMarks: initialLayout.cutMarks,
         initialMirrorHorizontal: false,
-        hasBakedCutMarks: showCutMarks && printPlan.pages.some((p) => p.allowCutMarks),
+        hasBakedCutMarks: initialLayout.cutMarks,
         calibration: {
           offsetXmm: printerCalib.offsetXmm,
           offsetYmm: printerCalib.offsetYmm,
           scalePct: printerCalib.scalePct,
         },
+        onLayoutChange: (layout) => {
+          const prev = printCtxRef.current || initialCtx;
+          const nextPaperId: PaperSizeId =
+            layout.paperSizeId === "a6" ||
+            layout.paperSizeId === "4x6" ||
+            layout.paperSizeId === "a4"
+              ? layout.paperSizeId
+              : prev.paperSizeId;
+          const nextSpec = PAPER_SPECS.find((p) => p.id === nextPaperId) || PAPER_SPECS[0];
+          const paperChanged = nextPaperId !== prev.paperSizeId;
+          let nextArrangement = prev.arrangement;
+          let nextCopies = prev.copies;
+          let nextScalePct = prev.scalePct;
+          if (paperChanged) {
+            nextArrangement = nextSpec.defaultArrangement;
+            if (nextSpec.isDirectTray || nextPaperId === "4x6" || nextPaperId === "5x7") {
+              nextCopies = 1;
+              nextScalePct = 100;
+            }
+          }
+          const nextColor: PrintColorMode =
+            layout.colorMode === "color"
+              ? "color"
+              : prev.colorMode === "bw-sharp"
+                ? "bw-sharp"
+                : "bw";
+          printCtxRef.current = {
+            ...prev,
+            paperSizeId: nextPaperId,
+            orientation: layout.orientation,
+            arrangement: nextArrangement,
+            copies: nextCopies,
+            scalePct: nextScalePct,
+            cutMarks: layout.cutMarks,
+            colorMode: nextColor,
+          };
+          setPaperSizeId(nextPaperId);
+          setPaperOrientation(layout.orientation);
+          if (paperChanged) {
+            setCardArrangement(nextArrangement);
+            setPrintCopies(nextCopies);
+            setPrintScalePct(nextScalePct);
+          }
+          setShowCutMarks(layout.cutMarks);
+          setColorMode(nextColor);
+        },
+        renderPagesForLayout: (layout) => buildAadhaarPagesForLayout(layout, front, back),
         onError: setExportError,
         onAfterPrint: (pages) => {
+          const ctxNow = printCtxRef.current || initialCtx;
+          const paperNow = PAPER_SPECS.find((p) => p.id === ctxNow.paperSizeId) || selectedPaper;
+          const safePaper = paperNow.shortLabel.replace(/[^a-zA-Z0-9]+/g, "_");
+          const printFilename = `Aadhaar_PVC_${maskAadhaar ? "Masked_" : ""}${safePaper}_PrintReady.pdf`;
           void buildSheetPdfBlob(pages)
             .then((blob) =>
               saveReprintJob({
@@ -1773,8 +1994,8 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                     ? `Batch (${savedBatchPairs.length})`
                     : "Card"
                 }`,
-                subtitle: `${selectedPaper.shortLabel} · ${printPlan.pages.length} page${
-                  printPlan.pages.length > 1 ? "s" : ""
+                subtitle: `${paperNow.shortLabel} · ${pages.length} page${
+                  pages.length > 1 ? "s" : ""
                 }`,
                 filename: printFilename,
                 mimeType: "application/pdf",
@@ -2189,7 +2410,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
             className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border border-amber-600/40 bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-950/60 disabled:opacity-50 text-amber-700 dark:text-amber-300 text-[11px] sm:text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors"
           >
             {isExporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5" />}
-            <span>PDF</span>
+            <span>Download PDF</span>
           </button>
           <button
             type="button"
@@ -2198,7 +2419,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
             className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-[11px] sm:text-xs font-bold shadow-xs cursor-pointer whitespace-nowrap transition-colors"
           >
             {isPrinting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Printer className="w-3.5 h-3.5" />}
-            <span>Print</span>
+            <span>Print Now</span>
           </button>
         </div>
       </header>

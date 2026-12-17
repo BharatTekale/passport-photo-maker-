@@ -173,6 +173,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
     };
   }, []);
 
+  const fileReadSeqRef = useRef(0);
   const loadFile = (file: File) => {
     const allowedMimes = ["image/png", "image/jpeg", "image/jpg", "image/webp"];
     const lowerType = (file.type || "").toLowerCase();
@@ -185,13 +186,16 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
       setError("Image is too large (maximum 20 MB). Compress or resize the photo and try again.");
       return;
     }
+    const seq = ++fileReadSeqRef.current;
     const reader = new FileReader();
     const handleReadFailure = () => {
+      if (seq !== fileReadSeqRef.current) return;
       setError("Could not read that image file from your device. Please try again.");
     };
     reader.onerror = handleReadFailure;
     reader.onabort = handleReadFailure;
     reader.onload = (ev) => {
+      if (seq !== fileReadSeqRef.current) return;
       if (typeof ev.target?.result === "string" && ev.target.result) {
         setSourceImage(ev.target.result);
         setMode("edit");
@@ -1059,7 +1063,13 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
             }
           }}
         >
-          <div className="w-max min-w-full min-h-full flex flex-col items-center justify-center">
+          <div
+            className={
+              previewZoom === "fit"
+                ? "w-full h-full flex flex-col items-center justify-center"
+                : "w-max min-w-full min-h-full flex flex-col items-center justify-center"
+            }
+          >
           {isLoading ? (
             <div className="flex flex-col items-center justify-center text-center py-12">
               <div className="w-11 h-11 border-4 border-amber-500/20 border-t-amber-600 rounded-full animate-spin mb-3" />

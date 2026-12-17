@@ -454,10 +454,10 @@ export async function enhanceDataUrlWithAutoHd(
     img.naturalWidth < target.width
       ? target.width
       : Math.min(1400, img.naturalWidth);
-  const outH =
-    img.naturalWidth < target.width
-      ? target.height
-      : Math.round((outW * img.naturalHeight) / Math.max(1, img.naturalWidth));
+  const outH = Math.max(
+    1,
+    Math.round((outW * img.naturalHeight) / Math.max(1, img.naturalWidth))
+  );
 
   const upscaled = resampleCanvasProgressive(srcCanvas, outW, outH);
   applyAdaptiveHdToCanvas(upscaled, tier);

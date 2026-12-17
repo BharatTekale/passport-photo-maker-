@@ -125,6 +125,7 @@ export const PWAUpdatePrompt: React.FC = () => {
   const [dismissed, setDismissed] = useState(false);
   const updateSwRef = useRef<((reloadPage?: boolean) => Promise<void>) | null>(null);
   const lastVersionCheckedRef = useRef<string | null>(null);
+  const dismissedVersionRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -134,9 +135,13 @@ export const PWAUpdatePrompt: React.FC = () => {
 
     const markUpdateAvailable = (newVersionTag?: string) => {
       if (cancelled) return;
-      if (newVersionTag && newVersionTag !== lastVersionCheckedRef.current) {
-        lastVersionCheckedRef.current = newVersionTag;
-        setDismissed(false);
+      const canonicalTag =
+        newVersionTag && !newVersionTag.startsWith("sw-") ? newVersionTag : "sw-update";
+      if (canonicalTag !== lastVersionCheckedRef.current) {
+        lastVersionCheckedRef.current = canonicalTag;
+        if (dismissedVersionRef.current !== canonicalTag) {
+          setDismissed(false);
+        }
       }
       setNeedRefresh(true);
     };
@@ -251,25 +256,64 @@ export const PWAUpdatePrompt: React.FC = () => {
   const handleApplyUpdate = async () => {
     setIsUpdating(true);
     let reloaded = false;
+    let fallbackTimer: number | null = null;
     const safeReload = () => {
       if (reloaded) return;
       reloaded = true;
+      if (fallbackTimer !== null) {
+        window.clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
       window.location.reload();
     };
 
-    // Fallback reload if controllerchange doesn't fire (e.g. already activated SW)
-    const fallbackTimer = window.setTimeout(safeReload, 700);
     try {
       if ("serviceWorker" in navigator) {
         const reg = await navigator.serviceWorker.getRegistration();
         if (reg?.waiting) {
           navigator.serviceWorker.addEventListener("controllerchange", safeReload, { once: true });
+          fallbackTimer = window.setTimeout(safeReload, 1500);
           reg.waiting.postMessage({ type: "SKIP_WAITING" });
+          await updateSwRef.current?.(true);
+          return;
+        }
+        // No waiting worker yet — check for an updated SW before reloading so we
+        // don't spin reloading the same old precached index.html.
+        if (reg) {
+          await reg.update();
+          if (reg.waiting) {
+            navigator.serviceWorker.addEventListener("controllerchange", safeReload, { once: true });
+            fallbackTimer = window.setTimeout(safeReload, 1500);
+            reg.waiting.postMessage({ type: "SKIP_WAITING" });
+            await updateSwRef.current?.(true);
+            return;
+          }
+          if (reg.installing) {
+            await new Promise<void>((resolve) => {
+              const inst = reg.installing!;
+              const done = () => resolve();
+              const waitTimer = window.setTimeout(done, 4000);
+              inst.addEventListener("statechange", () => {
+                if (inst.state === "installed" || inst.state === "redundant") {
+                  window.clearTimeout(waitTimer);
+                  resolve();
+                }
+              });
+            });
+            const waitingAfterInstall = reg.waiting as ServiceWorker | null;
+            if (waitingAfterInstall) {
+              navigator.serviceWorker.addEventListener("controllerchange", safeReload, { once: true });
+              fallbackTimer = window.setTimeout(safeReload, 1500);
+              waitingAfterInstall.postMessage({ type: "SKIP_WAITING" });
+              await updateSwRef.current?.(true);
+              return;
+            }
+          }
         }
       }
       await updateSwRef.current?.(true);
+      safeReload();
     } catch {
-      window.clearTimeout(fallbackTimer);
       safeReload();
     }
   };
@@ -303,7 +347,10 @@ export const PWAUpdatePrompt: React.FC = () => {
       <button
         type="button"
         disabled={isUpdating}
-        onClick={() => setDismissed(true)}
+        onClick={() => {
+          dismissedVersionRef.current = lastVersionCheckedRef.current;
+          setDismissed(true);
+        }}
         aria-label="Dismiss update notification"
         className="p-1 rounded-lg text-slate-800 hover:text-slate-950 hover:bg-slate-950/10 cursor-pointer shrink-0"
       >

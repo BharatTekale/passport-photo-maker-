@@ -44,11 +44,15 @@ export function useStudioShortcuts(handlers: StudioShortcutHandlers) {
     if (!enabled) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (typeof e.key !== "string") return;
+      // Ignore global shortcuts while a modal dialog is open so actions never fire behind it
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       const mod = e.ctrlKey || e.metaKey;
       const inInput = isEditableElement(e.target);
+      const lowerKey = e.key.toLowerCase();
 
       // Ctrl+P -> open studio Print Preview cleanly instead of raw browser chrome print
-      if (mod && e.key.toLowerCase() === "p" && onPrint) {
+      if (mod && lowerKey === "p" && onPrint) {
         e.preventDefault();
         onPrint();
         return;
@@ -56,15 +60,15 @@ export function useStudioShortcuts(handlers: StudioShortcutHandlers) {
 
       if (inInput) return;
 
-      if (mod && e.key.toLowerCase() === "z" && !e.shiftKey && onUndo) {
+      if (mod && lowerKey === "z" && !e.shiftKey && onUndo) {
         e.preventDefault();
         onUndo();
         return;
       }
 
       if (
-        ((mod && e.key.toLowerCase() === "y") ||
-          (mod && e.shiftKey && e.key.toLowerCase() === "z")) &&
+        ((mod && lowerKey === "y") ||
+          (mod && e.shiftKey && lowerKey === "z")) &&
         onRedo
       ) {
         e.preventDefault();

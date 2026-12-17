@@ -763,7 +763,11 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
       setLocalOrientation("portrait");
       setSelectedPrinterProfileId("pvc-dragon");
       setPaperTypePreset("pvc");
-      setDriverMediaType(getShopPrinterProfile("pvc-dragon").driverMediaNames.pvc);
+      setDriverMediaType(
+        isUsingDriverMedia
+          ? matchDriverMediaType("pvc", driverMediaTypes)
+          : getShopPrinterProfile("pvc-dragon").driverMediaNames.pvc
+      );
       setMirrorHorizontal(true);
       setPrintQuality("best");
       setCutMarks(true);
@@ -1748,9 +1752,12 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                       <button
                         type="button"
                         disabled={sheetsCount <= 1 || isSubmitting}
-                        onClick={() =>
-                          setSheetsOverride(Math.max(1, sheetsCount - 1))
-                        }
+                        onClick={() => {
+                          if (totalAvailableSheets > 1 && pageRangeMode !== "all") {
+                            setPageRangeMode("all");
+                          }
+                          setSheetsOverride(Math.max(1, sheetsCount - 1));
+                        }}
                         aria-label="Decrease print sheets"
                         className="w-8 h-8 sm:w-5 sm:h-5 rounded bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 flex items-center justify-center text-slate-700 dark:text-zinc-200 disabled:opacity-35 cursor-pointer"
                       >
@@ -1766,13 +1773,16 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
                             ? sheetsCount >= totalAvailableSheets
                             : sheetsCount >= 99) || isSubmitting
                         }
-                        onClick={() =>
+                        onClick={() => {
+                          if (totalAvailableSheets > 1 && pageRangeMode !== "all") {
+                            setPageRangeMode("all");
+                          }
                           setSheetsOverride(
                             totalAvailableSheets > 1
                               ? Math.min(totalAvailableSheets, sheetsCount + 1)
                               : Math.min(99, sheetsCount + 1)
-                          )
-                        }
+                          );
+                        }}
                         aria-label="Increase print sheets"
                         className="w-8 h-8 sm:w-5 sm:h-5 rounded bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 flex items-center justify-center text-slate-700 dark:text-zinc-200 disabled:opacity-35 cursor-pointer"
                       >
@@ -1991,7 +2001,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
                 <button
                   type="button"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || isRegeneratingPages}
                   onClick={() => onBrowserPrintFallback(colorMode, buildFallbackOptions())}
                   className="min-h-[44px] h-11 px-3.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-slate-100 dark:bg-zinc-800 hover:bg-slate-200 dark:hover:bg-zinc-800 text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 whitespace-nowrap"
                 >
@@ -2001,7 +2011,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
 
                 <button
                   type="submit"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || isRegeneratingPages}
                   className="min-h-[44px] h-11 px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 active:scale-[0.99] text-white text-sm font-bold shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50 whitespace-nowrap"
                 >
                   {isSubmitting ? (

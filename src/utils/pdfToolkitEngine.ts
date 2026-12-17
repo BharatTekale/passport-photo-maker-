@@ -255,6 +255,21 @@ export async function renderPdfThumbnails(
   }
 }
 
+async function loadPdfDocumentSafe(
+  bytes: Uint8Array,
+  password?: string
+): Promise<PDFDocument> {
+  const doc = await PDFDocument.load(bytes, {
+    password: password ?? "",
+  });
+  if (doc.isEncrypted) {
+    throw new Error(
+      "This PDF is password-protected or uses unsupported encryption. Enter the password to continue."
+    );
+  }
+  return doc;
+}
+
 export async function mergePdfFiles(
   inputs: MergePdfInput[]
 ): Promise<{ bytes: Uint8Array; totalPages: number }> {
@@ -266,10 +281,7 @@ export async function mergePdfFiles(
   let totalPages = 0;
 
   for (const item of inputs) {
-    const srcDoc = await PDFDocument.load(item.bytes, {
-      ignoreEncryption: !item.password,
-      password: item.password || undefined,
-    });
+    const srcDoc = await loadPdfDocumentSafe(item.bytes, item.password);
     const copied = await merged.copyPages(srcDoc, srcDoc.getPageIndices());
     for (const page of copied) {
       merged.addPage(page);
@@ -291,10 +303,7 @@ export async function splitPdfDocument(
     password?: string;
   }
 ): Promise<{ blob: Blob; filename: string; fileCount: number; pageCount: number }> {
-  const srcDoc = await PDFDocument.load(bytes, {
-    ignoreEncryption: !options.password,
-    password: options.password || undefined,
-  });
+  const srcDoc = await loadPdfDocumentSafe(bytes, options.password);
   const total = srcDoc.getPageCount();
   const safeBase = (options.baseName || "document").replace(/\.pdf$/i, "").replace(/[^\w.-]+/g, "_");
 
@@ -305,9 +314,17 @@ export async function splitPdfDocument(
     const copied = await outDoc.copyPages(srcDoc, pages.map((p) => p - 1));
     copied.forEach((p) => outDoc.addPage(p));
     const outBytes = await outDoc.save({ useObjectStreams: true });
+    const isContiguous =
+      pages.length > 1 && pages.every((p, idx) => idx === 0 || p === pages[idx - 1] + 1);
+    const pageTag =
+      pages.length === 1
+        ? `page_${pages[0]}`
+        : isContiguous
+        ? `pages_${pages[0]}-${pages[pages.length - 1]}`
+        : `pages_${pages.slice(0, 4).join("_")}${pages.length > 4 ? `_plus${pages.length - 4}` : ""}`;
     return {
       blob: new Blob([outBytes as BlobPart], { type: "application/pdf" }),
-      filename: `${safeBase}_pages_${pages[0]}-${pages[pages.length - 1]}.pdf`,
+      filename: `${safeBase}_${pageTag}.pdf`,
       fileCount: 1,
       pageCount: pages.length,
     };
@@ -412,10 +429,7 @@ export async function compressPdfDocument(
     let losslessBytes: Uint8Array | null = null;
     if (!grayscale) {
       try {
-        const loaded = await PDFDocument.load(bytes, {
-          ignoreEncryption: !options.password,
-          password: options.password || undefined,
-        });
+        const loaded = await loadPdfDocumentSafe(bytes, options.password);
         losslessBytes = await loaded.save({ useObjectStreams: true });
       } catch {
         losslessBytes = null;
@@ -455,12 +469,18 @@ export async function compressPdfDocument(
       });
 
       let bestBytes = compressed;
+      let usedDpi = cfg.dpi;
+      let usedQuality = Math.round(cfg.quality * 100);
       let note = cfg.label + (grayscale ? " · Grayscale" : "");
       if (!grayscale && losslessBytes && losslessBytes.byteLength < bestBytes.byteLength) {
         bestBytes = losslessBytes;
+        usedDpi = 300;
+        usedQuality = 100;
         note = "Lossless stream optimization (smaller than re-encoding)";
       } else if (!grayscale && originalSize < bestBytes.byteLength) {
         bestBytes = bytes;
+        usedDpi = 300;
+        usedQuality = 100;
         note = "Original PDF is already maximally compressed";
       }
 
@@ -471,8 +491,8 @@ export async function compressPdfDocument(
         compressedSize: bestBytes.byteLength,
         savedPercent: Math.max(0, ((originalSize - bestBytes.byteLength) / originalSize) * 100),
         pageCount,
-        usedDpi: cfg.dpi,
-        usedQuality: Math.round(cfg.quality * 100),
+        usedDpi,
+        usedQuality,
         hitTarget: true,
         methodNote: note,
       };
@@ -575,13 +595,16 @@ async function prepareImageBytesForPdf(
   const rot = ((item.rotation % 360) + 360) % 360;
   const swap = rot === 90 || rot === 270;
 
+  if (img.naturalWidth <= 0 || img.naturalHeight <= 0) {
+    throw new Error(`Invalid image dimensions for "${item.name}".`);
+  }
   const maxDim = 2400;
   let drawW = img.naturalWidth;
   let drawH = img.naturalHeight;
   if (Math.max(drawW, drawH) > maxDim) {
     const ratio = maxDim / Math.max(drawW, drawH);
-    drawW = Math.round(drawW * ratio);
-    drawH = Math.round(drawH * ratio);
+    drawW = Math.max(1, Math.round(drawW * ratio));
+    drawH = Math.max(1, Math.round(drawH * ratio));
   }
 
   const outW = swap ? drawH : drawW;
@@ -806,10 +829,7 @@ export async function organizePdfPages(
     throw new Error("At least one page must remain in the PDF.");
   }
 
-  const srcDoc = await PDFDocument.load(bytes, {
-    ignoreEncryption: !password,
-    password: password || undefined,
-  });
+  const srcDoc = await loadPdfDocumentSafe(bytes, password);
   const outDoc = await PDFDocument.create();
 
   for (const op of operations) {
@@ -833,10 +853,7 @@ export async function protectPdfDocument(
     throw new Error("Please enter a password to lock this PDF.");
   }
 
-  const doc = await PDFDocument.load(bytes, {
-    ignoreEncryption: !options.currentPassword,
-    password: options.currentPassword || undefined,
-  });
+  const doc = await loadPdfDocumentSafe(bytes, options.currentPassword);
 
   doc.encrypt({
     userPassword: options.userPassword,

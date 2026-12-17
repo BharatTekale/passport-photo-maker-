@@ -16,7 +16,7 @@ export interface NeuralMatteResult {
   height: number;
 }
 
-const MEDIAPIPE_VISION_VERSION = "1.2.3";
+const MEDIAPIPE_VISION_VERSION = "1.3.0";
 export const MEDIAPIPE_WASM_CDN_ROOTS = [
   `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_VISION_VERSION}/wasm`,
   `https://unpkg.com/@mediapipe/tasks-vision@${MEDIAPIPE_VISION_VERSION}/wasm`,
@@ -58,16 +58,18 @@ async function loadCachedModelBuffer(): Promise<Uint8Array | null> {
     if (!res.ok) {
       throw new Error(`Model CDN HTTP ${res.status}`);
     }
-    if (canUseCache) {
+    const resClone = canUseCache ? res.clone() : null;
+    const buf = await res.arrayBuffer();
+    if (buf.byteLength <= 100_000) return null;
+    if (canUseCache && resClone) {
       try {
         const cache = await window.caches.open(MODEL_CACHE_NAME);
-        await cache.put(MEDIAPIPE_MODEL_CDN_URL, res.clone());
+        await cache.put(MEDIAPIPE_MODEL_CDN_URL, resClone);
       } catch {
         // Ignore quota/storage errors; Workbox or memory still handles runtime
       }
     }
-    const buf = await res.arrayBuffer();
-    return buf.byteLength > 100_000 ? new Uint8Array(buf) : null;
+    return new Uint8Array(buf);
   } catch (err) {
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       throw new Error(

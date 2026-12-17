@@ -35,6 +35,10 @@ export function classifyAiFailure(params: {
   ) {
     return { shouldFallback: true, reason: "billing" };
   }
+  // Validation or safety rejections (400 / 413 / 422) should be shown directly, not masked
+  if (status === 400 || status === 413 || status === 422) {
+    return { shouldFallback: false, reason: "unavailable" };
+  }
   if (
     status === 429 ||
     lower.includes("quota") ||

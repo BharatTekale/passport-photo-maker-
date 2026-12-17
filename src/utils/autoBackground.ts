@@ -213,6 +213,7 @@ function buildFlatCutoutCanvas(
 
   const total = width * height;
   const visited = new Uint8Array(total);
+  const isBg = new Uint8Array(total);
   const queueX = new Int32Array(total);
   const queueY = new Int32Array(total);
   let head = 0;
@@ -224,6 +225,7 @@ function buildFlatCutoutCanvas(
     const idx = index * 4;
     if (data[idx + 3] < 16) {
       visited[index] = 1;
+      isBg[index] = 1;
       queueX[tail] = x;
       queueY[tail] = y;
       tail++;
@@ -232,6 +234,7 @@ function buildFlatCutoutCanvas(
     const { distance } = nearestSeedDistance(data[idx], data[idx + 1], data[idx + 2], seeds);
     if (distance <= tolerance) {
       visited[index] = 1;
+      isBg[index] = 1;
       queueX[tail] = x;
       queueY[tail] = y;
       tail++;
@@ -298,6 +301,7 @@ function buildFlatCutoutCanvas(
         continue;
       }
       visited[nIndex] = 1;
+      isBg[nIndex] = 1;
       queueX[tail] = nx;
       queueY[tail] = ny;
       tail++;
@@ -310,7 +314,7 @@ function buildFlatCutoutCanvas(
 
   const alphaBuf = new Uint8Array(total);
   for (let i = 0; i < total; i++) {
-    if (!visited[i]) {
+    if (!isBg[i]) {
       alphaBuf[i] = data[i * 4 + 3];
       continue;
     }
@@ -702,10 +706,10 @@ export async function replaceStudioBackgroundWithCutout(
       img.naturalWidth < minTarget.width
         ? minTarget.width
         : Math.min(1200, img.naturalWidth);
-    const outH =
-      img.naturalWidth < minTarget.width
-        ? minTarget.height
-        : Math.max(160, Math.round((outW * img.naturalHeight) / Math.max(1, img.naturalWidth)));
+    const outH = Math.max(
+      160,
+      Math.round((outW * img.naturalHeight) / Math.max(1, img.naturalWidth))
+    );
     workCanvas = resampleCanvasProgressive(srcCanvas, outW, outH);
     if (hdTier !== "none") {
       applyAdaptiveHdToCanvas(workCanvas, hdTier);

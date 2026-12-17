@@ -46,7 +46,7 @@ export default defineConfig(({ command }) => {
       },
       VitePWA({
         registerType: 'prompt',
-        includeAssets: ['favicon.ico', 'icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        includeAssets: [],
         manifest: {
           id: '/',
           name: 'Sunil Xerox Studio',
@@ -114,6 +114,8 @@ export default defineConfig(({ command }) => {
           // and shows the "New Update Available" prompt to the user cleanly.
           skipWaiting: false,
           clientsClaim: true,
+          navigateFallbackDenylist: [/^\/api(?:\/|$)/],
+          ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^v$/],
           globPatterns: ['**/*.{js,mjs,css,html,ico,png,jpg,jpeg,webp,svg,woff,woff2,ttf,wasm}'],
           globIgnores: ['mediapipe/**', 'assets/aistudio/**'],
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,

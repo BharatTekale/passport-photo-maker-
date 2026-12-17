@@ -438,9 +438,9 @@ foreach ($pq in $ls.GetPrintQueues()) {
   $qStatus = [string]$pq.QueueStatus
   $workOffline = if ($cim) { [bool]$cim.WorkOffline } else { $false }
   $errState = if ($cim) { [int]$cim.DetectedErrorState } else { 0 }
-  $isOffline = $workOffline -or ($qStatus -match 'Offline') -or ($pq.IsOffline)
+  $isOffline = $workOffline -or ($qStatus -match 'Offline') -or ($pq.IsOffline) -or ($errState -eq 9)
   $isPaperOut = ($qStatus -match 'PaperOut') -or ($errState -eq 4)
-  $hasError = ($qStatus -match 'Error|PaperJam|DoorOpen|NoToner|UserIntervention') -or ($errState -in @(3,4,6,7,8,9,10,11))
+  $hasError = ($qStatus -match 'Error|PaperJam|DoorOpen|NoToner|UserIntervention') -or ($errState -in @(4,6,7,8,10,11))
 
   $mediaTypes = @()
   $paperSources = @()
@@ -562,10 +562,9 @@ export async function openWindowsPrinterProperties(
   }
   const cleanName = typeof requestedPrinterName === "string" ? requestedPrinterName.trim() : "";
   const inventory = await getWindowsPrinters();
-  const matched =
-    (cleanName ? inventory.printers.find((p) => p.name === cleanName) : null) ||
-    inventory.printers.find((p) => p.isDefault) ||
-    inventory.printers[0];
+  const matched = cleanName
+    ? inventory.printers.find((p) => p.name === cleanName) || null
+    : inventory.printers.find((p) => p.isDefault) || inventory.printers[0] || null;
 
   if (!matched) {
     throw new PrintBridgeError(
@@ -876,10 +875,9 @@ export async function executeWindowsPrintJob(
 
   const cleanPrinterName = typeof req.printerName === "string" ? req.printerName.trim() : "";
   const inventory = await getWindowsPrinters();
-  const printer =
-    (cleanPrinterName ? inventory.printers.find((p) => p.name === cleanPrinterName) : null) ||
-    inventory.printers.find((p) => p.isDefault) ||
-    inventory.printers[0];
+  const printer = cleanPrinterName
+    ? inventory.printers.find((p) => p.name === cleanPrinterName) || null
+    : inventory.printers.find((p) => p.isDefault) || inventory.printers[0] || null;
 
   if (!printer) {
     throw new PrintBridgeError(
@@ -923,8 +921,13 @@ export async function executeWindowsPrintJob(
     );
   }
 
-  const firstWidthMm = Number(pagesInput[0]?.widthMm || req.widthMm) || 148;
-  const firstHeightMm = Number(pagesInput[0]?.heightMm || req.heightMm) || 105;
+  const clampMm = (raw: unknown, fallback: number): number => {
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n <= 0) return fallback;
+    return Math.min(1000, Math.max(10, n));
+  };
+  const firstWidthMm = clampMm(pagesInput[0]?.widthMm || req.widthMm, 148);
+  const firstHeightMm = clampMm(pagesInput[0]?.heightMm || req.heightMm, 105);
   const resolvedOrientation: "portrait" | "landscape" =
     req.orientation === "landscape" || req.orientation === "portrait"
       ? req.orientation
@@ -964,8 +967,8 @@ export async function executeWindowsPrintJob(
       fs.writeFileSync(filePath, decoded.buffer);
       writtenPages.push({
         file: filePath,
-        widthMm: Math.max(10, Number(p.widthMm) || firstWidthMm),
-        heightMm: Math.max(10, Number(p.heightMm) || firstHeightMm),
+        widthMm: clampMm(p.widthMm, firstWidthMm),
+        heightMm: clampMm(p.heightMm, firstHeightMm),
       });
     }
 

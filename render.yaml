@@ -7,7 +7,7 @@ services:
     runtime: node
     branch: main
     buildCommand: npm ci && npm run build
-    startCommand: npm start
+    startCommand: NODE_ENV=production npm start
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:

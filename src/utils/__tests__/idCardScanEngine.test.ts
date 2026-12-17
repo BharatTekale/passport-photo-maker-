@@ -117,6 +117,101 @@ describe("detectCardRegionsFromPixels", () => {
     expect(result.mode).toBe("single");
     expect(result.regions).toHaveLength(1);
   });
+
+  it("splits two cards printed on a mostly blank A4 page with a dark screenshot frame", () => {
+    const width = 472;
+    const height = 651;
+    const data = createImage(width, height, [255, 255, 255]);
+    // Dark frame at the extreme edge. This used to fool the background estimator
+    // into treating the whole white page as foreground, so the page got split
+    // into a bogus top half (both cards) and a blank bottom half.
+    rect(data, width, 0, 0, width, 2, [0, 0, 0]);
+    rect(data, width, 0, height - 2, width, 2, [0, 0, 0]);
+    rect(data, width, 0, 0, 2, height, [0, 0, 0]);
+    rect(data, width, width - 2, 0, 2, height, [0, 0, 0]);
+
+    const outline = (x: number, y: number, w: number, h: number) => {
+      rect(data, width, x, y, w, 2, [176, 182, 188]);
+      rect(data, width, x, y + h - 2, w, 2, [176, 182, 188]);
+      rect(data, width, x, y, 2, h, [176, 182, 188]);
+      rect(data, width, x + w - 2, y, 2, h, [176, 182, 188]);
+    };
+    const drawCard = (x: number) => {
+      rect(data, width, x, 50, 212, 134, [255, 255, 255]);
+      outline(x, 50, 212, 134);
+      rect(data, width, x + 8, 58, Math.round(212 * 0.3), 18, [222, 122, 38]);
+      rect(data, width, x + Math.round(212 * 0.65), 58, Math.round(212 * 0.3), 18, [36, 126, 60]);
+      addCardTexture(data, width, x, 50, 212, 134);
+    };
+    drawCard(20);
+    drawCard(245);
+
+    const result = detectCardRegionsFromPixels(data, width, height);
+    expect(result.mode).toBe("two");
+    expect(result.regions).toHaveLength(2);
+    const [left, right] = result.regions;
+
+    // The cards must stay in the top band, not become the top/bottom halves of
+    // the page.
+    expect(left.box.y).toBeGreaterThan(0.04);
+    expect(left.box.h).toBeLessThan(0.3);
+    expect(left.box.y + left.box.h).toBeLessThan(0.4);
+    expect(right.box.y).toBeCloseTo(left.box.y, 1);
+    expect(right.box.x).toBeGreaterThan(0.45);
+    expect(left.box.x).toBeLessThan(0.15);
+
+    for (const region of result.regions) {
+      expect(region.aspect).toBeGreaterThan(1.35);
+      expect(region.aspect).toBeLessThan(1.85);
+    }
+  });
+
+  it("keeps one card on a blank A4 page as a single region", () => {
+    const width = 472;
+    const height = 651;
+    const data = createImage(width, height, [255, 255, 255]);
+    rect(data, width, 0, 0, width, 2, [0, 0, 0]);
+    rect(data, width, 0, height - 2, width, 2, [0, 0, 0]);
+    rect(data, width, 0, 0, 2, height, [0, 0, 0]);
+    rect(data, width, width - 2, 0, 2, height, [0, 0, 0]);
+
+    rect(data, width, 30, 50, 212, 134, [255, 255, 255]);
+    rect(data, width, 30, 50, 212, 2, [176, 182, 188]);
+    rect(data, width, 30, 182, 212, 2, [176, 182, 188]);
+    rect(data, width, 30, 50, 2, 134, [176, 182, 188]);
+    rect(data, width, 240, 50, 2, 134, [176, 182, 188]);
+    addCardTexture(data, width, 30, 50, 212, 134);
+
+    const result = detectCardRegionsFromPixels(data, width, height);
+    expect(result.mode).toBe("single");
+    expect(result.regions).toHaveLength(1);
+    expect(result.regions[0].box.h).toBeLessThan(0.35);
+  });
+
+  it("splits two stacked white cards on a white page", () => {
+    const width = 360;
+    const height = 560;
+    const data = createImage(width, height, [255, 255, 255]);
+    const drawStacked = (y: number) => {
+      rect(data, width, 55, y, 250, 158, [255, 255, 255]);
+      rect(data, width, 55, y, 250, 2, [176, 182, 188]);
+      rect(data, width, 55, y + 156, 250, 2, [176, 182, 188]);
+      rect(data, width, 55, y, 2, 158, [176, 182, 188]);
+      rect(data, width, 303, y, 2, 158, [176, 182, 188]);
+      addCardTexture(data, width, 55, y, 250, 158);
+    };
+    drawStacked(40);
+    drawStacked(330);
+
+    const result = detectCardRegionsFromPixels(data, width, height);
+    expect(result.mode).toBe("two");
+    expect(result.regions).toHaveLength(2);
+    expect(result.regions[0].box.y).toBeLessThan(result.regions[1].box.y);
+    for (const region of result.regions) {
+      expect(region.aspect).toBeGreaterThan(1.2);
+      expect(region.aspect).toBeLessThan(2.0);
+    }
+  });
 });
 
 function syntheticFront(width = 360, height = 227): Uint8ClampedArray {

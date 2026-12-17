@@ -342,8 +342,12 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
     try {
       let pagesToExtract = splitSelectedPages;
       if (splitMode === "extract") {
+        if (!splitRangeInput.trim() && splitSelectedPages.length === 0) {
+          throw new Error("Select at least one page to extract.");
+        }
         const parsed = parsePageRange(splitRangeInput, splitFile.pageCount);
         if (parsed.error) throw new Error(parsed.error);
+        if (parsed.pages.length === 0) throw new Error("Select at least one page to extract.");
         pagesToExtract = parsed.pages;
         setSplitSelectedPages(parsed.pages);
       }
@@ -437,26 +441,35 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
     clearFeedback();
     setGeneratedImgPdf(null);
     const nextItems: ImageToPdfItem[] = [];
+    const failedFiles: string[] = [];
     for (const file of Array.from(fileList)) {
-      if (!file.type.startsWith("image/")) continue;
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result as string);
-        reader.onerror = () => reject(new Error("Read error"));
-        reader.readAsDataURL(file);
-      });
-      const img = await loadHtmlImage(dataUrl);
-      nextItems.push({
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        name: file.name,
-        dataUrl,
-        rotation: 0,
-        width: img.naturalWidth,
-        height: img.naturalHeight,
-      });
+      const isImageMime = file.type ? file.type.startsWith("image/") : /\.(jpe?g|png|webp|avif|bmp|gif)$/i.test(file.name);
+      if (!isImageMime) continue;
+      try {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result as string);
+          reader.onerror = () => reject(new Error("Read error"));
+          reader.readAsDataURL(file);
+        });
+        const img = await loadHtmlImage(dataUrl);
+        nextItems.push({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          name: file.name,
+          dataUrl,
+          rotation: 0,
+          width: img.naturalWidth,
+          height: img.naturalHeight,
+        });
+      } catch {
+        failedFiles.push(file.name);
+      }
     }
     if (nextItems.length > 0) {
       setImgItems((prev) => [...prev, ...nextItems]);
+    }
+    if (failedFiles.length > 0) {
+      setErrorMsg(`Could not load image(s): ${failedFiles.slice(0, 3).join(", ")}`);
     }
   };
 
@@ -644,6 +657,9 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
     clearFeedback();
     setSecResultBytes(null);
     setSecResultName("");
+    setLockPassword("");
+    setLockConfirm("");
+    setUnlockPassword("");
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const info = await inspectPdfBytes(bytes);

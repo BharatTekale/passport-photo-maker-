@@ -425,6 +425,9 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     Array<{ dataUrl: string; widthMm: number; heightMm: number }>
   >([]);
   const [isRegeneratingModalPages, setIsRegeneratingModalPages] = useState(false);
+  const [printerBorderless, setPrinterBorderless] = useState<boolean>(
+    () => loadShopPrintPreset()?.borderless ?? true
+  );
   const modalRegenSeqRef = useRef<number>(0);
   const isFirstModalRenderRef = useRef<boolean>(false);
   const [isSendingNativePrint, setIsSendingNativePrint] = useState(false);
@@ -603,7 +606,10 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
         : sheetSize.id === "4x6"
         ? 152.4
         : sheetSize.id === "custom"
-        ? Math.max(50, customSheetSize.widthMm || 210)
+        ? Math.min(
+            Math.max(50, customSheetSize.widthMm || 210),
+            Math.max(50, customSheetSize.heightMm || 297)
+          )
         : 148;
     const nextH =
       sheetSize.id === "a4"
@@ -611,7 +617,10 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
         : sheetSize.id === "4x6"
         ? 101.6
         : sheetSize.id === "custom"
-        ? Math.max(50, customSheetSize.heightMm || 297)
+        ? Math.max(
+            Math.max(50, customSheetSize.widthMm || 210),
+            Math.max(50, customSheetSize.heightMm || 297)
+          )
         : 105;
     const probe = computeSheetLayout(nextW, nextH, photoW, photoH, sheetSize.id, gapMm, 9999);
     const nextMax = Math.max(1, probe.maxCols * probe.maxRows);
@@ -1283,18 +1292,18 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
       ctx.lineWidth = isHighResExport ? 3.0 : 2.2;
       [startX, startX + gridWidth].forEach((bx) => {
         ctx.beginPath();
-        ctx.moveTo(bx, startY - lineExt);
+        ctx.moveTo(bx, Math.max(0, startY - lineExt));
         ctx.lineTo(bx, startY);
         ctx.moveTo(bx, startY + gridHeight);
-        ctx.lineTo(bx, startY + gridHeight + lineExt);
+        ctx.lineTo(bx, Math.min(canvas.height, startY + gridHeight + lineExt));
         ctx.stroke();
       });
       [startY, startY + gridHeight].forEach((by) => {
         ctx.beginPath();
-        ctx.moveTo(startX - lineExt, by);
+        ctx.moveTo(Math.max(0, startX - lineExt), by);
         ctx.lineTo(startX, by);
         ctx.moveTo(startX + gridWidth, by);
-        ctx.lineTo(startX + gridWidth + lineExt, by);
+        ctx.lineTo(Math.min(canvas.width, startX + gridWidth + lineExt), by);
         ctx.stroke();
       });
       ctx.restore();
@@ -1384,7 +1393,8 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     isBw: boolean
   ) => {
     if (pages.length === 0) return;
-    const pagesTag = totalSheets > 1 ? `_${totalSheets}sheets` : "";
+    const savedPageCount = pages.length;
+    const pagesTag = savedPageCount > 1 ? `_${savedPageCount}sheets` : "";
     const toneSuffix = isBw ? "_BW" : "";
     const printFilename = `PassportSheet_${sheetSize.id.toUpperCase()}_${totalRequestedPhotos}photos${pagesTag}${toneSuffix}_PrintReady.pdf`;
     void buildSheetPdfBlob(pages)
@@ -1392,8 +1402,8 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
         saveReprintJob({
           category: "passport-sheet",
           title: `Passport Sheet (${totalRequestedPhotos} photos)`,
-          subtitle: `${paperDetails.shortName} · ${totalSheets} ${
-            totalSheets === 1 ? "page" : "pages"
+          subtitle: `${paperDetails.shortName} · ${savedPageCount} ${
+            savedPageCount === 1 ? "page" : "pages"
           }`,
           filename: printFilename,
           mimeType: "application/pdf",
@@ -1460,7 +1470,10 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
   }, [
     printModalOpen,
     sheetSize.id,
+    customSheetSize.widthMm,
+    customSheetSize.heightMm,
     orientation,
+    verticalAlign,
     borderWidthPx,
     borderColor,
     showCuttingLines,
@@ -1469,6 +1482,9 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     gapMm,
     photoW,
     photoH,
+    printerCalib.offsetXmm,
+    printerCalib.offsetYmm,
+    printerCalib.scalePct,
   ]);
 
   const handleModalLayoutChange = useCallback(
@@ -1476,20 +1492,20 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
       if (updates.paperSizeId && updates.paperSizeId !== sheetSize.id) {
         const target = SHEET_SIZES.find((s) => s.id === updates.paperSizeId);
         if (target) {
+          if (updates.orientation) {
+            skipNextAutoSheetDefaultsRef.current = true;
+          }
           onChangeConfig({ sheetSize: target });
         }
       }
-      if (updates.orientation && !updates.paperSizeId) {
+      if (updates.orientation) {
         setOrientation(updates.orientation);
       }
       if (updates.cutMarks !== undefined) {
         onChangeConfig({ showCuttingLines: updates.cutMarks });
       }
       if (updates.borderless !== undefined) {
-        onChangeConfig({
-          borderWidthPx: updates.borderless ? 0 : 2,
-          borderColor: updates.borderless ? borderColor : "#000000",
-        });
+        setPrinterBorderless(updates.borderless);
       }
       if (updates.colorMode !== undefined) {
         setColorMode(
@@ -1501,7 +1517,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
         );
       }
     },
-    [sheetSize.id, borderColor, colorMode, onChangeConfig]
+    [sheetSize.id, colorMode, onChangeConfig]
   );
 
   const handleConfirmStudioPrint = async (payload: PrintStudioSubmitPayload) => {
@@ -1620,7 +1636,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     setNativePrintError(null);
     try {
       const effectiveColorMode: "color" | "grayscale" =
-        preset?.colorMode || (colorMode === "color" ? "color" : "grayscale");
+        colorMode === "color" ? preset?.colorMode || "color" : "grayscale";
       const desiredSheetMode: SheetColorMode =
         effectiveColorMode === "grayscale"
           ? colorMode === "bw-sharp"
@@ -1672,6 +1688,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
         setPrintToast(`Sent to ${result.printerName} (${paperShort} • ${mediaShort} • ${qualityShort})`);
       } catch (err) {
         // Open Print Studio modal with the rendered pages and error so user can recover in 1 click
+        isFirstModalRenderRef.current = true;
         setModalSheetPages(pages);
         setNativePrintError(
           err instanceof Error ? err.message : "Quick Print failed. Please check printer."
@@ -1709,6 +1726,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
         printerProfileId: options.printerProfileId,
         paperTypePreset: options.paperTypePreset,
         driverMediaType: options.driverMediaType,
+        paperSource: savedShopPreset?.paperSource,
         printQuality: options.printQuality,
         colorMode: chosenColorMode,
         paperSizeId: options.paperSizeId,
@@ -1731,11 +1749,12 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
       collate: options?.collate ?? true,
       paperTypePreset: options?.paperTypePreset ?? "glossy",
       printerProfileId: options?.printerProfileId,
-      borderless: options?.borderless ?? borderWidthPx === 0,
+      borderless: options?.borderless ?? printerBorderless,
       mirrorHorizontal: options?.mirrorHorizontal ?? false,
-      offsetXmm: printerCalib.offsetXmm,
-      offsetYmm: printerCalib.offsetYmm,
-      scalePct: printerCalib.scalePct,
+      // Calibration offset & scale are already baked into rendered sheet PNGs.
+      offsetXmm: 0,
+      offsetYmm: 0,
+      scalePct: 100,
       onError: setStatusNotice,
     });
   };
@@ -2584,7 +2603,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
           initialColorMode={colorMode === "color" ? "color" : "grayscale"}
           initialPaperSizeId={normalizePrintPaperSizeId(sheetSize.id)}
           initialCutMarks={showCuttingLines}
-          initialBorderless={borderWidthPx === 0}
+          initialBorderless={printerBorderless}
           isRegeneratingPages={isRegeneratingModalPages}
           totalPhotosCount={totalRequestedPhotos}
           photoSizeLabel={`${photoW}×${photoH} mm`}

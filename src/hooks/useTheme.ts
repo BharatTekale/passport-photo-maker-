@@ -5,9 +5,17 @@ export type ThemeMode = "light" | "dark";
 export function useTheme() {
   const [theme, setTheme] = useState<ThemeMode>(() => {
     if (typeof window === "undefined") return "light";
-    const stored = window.localStorage.getItem("studio-theme");
-    if (stored === "dark" || stored === "light") return stored;
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    try {
+      const stored = window.localStorage.getItem("studio-theme");
+      if (stored === "dark" || stored === "light") return stored;
+    } catch {
+      // Ignore storage access errors in restricted/sandboxed contexts
+    }
+    try {
+      return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    } catch {
+      return "light";
+    }
   });
 
   useEffect(() => {

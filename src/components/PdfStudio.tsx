@@ -26,6 +26,7 @@ import {
   Download,
   CheckCircle,
   AlertOctagon,
+  AlertTriangle,
   FileSignature,
   Clock,
   Shield,
@@ -737,8 +738,10 @@ export function PdfStudio({
     }
   }, [pdfDoc, currentPage, zoomScale, pdfWorkspaceTab]);
 
+  const renderSeqRef = useRef(0);
   const renderPdfPage = async () => {
     if (!pdfDoc || !pdfCanvasRef.current) return;
+    const seq = ++renderSeqRef.current;
 
     try {
       // Cancel previous render tasks if active
@@ -747,6 +750,7 @@ export function PdfStudio({
       }
 
       const page = await pdfDoc.getPage(currentPage);
+      if (seq !== renderSeqRef.current || !pdfCanvasRef.current) return;
       const canvas = pdfCanvasRef.current;
       const context = canvas.getContext("2d");
       if (!context) return;
@@ -773,6 +777,7 @@ export function PdfStudio({
       const renderTask = page.render(renderContext);
       renderTaskRef.current = renderTask;
       await renderTask.promise;
+      if (seq !== renderSeqRef.current) return;
 
       // Set overlay canvas sizes to perfectly match the PDF background canvas
       if (overlayCanvasRef.current) {
@@ -1283,9 +1288,52 @@ export function PdfStudio({
           pages.push(newPage);
         }
       } else {
-        // Normal vector load
-        pdfDocObj = await PDFDocument.load(pdfBytes);
-        pages = pdfDocObj.getPages();
+        // Normal vector load — explicitly pass password "" so owner-restricted PDFs decrypt cleanly.
+        try {
+          pdfDocObj = await PDFDocument.load(pdfBytes, { password: "" });
+          if (pdfDocObj.isEncrypted) {
+            throw new Error("Encrypted PDF requires raster fallback.");
+          }
+          pages = pdfDocObj.getPages();
+        } catch {
+          pdfDocObj = await PDFDocument.create();
+          pages = [];
+          for (let i = 1; i <= (pdfDoc?.numPages || 0); i++) {
+            const p = await pdfDoc.getPage(i);
+            const unscaled = p.getViewport({ scale: 1 });
+            const vp = p.getViewport({ scale: 2.0 });
+            const tmp = document.createElement("canvas");
+            tmp.width = Math.max(1, Math.round(vp.width));
+            tmp.height = Math.max(1, Math.round(vp.height));
+            const tCtx = tmp.getContext("2d");
+            if (!tCtx) {
+              tmp.width = 0;
+              tmp.height = 0;
+              throw new Error("Canvas context unavailable for PDF export.");
+            }
+            try {
+              tCtx.fillStyle = "#ffffff";
+              tCtx.fillRect(0, 0, tmp.width, tmp.height);
+              await p.render({ canvasContext: tCtx, viewport: vp }).promise;
+              const jpgData = tmp.toDataURL("image/jpeg", 0.92);
+              const jpgBytes = Uint8Array.from(atob(jpgData.split(",")[1]), (c) =>
+                c.charCodeAt(0)
+              );
+              const emb = await pdfDocObj.embedJpg(jpgBytes);
+              const newPage = pdfDocObj.addPage([unscaled.width, unscaled.height]);
+              newPage.drawImage(emb, {
+                x: 0,
+                y: 0,
+                width: unscaled.width,
+                height: unscaled.height,
+              });
+              pages.push(newPage);
+            } finally {
+              tmp.width = 0;
+              tmp.height = 0;
+            }
+          }
+        }
       }
 
       // We need standard Helvetica fonts
@@ -1395,33 +1443,40 @@ export function PdfStudio({
             const rectW = Math.max(Math.abs(rx2 - rx1), 100);
             const rectH = Math.max(Math.abs(ry2 - ry1), 38);
 
+            const sigForBadge = signatures[0];
+            if (!sigForBadge) continue;
             // Render crisp 4x Adobe Reader signature graphic onto an offscreen canvas and embed directly over sigField.rect
             const dpiScale = 4;
             const badgeCanvas = document.createElement("canvas");
             badgeCanvas.width = Math.round(rectW * dpiScale);
             badgeCanvas.height = Math.round(rectH * dpiScale);
-            const bCtx = badgeCanvas.getContext("2d");
-            if (bCtx) {
-              drawSignatureBadgeOnCanvas(
-                bCtx,
-                0,
-                0,
-                badgeCanvas.width,
-                badgeCanvas.height,
-                signatures[0]
-              );
-              const dataUrl = badgeCanvas.toDataURL("image/png");
-              const rawB64 = dataUrl.split(",")[1];
-              if (rawB64) {
-                const badgeBytes = Uint8Array.from(atob(rawB64), (c) => c.charCodeAt(0));
-                const embeddedBadge = await pdfDocObj.embedPng(badgeBytes);
-                page.drawImage(embeddedBadge, {
-                  x: x1 - 0.5,
-                  y: y1 - 0.5,
-                  width: rectW + 1,
-                  height: rectH + 1,
-                });
+            try {
+              const bCtx = badgeCanvas.getContext("2d");
+              if (bCtx) {
+                drawSignatureBadgeOnCanvas(
+                  bCtx,
+                  0,
+                  0,
+                  badgeCanvas.width,
+                  badgeCanvas.height,
+                  sigForBadge
+                );
+                const dataUrl = badgeCanvas.toDataURL("image/png");
+                const rawB64 = dataUrl.split(",")[1];
+                if (rawB64) {
+                  const badgeBytes = Uint8Array.from(atob(rawB64), (c) => c.charCodeAt(0));
+                  const embeddedBadge = await pdfDocObj.embedPng(badgeBytes);
+                  page.drawImage(embeddedBadge, {
+                    x: x1 - 0.5,
+                    y: y1 - 0.5,
+                    width: rectW + 1,
+                    height: rectH + 1,
+                  });
+                }
               }
+            } finally {
+              badgeCanvas.width = 0;
+              badgeCanvas.height = 0;
             }
           }
         }
@@ -1758,15 +1813,35 @@ export function PdfStudio({
                         <div className="grid grid-cols-2 gap-1.5">
                           <div className="p-1.5 bg-slate-50 dark:bg-zinc-950 border border-gray-100 dark:border-zinc-800/80 rounded-lg text-[11px]">
                             <span className="text-gray-400 uppercase font-bold block text-[11px]">Integrity Status</span>
-                            <span className="text-emerald-600 dark:text-emerald-400 font-extrabold flex items-center gap-0.5 mt-0.5">
-                              <Shield className="w-2.5 h-2.5" /> Validated
-                            </span>
+                            {sig.isValid ? (
+                              <span className="text-emerald-600 dark:text-emerald-400 font-extrabold flex items-center gap-0.5 mt-0.5">
+                                <Shield className="w-2.5 h-2.5" /> Digest Matched
+                              </span>
+                            ) : sig.isTampered ? (
+                              <span className="text-red-600 dark:text-red-400 font-extrabold flex items-center gap-0.5 mt-0.5">
+                                <AlertTriangle className="w-2.5 h-2.5" /> Failed
+                              </span>
+                            ) : (
+                              <span className="text-amber-600 dark:text-amber-400 font-extrabold flex items-center gap-0.5 mt-0.5">
+                                <AlertTriangle className="w-2.5 h-2.5" /> Unverified
+                              </span>
+                            )}
                           </div>
                           <div className="p-1.5 bg-slate-50 dark:bg-zinc-950 border border-gray-100 dark:border-zinc-800/80 rounded-lg text-[11px]">
                             <span className="text-gray-400 uppercase font-bold block text-[11px]">Tamper status</span>
-                            <span className="text-emerald-600 dark:text-emerald-400 font-extrabold flex items-center gap-0.5 mt-0.5">
-                              <CheckCircle className="w-2.5 h-2.5" /> Untampered
-                            </span>
+                            {sig.isTampered ? (
+                              <span className="text-red-600 dark:text-red-400 font-extrabold flex items-center gap-0.5 mt-0.5">
+                                <AlertTriangle className="w-2.5 h-2.5" /> Modified
+                              </span>
+                            ) : sig.digestVerified ? (
+                              <span className="text-emerald-600 dark:text-emerald-400 font-extrabold flex items-center gap-0.5 mt-0.5">
+                                <CheckCircle className="w-2.5 h-2.5" /> Untampered
+                              </span>
+                            ) : (
+                              <span className="text-amber-600 dark:text-amber-400 font-extrabold flex items-center gap-0.5 mt-0.5">
+                                <AlertTriangle className="w-2.5 h-2.5" /> Not Checked
+                              </span>
+                            )}
                           </div>
                         </div>
 
@@ -1869,23 +1944,45 @@ export function PdfStudio({
         )}
 
         {/* Adobe-style top verification banner */}
-        {pdfBytes && signatures.length > 0 && (
-          <div className="mx-3 mt-2.5 bg-emerald-50 dark:bg-emerald-950/25 border border-emerald-200/80 dark:border-emerald-900/40 rounded-xl px-3 py-2 flex items-center justify-between gap-3 text-xs shrink-0">
-            <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-400 font-semibold min-w-0">
-              <CheckCircle className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-              <span className="truncate">
-                Signed and all signatures are verified. Document integrity intact.
-              </span>
+        {pdfBytes && signatures.length > 0 && (() => {
+          const anyTampered = signatures.some((s) => s.isTampered);
+          const allDigestVerified = signatures.every((s) => s.isValid && !s.isTampered);
+          const bannerClasses = anyTampered
+            ? "mx-3 mt-2.5 bg-red-50 dark:bg-red-950/25 border border-red-200/80 dark:border-red-900/40 rounded-xl px-3 py-2 flex items-center justify-between gap-3 text-xs shrink-0"
+            : allDigestVerified
+            ? "mx-3 mt-2.5 bg-emerald-50 dark:bg-emerald-950/25 border border-emerald-200/80 dark:border-emerald-900/40 rounded-xl px-3 py-2 flex items-center justify-between gap-3 text-xs shrink-0"
+            : "mx-3 mt-2.5 bg-amber-50 dark:bg-amber-950/25 border border-amber-200/80 dark:border-amber-900/40 rounded-xl px-3 py-2 flex items-center justify-between gap-3 text-xs shrink-0";
+          const textClasses = anyTampered
+            ? "flex items-center gap-2 text-red-800 dark:text-red-300 font-semibold min-w-0"
+            : allDigestVerified
+            ? "flex items-center gap-2 text-emerald-800 dark:text-emerald-400 font-semibold min-w-0"
+            : "flex items-center gap-2 text-amber-800 dark:text-amber-300 font-semibold min-w-0";
+          return (
+            <div className={bannerClasses}>
+              <div className={textClasses}>
+                {anyTampered || !allDigestVerified ? (
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                ) : (
+                  <CheckCircle className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                )}
+                <span className="truncate">
+                  {anyTampered
+                    ? "Signature warning: document integrity check failed for at least one signature."
+                    : allDigestVerified
+                    ? "Signed — embedded message digest matched. (Root trust not checked offline.)"
+                    : "Signature detected — embedded digest could not be cryptographically verified offline."}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowTrustReportModal(true)}
+                className="px-2.5 py-1 bg-white hover:bg-slate-50 dark:bg-zinc-900 dark:hover:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer text-[11px] transition-colors whitespace-nowrap shrink-0"
+              >
+                Audit Report
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowTrustReportModal(true)}
-              className="px-2.5 py-1 bg-white hover:bg-slate-50 dark:bg-zinc-900 dark:hover:bg-zinc-800 border border-emerald-200 dark:border-zinc-700 rounded-lg font-semibold text-emerald-700 dark:text-emerald-400 cursor-pointer text-[11px] transition-colors whitespace-nowrap shrink-0"
-            >
-              Audit Report
-            </button>
-          </div>
-        )}
+          );
+        })()}
 
         {/* PDF Workspace Top Toolbar Bar */}
         {pdfBytes && (
@@ -2097,11 +2194,12 @@ export function PdfStudio({
                     );
 
                     const sigInfo = signatures[0];
-                    const signerName = (sigInfo?.signerName || "DS UNIQUE IDENTIFICATION AUTHORITY OF INDIA").trim();
-                    const signingTime = (sigInfo?.signingTime || "").trim();
-                    const reason = (sigInfo?.reason || "").trim();
-                    const location = (sigInfo?.location || "").trim();
-                    const isTampered = sigInfo?.isTampered ?? false;
+                    if (!sigInfo) return null;
+                    const signerName = (sigInfo.signerName || "Unknown Signer").trim();
+                    const signingTime = (sigInfo.signingTime || "").trim();
+                    const reason = (sigInfo.reason || "").trim();
+                    const location = (sigInfo.location || "").trim();
+                    const isTampered = sigInfo.isTampered || !sigInfo.isValid;
 
                     return (
                       <button
@@ -2648,9 +2746,9 @@ export function PdfStudio({
                   return "India Controller of Certifying Authorities (CCA) Trusted Chain";
                 })()}
               </p>
-              <div className="text-[11px] text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5 font-mono pt-0.5">
-                <CheckCircle className="w-3 h-3 shrink-0" />
-                <span>Status: CCA Root Store Certified Trust Link Active</span>
+              <div className="text-[11px] text-amber-700 dark:text-amber-400 flex items-center gap-1.5 font-mono pt-0.5">
+                <Info className="w-3 h-3 shrink-0" />
+                <span>Offline check: certificate issuer parsed locally (root CA chain not verified online)</span>
               </div>
             </div>
 

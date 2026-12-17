@@ -348,8 +348,15 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
     []
   );
 
+  const photoAspectRef = useRef(photoAspect);
+  const lockAspectRef = useRef(lockAspect);
+  photoAspectRef.current = photoAspect;
+  lockAspectRef.current = lockAspect;
+
   const initCrop = useCallback(
     (image: PreviewImage, box: PortraitFramingResult | null) => {
+      const aspect = photoAspectRef.current;
+      const locked = lockAspectRef.current;
       const W = image.width;
       const H = image.height;
       let w: number;
@@ -360,25 +367,25 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
       if (box) {
         const headH = Math.max(0.05, box.headHeightRatio) * H;
         h = clamp(headH / 0.46, H * 0.24, H);
-        w = h * photoAspect;
+        w = h * aspect;
         if (w > W) {
           w = W;
-          h = w / photoAspect;
+          h = w / aspect;
         }
         cx = (box.faceCenterX || 0.5) * W;
         top = box.headTop * H - h * 0.1;
       } else {
-        h = Math.min(H, W / photoAspect) * 0.94;
-        w = h * photoAspect;
+        h = Math.min(H, W / aspect) * 0.94;
+        w = h * aspect;
         cx = W / 2;
         top = (H - h) / 2;
       }
 
-      const rect = clampCropRect({ x: cx - w / 2, y: top, w, h }, W, H, lockAspect);
+      const rect = clampCropRect({ x: cx - w / 2, y: top, w, h }, W, H, locked);
       baseCropWidthRef.current = rect.w;
       setCrop(rect);
     },
-    [photoAspect, lockAspect]
+    []
   );
 
   // Build the preview (honouring rotation) and auto-frame the face.

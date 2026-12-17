@@ -160,67 +160,76 @@ export default function App() {
       <CrashRecoveryBar
         visibleRecoveryDrafts={visibleRecoveryDrafts}
         onResumeDraft={async (d) => {
-          if (d.key === "passport") {
-            const rec = await loadWorkspaceDraft<PassportDraftPayload>("passport");
-            if (rec?.payload?.imageBlob) {
-              const dataUrl = await blobToDataUrl(rec.payload.imageBlob);
-              if (rec.payload.sheetPhotos && rec.payload.sheetPhotos.length > 0) {
-                const restoredPhotos: SheetPhotoItem[] = [];
-                for (const sp of rec.payload.sheetPhotos) {
-                  const spDataUrl = await blobToDataUrl(sp.dataBlob);
-                  const spRawUrl = sp.rawBlob ? await blobToDataUrl(sp.rawBlob) : spDataUrl;
-                  restoredPhotos.push({
-                    id: sp.id,
-                    label: sp.label,
-                    copies: sp.copies,
-                    bgColor: sp.bgColor,
-                    bgMode: sp.bgMode,
-                    hdTier: sp.hdTier,
-                    dataUrl: spDataUrl,
-                    rawSourceUrl: spRawUrl,
-                  });
+          try {
+            if (d.key === "passport") {
+              const rec = await loadWorkspaceDraft<PassportDraftPayload>("passport");
+              if (rec?.payload?.imageBlob) {
+                const dataUrl = await blobToDataUrl(rec.payload.imageBlob);
+                if (rec.payload.sheetPhotos && rec.payload.sheetPhotos.length > 0) {
+                  const restoredPhotos: SheetPhotoItem[] = [];
+                  for (const sp of rec.payload.sheetPhotos) {
+                    const spDataUrl = await blobToDataUrl(sp.dataBlob);
+                    const spRawUrl = sp.rawBlob ? await blobToDataUrl(sp.rawBlob) : spDataUrl;
+                    restoredPhotos.push({
+                      id: sp.id,
+                      label: sp.label,
+                      copies: sp.copies,
+                      bgColor: sp.bgColor,
+                      bgMode: sp.bgMode,
+                      hdTier: sp.hdTier,
+                      dataUrl: spDataUrl,
+                      rawSourceUrl: spRawUrl,
+                    });
+                  }
+                  setSheetPhotos(restoredPhotos);
+                  setActiveSheetPhotoId(
+                    rec.payload.activeSheetPhotoId || restoredPhotos[0]?.id || null
+                  );
+                } else {
+                  initializeSingleSheetPhoto(dataUrl);
                 }
-                setSheetPhotos(restoredPhotos);
-                setActiveSheetPhotoId(
-                  rec.payload.activeSheetPhotoId || restoredPhotos[0]?.id || null
+                setImageBase64(dataUrl);
+                setOriginalUploadedImage(dataUrl);
+                const matchSize = PASSPORT_SIZES.find((s) => s.id === rec.payload.selectedSizeId);
+                if (matchSize) setSelectedSize(matchSize);
+                if (rec.payload.customSize) setCustomSize(rec.payload.customSize);
+                setCropScale(rec.payload.cropScale || 100);
+                setCropRotate(rec.payload.cropRotate || 0);
+                setCropX(rec.payload.cropX || 0);
+                setCropY(rec.payload.cropY || 0);
+                if (rec.payload.backgroundColor) setBackgroundColor(rec.payload.backgroundColor);
+                if (typeof rec.payload.bgAutoMode === "boolean") {
+                  setBgAutoMode(rec.payload.bgAutoMode);
+                }
+                if (typeof rec.payload.autoHdEnhance === "boolean") {
+                  setAutoHdEnhance(rec.payload.autoHdEnhance);
+                }
+                if (rec.payload.nameDateStrip) setNameDateStrip(rec.payload.nameDateStrip);
+                if (rec.payload.filters) setFilters(rec.payload.filters);
+                setCurrentStep(
+                  rec.payload.sheetPhotos && rec.payload.sheetPhotos.length > 1 ? "print" : "crop"
                 );
-              } else {
-                initializeSingleSheetPhoto(dataUrl);
+                setActiveApp("passport");
               }
-              setImageBase64(dataUrl);
-              setOriginalUploadedImage(dataUrl);
-              const matchSize = PASSPORT_SIZES.find((s) => s.id === rec.payload.selectedSizeId);
-              if (matchSize) setSelectedSize(matchSize);
-              if (rec.payload.customSize) setCustomSize(rec.payload.customSize);
-              setCropScale(rec.payload.cropScale || 100);
-              setCropRotate(rec.payload.cropRotate || 0);
-              setCropX(rec.payload.cropX || 0);
-              setCropY(rec.payload.cropY || 0);
-              if (rec.payload.backgroundColor) setBackgroundColor(rec.payload.backgroundColor);
-              if (typeof rec.payload.bgAutoMode === "boolean") {
-                setBgAutoMode(rec.payload.bgAutoMode);
-              }
-              if (typeof rec.payload.autoHdEnhance === "boolean") {
-                setAutoHdEnhance(rec.payload.autoHdEnhance);
-              }
-              if (rec.payload.nameDateStrip) setNameDateStrip(rec.payload.nameDateStrip);
-              if (rec.payload.filters) setFilters(rec.payload.filters);
-              setCurrentStep(
-                rec.payload.sheetPhotos && rec.payload.sheetPhotos.length > 1 ? "print" : "crop"
-              );
-              setActiveApp("passport");
+            } else if (d.key === "pvc-maker-batch") {
+              setPdfViewRequest({ id: Date.now(), tab: "sign" });
+              setActiveApp("pdf");
+            } else {
+              setScannerResumeRequest({ id: Date.now(), key: d.key });
+              setActiveApp("id-scan");
             }
-          } else if (d.key === "pvc-maker-batch") {
-            setPdfViewRequest({ id: Date.now(), tab: "sign" });
-            setActiveApp("pdf");
-          } else {
-            setScannerResumeRequest({ id: Date.now(), key: d.key });
-            setActiveApp("id-scan");
+            setDismissedRecoveryBar(true);
+          } catch (err) {
+            console.error("Failed to resume local draft:", err);
           }
-          setDismissedRecoveryBar(true);
         }}
         onWipeLocalData={async () => {
-          await clearAllWorkspaceDrafts();
+          try {
+            await clearAllWorkspaceDrafts();
+          } catch (err) {
+            console.error("Failed to wipe local drafts:", err);
+            return;
+          }
           try {
             window.localStorage.removeItem("photopdf_wifi_scanner_ip");
           } catch {

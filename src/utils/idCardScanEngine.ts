@@ -79,13 +79,21 @@ function estimateBackground(data: Uint8ClampedArray, width: number, height: numb
     gs.push(data[idx + 1]);
     bs.push(data[idx + 2]);
   };
-  for (let x = 0; x < width; x += step) {
-    push(x, 0);
-    push(x, height - 1);
+  // Sample a ring just inside the outer edge. Screenshots/scans often carry a
+  // dark 1-2px frame at x=0/y=0; sampling the outermost pixels would mistake
+  // that frame for the background and mark the whole white page as content.
+  const inset = Math.max(2, Math.round(Math.min(width, height) * 0.015));
+  const x0 = Math.min(width - 1, inset);
+  const x1 = Math.max(0, width - 1 - inset);
+  const y0 = Math.min(height - 1, inset);
+  const y1 = Math.max(0, height - 1 - inset);
+  for (let x = x0; x <= x1; x += step) {
+    push(x, y0);
+    push(x, y1);
   }
-  for (let y = 0; y < height; y += step) {
-    push(0, y);
-    push(width - 1, y);
+  for (let y = y0; y <= y1; y += step) {
+    push(x0, y);
+    push(x1, y);
   }
   return { r: medianOf(rs), g: medianOf(gs), b: medianOf(bs) };
 }
@@ -146,14 +154,23 @@ interface RawComponent {
   bl: { x: number; y: number };
 }
 
-function collectComponents(mask: Uint8Array, width: number, height: number): RawComponent[] {
+interface ComponentCollection {
+  components: RawComponent[];
+  /** Component index per pixel, -1 for background. */
+  labels: Int32Array;
+}
+
+function collectComponents(mask: Uint8Array, width: number, height: number): ComponentCollection {
   const total = width * height;
   const visited = new Uint8Array(total);
   const queue = new Int32Array(total);
+  const labels = new Int32Array(total);
+  labels.fill(-1);
   const components: RawComponent[] = [];
 
   for (let start = 0; start < total; start++) {
     if (!mask[start] || visited[start]) continue;
+    const componentIndex = components.length;
     let head = 0;
     let tail = 0;
     visited[start] = 1;
@@ -177,6 +194,7 @@ function collectComponents(mask: Uint8Array, width: number, height: number): Raw
       const curr = queue[head++];
       const x = curr % width;
       const y = (curr - x) / width;
+      labels[curr] = componentIndex;
       count++;
       if (x < minX) minX = x;
       if (x > maxX) maxX = x;
@@ -223,7 +241,7 @@ function collectComponents(mask: Uint8Array, width: number, height: number): Raw
     components.push({ count, minX, maxX, minY, maxY, tl, tr, br, bl });
   }
 
-  return components;
+  return { components, labels };
 }
 
 function componentFillRatio(c: RawComponent): number {
@@ -237,6 +255,218 @@ function componentAspect(c: RawComponent): number {
 
 function componentAreaRatio(c: RawComponent, width: number, height: number): number {
   return c.count / (width * height);
+}
+
+/**
+ * Page borders, screenshot frames and scanner edges are huge thin rectangles.
+ * They must never be treated as card content, otherwise their bounding box
+ * stretches the detected card area to the whole page.
+ */
+function isFrameLikeComponent(c: RawComponent, width: number, height: number): boolean {
+  const boxW = (c.maxX - c.minX + 1) / width;
+  const boxH = (c.maxY - c.minY + 1) / height;
+  const fill = componentFillRatio(c);
+  const touchesLeft = c.minX <= 1;
+  const touchesRight = c.maxX >= width - 2;
+  const touchesTop = c.minY <= 1;
+  const touchesBottom = c.maxY >= height - 2;
+
+  if (boxW > 0.985 || boxH > 0.985) return true;
+  if (boxW > 0.94 && boxH > 0.94 && fill < 0.4) return true;
+  if (touchesLeft && touchesRight && touchesTop && touchesBottom) return true;
+  if (
+    (boxW > 0.9 && boxH < 0.22 && fill < 0.12) ||
+    (boxH > 0.9 && boxW < 0.22 && fill < 0.12)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+interface ContentBand {
+  box: CardBox;
+  rowScore: number;
+}
+
+/**
+ * Finds dense horizontal content bands (e.g. two cards printed near the top of
+ * a mostly-blank A4 page, or two stacked cards). Page-frame pixels are excluded
+ * through `frameFlags`.
+ */
+function findDenseBandBoxes(
+  collection: ComponentCollection,
+  frameFlags: Uint8Array,
+  width: number,
+  height: number
+): ContentBand[] {
+  const { components, labels } = collection;
+  if (components.length === 0) return [];
+
+  const rowCounts = new Float64Array(height);
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    let count = 0;
+    for (let x = 0; x < width; x++) {
+      const label = labels[row + x];
+      if (label >= 0 && !frameFlags[label]) count++;
+    }
+    rowCounts[y] = count;
+  }
+
+  const rowThreshold = Math.max(2, width * 0.004);
+  const minBandHeight = Math.max(8, height * 0.06);
+  const bands: ContentBand[] = [];
+  let runStart = -1;
+  let runScore = 0;
+  const pushRun = (runEnd: number) => {
+    const bandHeight = runEnd - runStart + 1;
+    if (bandHeight < minBandHeight) return;
+    const colThreshold = Math.max(1, bandHeight * 0.005);
+    let minX = width;
+    let maxX = -1;
+    for (let x = 0; x < width; x++) {
+      let count = 0;
+      for (let y = runStart; y <= runEnd; y++) {
+        const label = labels[y * width + x];
+        if (label >= 0 && !frameFlags[label]) count++;
+      }
+      if (count >= colThreshold) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+      }
+    }
+    if (maxX <= minX) return;
+    bands.push({
+      box: {
+        x: minX / width,
+        y: runStart / height,
+        w: (maxX - minX + 1) / width,
+        h: bandHeight / height,
+      },
+      rowScore: runScore,
+    });
+  };
+
+  for (let y = 0; y <= height; y++) {
+    const active = y < height && rowCounts[y] >= rowThreshold;
+    if (active) {
+      if (runStart < 0) {
+        runStart = y;
+        runScore = 0;
+      }
+      runScore += rowCounts[y];
+    }
+    if ((!active || y === height) && runStart >= 0) {
+      pushRun(y - 1);
+      runStart = -1;
+    }
+  }
+
+  return bands.sort((a, b) => b.rowScore - a.rowScore);
+}
+
+/**
+ * Two stacked cards on a white page show up as two dense row bands. Returns
+ * them directly so each slot gets the card, not half of the blank page.
+ */
+function cardPairFromBands(
+  bands: ContentBand[],
+  mask: Uint8Array,
+  width: number,
+  height: number
+): [DetectedCardRegion, DetectedCardRegion] | null {
+  let best: { pair: [ContentBand, ContentBand]; score: number } | null = null;
+  for (let i = 0; i < bands.length; i++) {
+    for (let j = i + 1; j < bands.length; j++) {
+      const a = bands[i];
+      const b = bands[j];
+      const ra = regionFromBox(a.box, width, height);
+      const rb = regionFromBox(b.box, width, height);
+      if (ra.aspect < 1.1 || ra.aspect > 2.2) continue;
+      if (rb.aspect < 1.1 || rb.aspect > 2.2) continue;
+      const upper = a.box.y <= b.box.y ? a : b;
+      const lower = a.box.y <= b.box.y ? b : a;
+      const gap = lower.box.y - (upper.box.y + upper.box.h);
+      if (gap < -0.01 || gap > 0.35) continue;
+      const overlapX = Math.max(
+        0,
+        Math.min(upper.box.x + upper.box.w, lower.box.x + lower.box.w) -
+          Math.max(upper.box.x, lower.box.x)
+      );
+      if (overlapX / Math.max(1e-6, Math.min(upper.box.w, lower.box.w)) < 0.6) continue;
+      const pair: [DetectedCardRegion, DetectedCardRegion] = [
+        regionFromBox(upper.box, width, height),
+        regionFromBox(lower.box, width, height),
+      ];
+      if (!splitLooksValid(pair, mask, width, height)) continue;
+      const score =
+        upper.rowScore +
+        lower.rowScore +
+        (1 - Math.abs(ra.aspect - rb.aspect)) * 100 +
+        (1 - Math.abs((ra.aspect + rb.aspect) / 2 - CR80_ASPECT)) * 200;
+      if (!best || score > best.score) best = { pair: [upper, lower], score };
+    }
+  }
+  if (!best) return null;
+  const [upper, lower] = best.pair;
+  return [
+    regionFromBox(upper.box, width, height),
+    regionFromBox(lower.box, width, height),
+  ];
+}
+
+function unionComponentBox(
+  components: RawComponent[],
+  width: number,
+  height: number
+): CardBox | null {
+  if (components.length === 0) return null;
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+  for (const c of components) {
+    if (c.minX < minX) minX = c.minX;
+    if (c.minY < minY) minY = c.minY;
+    if (c.maxX > maxX) maxX = c.maxX;
+    if (c.maxY > maxY) maxY = c.maxY;
+  }
+  if (maxX <= minX || maxY <= minY) return null;
+  return {
+    x: minX / width,
+    y: minY / height,
+    w: (maxX - minX + 1) / width,
+    h: (maxY - minY + 1) / height,
+  };
+}
+
+function regionMaskCoverage(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  box: CardBox
+): number {
+  const x0 = Math.max(0, Math.round(box.x * width));
+  const y0 = Math.max(0, Math.round(box.y * height));
+  const x1 = Math.min(width, Math.round((box.x + box.w) * width));
+  const y1 = Math.min(height, Math.round((box.y + box.h) * height));
+  if (x1 <= x0 || y1 <= y0) return 0;
+  const insetX = Math.max(1, Math.round((x1 - x0) * 0.04));
+  const insetY = Math.max(1, Math.round((y1 - y0) * 0.04));
+  const sx0 = x0 + insetX;
+  const sy0 = y0 + insetY;
+  const sx1 = Math.max(sx0 + 1, x1 - insetX);
+  const sy1 = Math.max(sy0 + 1, y1 - insetY);
+  let hits = 0;
+  let total = 0;
+  for (let y = sy0; y < sy1; y++) {
+    const row = y * width;
+    for (let x = sx0; x < sx1; x++) {
+      if (mask[row + x]) hits++;
+      total++;
+    }
+  }
+  return hits / Math.max(1, total);
 }
 
 function quadFromBox(box: CardBox): QuadCorners {
@@ -494,8 +724,88 @@ function sortRegionsForReadingOrder(regions: [DetectedCardRegion, DetectedCardRe
       : [b, a];
 }
 
-function splitLooksValid(regions: [DetectedCardRegion, DetectedCardRegion]): boolean {
-  return regions.every((r) => r.aspect >= 1.05 && r.aspect <= 2.35);
+function splitLooksValid(
+  regions: [DetectedCardRegion, DetectedCardRegion],
+  mask: Uint8Array,
+  width: number,
+  height: number
+): boolean {
+  return regions.every((r) => {
+    if (r.aspect < 1.05 || r.aspect > 2.35) return false;
+    if (r.box.w < 0.06 || r.box.h < 0.06) return false;
+    // Reject bogus halves such as the blank lower half of an A4 page. A real
+    // card always carries some text, photo, QR or edge detail.
+    return regionMaskCoverage(mask, width, height, r.box) >= 0.006;
+  });
+}
+
+function regionFromBox(box: CardBox, width: number, height: number): DetectedCardRegion {
+  return {
+    box,
+    corners: quadFromBox(box),
+    aspect: (box.w * width) / Math.max(1, box.h * height),
+    areaRatio: box.w * box.h,
+  };
+}
+
+function trySplitForPair(
+  region: DetectedCardRegion,
+  mask: Uint8Array,
+  width: number,
+  height: number
+): [DetectedCardRegion, DetectedCardRegion] | null {
+  if (region.aspect >= 2.4) {
+    const split = splitRegion(region, "vertical", mask, width, height);
+    if (splitLooksValid(split, mask, width, height)) return split;
+  }
+  if (region.aspect <= 0.88) {
+    const split = splitRegion(region, "horizontal", mask, width, height);
+    if (splitLooksValid(split, mask, width, height)) return split;
+  }
+  return null;
+}
+
+function findBandPairFromBands(
+  bands: ContentBand[],
+  mask: Uint8Array,
+  width: number,
+  height: number
+): [DetectedCardRegion, DetectedCardRegion] | null {
+  const stacked = cardPairFromBands(bands, mask, width, height);
+  if (stacked) return stacked;
+
+  // Side-by-side pair: the densest band is wider than one CR80 card, so split
+  // it at the central gap and validate both halves.
+  let best: [DetectedCardRegion, DetectedCardRegion] | null = null;
+  let bestScore = -Infinity;
+  for (const band of bands) {
+    const candidate = regionFromBox(band.box, width, height);
+    const split = trySplitForPair(candidate, mask, width, height);
+    if (!split) continue;
+    const score =
+      split.reduce((sum, r) => sum + cardAspectScore(r.aspect), 0) -
+      (split[0].areaRatio + split[1].areaRatio) * 0.15;
+    if (score > bestScore) {
+      bestScore = score;
+      best = split;
+    }
+  }
+  return best;
+}
+
+function findBandPair(
+  mask: Uint8Array,
+  width: number,
+  height: number
+): [DetectedCardRegion, DetectedCardRegion] | null {
+  const collection = collectComponents(mask, width, height);
+  if (collection.components.length === 0) return null;
+  const frameFlags = new Uint8Array(collection.components.length);
+  for (let i = 0; i < collection.components.length; i++) {
+    if (isFrameLikeComponent(collection.components[i], width, height)) frameFlags[i] = 1;
+  }
+  const bands = findDenseBandBoxes(collection, frameFlags, width, height);
+  return findBandPairFromBands(bands, mask, width, height);
 }
 
 /**
@@ -513,7 +823,8 @@ export function detectCardRegionsFromPixels(
   }
 
   const { fg, edge, fgCoverage } = buildContentMasks(data, width, height);
-  const components = collectComponents(fg, width, height)
+  const { components: rawComponents } = collectComponents(fg, width, height);
+  const components = rawComponents
     .filter((c) => validComponent(c, width, height))
     .sort((a, b) => {
       const score = (c: RawComponent) => {
@@ -546,44 +857,60 @@ export function detectCardRegionsFromPixels(
       };
     }
 
-    if (bestRegion.aspect >= 2.4) {
-      const split = splitRegion(bestRegion, "vertical", fg, width, height);
-      if (splitLooksValid(split)) return { regions: split, mode: "two" };
-    }
-    if (bestRegion.aspect <= 0.88) {
-      const split = splitRegion(bestRegion, "horizontal", fg, width, height);
-      if (splitLooksValid(split)) return { regions: split, mode: "two" };
-    }
+    const split = trySplitForPair(bestRegion, fg, width, height);
+    if (split) return { regions: split, mode: "two" };
+
+    // One card component can look valid while its partner is nearly white
+    // (e.g. the QR side of an Aadhaar card). Check the dense content band for a
+    // side-by-side pair before giving up and returning a single card.
+    const bandPair = findBandPair(fg, width, height);
+    if (bandPair) return { regions: bandPair, mode: "two" };
     return { regions: [bestRegion], mode: "single" };
   }
 
   // White card on white paper/background: use edge content when the colour mask
-  // has almost nothing to grab onto, then fall back to the detected card bbox.
+  // has almost nothing to grab onto.
   const fallbackMask = fgCoverage > 0.045 ? fg : edge;
-  const fallbackComponents = collectComponents(fallbackMask, width, height)
-    .filter((c) => c.count > width * height * 0.0015)
+  const collection = collectComponents(fallbackMask, width, height);
+  const frameFlags = new Uint8Array(collection.components.length);
+  for (let i = 0; i < collection.components.length; i++) {
+    if (isFrameLikeComponent(collection.components[i], width, height)) frameFlags[i] = 1;
+  }
+  const fallbackComponents = collection.components
+    .filter((c, i) => !frameFlags[i] && c.count > width * height * 0.0015)
     .sort((a, b) => b.count - a.count);
 
+  // Two stacked cards on a white page show up as two dense row bands; a
+  // side-by-side pair shows up as one wide band. Try both, and also try the
+  // union of the strongest non-frame components. The page border can never
+  // stretch the crop to the whole page.
+  const bands = findDenseBandBoxes(collection, frameFlags, width, height);
+  const bandPair = findBandPairFromBands(bands, fallbackMask, width, height);
+  if (bandPair) return { regions: bandPair, mode: "two" };
+
+  const unionBox = unionComponentBox(fallbackComponents.slice(0, 12), width, height);
+  if (unionBox) {
+    const split = trySplitForPair(
+      regionFromBox(unionBox, width, height),
+      fallbackMask,
+      width,
+      height
+    );
+    if (split) return { regions: split, mode: "two" };
+  }
+
   let contentBox: CardBox | null = null;
-  if (fallbackComponents.length > 0) {
-    let minX = width;
-    let minY = height;
-    let maxX = 0;
-    let maxY = 0;
-    for (const c of fallbackComponents.slice(0, 12)) {
-      minX = Math.min(minX, c.minX);
-      minY = Math.min(minY, c.minY);
-      maxX = Math.max(maxX, c.maxX);
-      maxY = Math.max(maxY, c.maxY);
-    }
-    if (maxX > minX && maxY > minY) {
-      contentBox = {
-        x: minX / width,
-        y: minY / height,
-        w: (maxX - minX + 1) / width,
-        h: (maxY - minY + 1) / height,
+  const candidateBoxes = [...bands.map((b) => b.box), unionBox].filter(
+    (box): box is CardBox => box !== null
+  );
+  if (candidateBoxes.length > 0) {
+    contentBox = [...candidateBoxes].sort((a, b) => {
+      const score = (box: CardBox) => {
+        const aspect = (box.w * width) / Math.max(1, box.h * height);
+        return cardAspectScore(aspect) - box.w * box.h * 0.1;
       };
-    }
+      return score(b) - score(a);
+    })[0];
   }
 
   if (!contentBox) {
@@ -596,22 +923,7 @@ export function detectCardRegionsFromPixels(
     }
   }
 
-  const region: DetectedCardRegion = {
-    box: contentBox,
-    corners: quadFromBox(contentBox),
-    aspect: (contentBox.w * width) / Math.max(1, contentBox.h * height),
-    areaRatio: contentBox.w * contentBox.h,
-  };
-
-  if (region.aspect >= 2.4) {
-    const split = splitRegion(region, "vertical", fallbackMask, width, height);
-    if (splitLooksValid(split)) return { regions: split, mode: "two" };
-  }
-  if (region.aspect <= 0.88) {
-    const split = splitRegion(region, "horizontal", fallbackMask, width, height);
-    if (splitLooksValid(split)) return { regions: split, mode: "two" };
-  }
-  return { regions: [region], mode: "single" };
+  return { regions: [regionFromBox(contentBox, width, height)], mode: "single" };
 }
 
 /**

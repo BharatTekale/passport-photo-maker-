@@ -263,40 +263,52 @@ self.onmessage = async (event: MessageEvent<WorkerCompressRequest>) => {
       fits: boolean;
     } | null = null;
 
+    const considerBest = (candidate: NonNullable<typeof bestResult>) => {
+      if (
+        !bestResult ||
+        (candidate.fits && !bestResult.fits) ||
+        (candidate.fits === bestResult.fits && candidate.blob.size < bestResult.blob.size)
+      ) {
+        bestResult = candidate;
+      }
+    };
+
     for (let step = 0; step < maxScaleSteps; step++) {
       const canvas = renderResizedOffscreen(bitmap, curW, curH, flattenWhite);
 
       if (options.format === "png") {
         const attempt = searchOffscreenPngPalette(canvas, maxBytes);
-        bestResult = {
+        considerBest({
           blob: attempt.blob,
           width: canvas.width,
           height: canvas.height,
           quality: 100,
           colors: attempt.colors,
           fits: attempt.fits,
-        };
+        });
         if (attempt.fits) break;
       } else {
         const attempt = await binarySearchOffscreenLossy(canvas, meta.mime, maxBytes);
-        bestResult = {
+        considerBest({
           blob: attempt.blob,
           width: canvas.width,
           height: canvas.height,
           quality: attempt.quality,
           fits: attempt.fits,
-        };
-        if (attempt.fits && (attempt.quality >= 48 || !options.autoResizeForTarget || curW <= 420)) {
+        });
+        if (attempt.fits && curW <= 1400) {
           break;
         }
-        if (attempt.fits && curW <= 1400) {
+        if (attempt.fits && (attempt.quality >= 48 || !options.autoResizeForTarget)) {
           break;
         }
       }
 
-      const nextW = Math.max(160, Math.round(curW * 0.74));
-      const nextH = Math.max(160, Math.round((nextW / curW) * curH));
-      if (nextW === curW && nextH === curH) break;
+      if (Math.min(curW, curH) <= 160) break;
+      const scaleFactor = Math.max(0.74, 160 / Math.min(curW, curH));
+      const nextW = Math.round(curW * scaleFactor);
+      const nextH = Math.round(curH * scaleFactor);
+      if (nextW >= curW || nextH >= curH) break;
       curW = nextW;
       curH = nextH;
     }

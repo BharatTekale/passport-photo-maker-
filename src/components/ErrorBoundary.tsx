@@ -102,14 +102,24 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
                 <span>Retry Workspace</span>
               </button>
               {onResetToHome ? (
-                <button
-                  type="button"
-                  onClick={this.handleBackHome}
-                  className="flex-1 py-2.5 px-4 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-slate-50 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <Home className="w-3.5 h-3.5" />
-                  <span>Back to All Tools</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={this.handleBackHome}
+                    className="flex-1 py-2.5 px-4 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-slate-50 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Home className="w-3.5 h-3.5" />
+                    <span>Back to All Tools</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={this.handleReload}
+                    className="flex-1 py-2.5 px-4 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-slate-50 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <RefreshCcw className="w-3.5 h-3.5" />
+                    <span>Reload Studio</span>
+                  </button>
+                </>
               ) : (
                 <button
                   type="button"

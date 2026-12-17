@@ -237,14 +237,16 @@ export async function saveWorkspaceDraft<T>(
   payload: T,
   options?: SaveWorkspaceDraftOptions
 ): Promise<boolean> {
-  if (!isDraftWriteTokenValid(key, options?.writeToken)) {
+  const token = options?.writeToken ?? getDraftWriteToken(key);
+  if (!isDraftWriteTokenValid(key, token)) {
     return false;
   }
+  const writeUpdatedAt = Date.now();
   try {
     const committed = await withDraftsDb(
       (db) =>
         new Promise<boolean>((resolve, reject) => {
-          if (!isDraftWriteTokenValid(key, options?.writeToken)) {
+          if (!isDraftWriteTokenValid(key, token)) {
             resolve(false);
             return;
           }
@@ -252,7 +254,7 @@ export async function saveWorkspaceDraft<T>(
           const store = tx.objectStore(STORE_NAME);
           const record: SavedDraftRecord<T> = {
             key,
-            updatedAt: Date.now(),
+            updatedAt: writeUpdatedAt,
             itemCount,
             label,
             payload,
@@ -264,9 +266,26 @@ export async function saveWorkspaceDraft<T>(
         })
     );
     if (committed) {
-      if (!isDraftWriteTokenValid(key, options?.writeToken)) {
-        // A wipe or key-clear occurred while the transaction was committing; remove the stale record.
-        await deleteSingleDraftRecordRaw(key);
+      if (!isDraftWriteTokenValid(key, token)) {
+        // A wipe or key-clear occurred while the transaction was committing; remove
+        // ONLY if the stored record is still the one written by this call.
+        await withDraftsDb(
+          (db) =>
+            new Promise<void>((resolve) => {
+              const tx = db.transaction(STORE_NAME, "readwrite");
+              const store = tx.objectStore(STORE_NAME);
+              const req = store.get(key);
+              req.onsuccess = () => {
+                const existing = req.result as SavedDraftRecord<unknown> | undefined;
+                if (existing && existing.updatedAt === writeUpdatedAt) {
+                  store.delete(key);
+                }
+              };
+              tx.oncomplete = () => resolve();
+              tx.onerror = () => resolve();
+              tx.onabort = () => resolve();
+            })
+        ).catch(() => {});
         return false;
       }
       clearDismissedDraftRecord(key);

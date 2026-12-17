@@ -565,6 +565,7 @@ export function PassportStudioWorkspace(props: Controller) {
 
               {/* STEP 4: PRINT SET SHEET (Lazy-Loaded Zero-Scroll 2-Column Studio) */}
               {currentStep === "print" && (
+                <ErrorBoundary toolName="Print Sheet Studio">
                 <Suspense
                   fallback={
                     <div className="flex-1 flex items-center justify-center p-10 text-xs font-semibold text-slate-500 dark:text-zinc-400 gap-2">
@@ -628,6 +629,7 @@ export function PassportStudioWorkspace(props: Controller) {
                     }}
                   />
                 </Suspense>
+                </ErrorBoundary>
               )}
             </div>
 

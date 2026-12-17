@@ -149,15 +149,15 @@ export async function runOfflineOcr(
   throwIfAborted(opts.signal);
   opts.onProgress?.(5, "Starting offline OCR worker...");
 
-  const worker = await getOrCreateTesseractWorker(language, opts.onProgress);
-  throwIfAborted(opts.signal);
-
   const onAbort = () => {
     void terminateOcrWorkerPool();
   };
   opts.signal?.addEventListener("abort", onAbort, { once: true });
 
+  let worker: TesseractWorkerInstance;
   try {
+    worker = await getOrCreateTesseractWorker(language, opts.onProgress);
+    throwIfAborted(opts.signal);
     const res = await worker.recognize(imageDataUrl);
     throwIfAborted(opts.signal);
     opts.onProgress?.(100, "Done");
@@ -427,8 +427,9 @@ export async function buildSearchablePdfBytes(
       if (rawLines.length > 0) {
         allKeywords.push(rawLines.slice(0, 6).join(" "));
         const usableH = Math.max(40, pageH - marginPt * 2);
-        const lineStep = Math.max(5.5, Math.min(18, usableH / Math.max(1, rawLines.length)));
-        const fontSize = Math.max(4.5, Math.min(12, lineStep * 0.72));
+        const rawStep = usableH / Math.max(1, rawLines.length);
+        const lineStep = Math.max(1.5, Math.min(18, rawStep));
+        const fontSize = Math.max(1.2, Math.min(12, lineStep * 0.72));
         const activeFont = unicodeFont || helvetica;
 
         rawLines.forEach((line, idx) => {

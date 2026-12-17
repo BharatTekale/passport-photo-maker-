@@ -31,12 +31,18 @@ export async function buildSheetPdfBlob(
 
     const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
     const isJpeg = /^data:image\/jpe?g/i.test(page.dataUrl);
+    const isPng = /^data:image\/png/i.test(page.dataUrl);
+    if (!isJpeg && !isPng) continue;
     const image = isJpeg ? await pdf.embedJpg(bytes) : await pdf.embedPng(bytes);
     const width = Math.max(1, Number(page.widthMm) || 210) * ptPerMm;
     const height = Math.max(1, Number(page.heightMm) || 297) * ptPerMm;
     const pdfPage = pdf.addPage([width, height]);
 
     pdfPage.drawImage(image, { x: 0, y: 0, width, height });
+  }
+
+  if (pdf.getPageCount() === 0) {
+    throw new Error("Could not embed any valid printable pages into the PDF.");
   }
 
   const savedBytes = await pdf.save({ useObjectStreams: true });

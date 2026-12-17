@@ -406,10 +406,15 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
     detectAvifEncodeSupport().then(setAvifSupported);
   }, []);
 
+  const mountedRef = useRef(true);
+
   // Revoke all Object URLs and dispose background worker cleanly on unmount
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       batchCancelRef.current = true;
+      activeJobIdRef.current++;
       for (const item of queueRef.current) {
         if (item.sourceUrl.startsWith("blob:")) URL.revokeObjectURL(item.sourceUrl);
         if (item.result?.objectUrl) URL.revokeObjectURL(item.result.objectUrl);
@@ -468,6 +473,13 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
       } catch {
         URL.revokeObjectURL(objectUrl);
       }
+    }
+
+    if (!mountedRef.current) {
+      for (const item of decoded) {
+        if (item.sourceUrl.startsWith("blob:")) URL.revokeObjectURL(item.sourceUrl);
+      }
+      return;
     }
 
     if (decoded.length === 0) {
@@ -559,7 +571,11 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
     const timer = setTimeout(async () => {
       try {
         const res = await compressImageBlob(itemSnapshot.sourceFile, buildOptionsForItem(itemSnapshot));
-        if (activeJobIdRef.current !== jobId) {
+        if (
+          !mountedRef.current ||
+          activeJobIdRef.current !== jobId ||
+          !queueRef.current.some((it) => it.id === itemId)
+        ) {
           URL.revokeObjectURL(res.objectUrl);
           return;
         }
@@ -581,7 +597,13 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
         );
         setErrorMsg(null);
       } catch (err: any) {
-        if (activeJobIdRef.current !== jobId) return;
+        if (
+          !mountedRef.current ||
+          activeJobIdRef.current !== jobId ||
+          !queueRef.current.some((it) => it.id === itemId)
+        ) {
+          return;
+        }
         const msg = err?.message || "Compression failed. Try switching to WebP or JPEG.";
         setQueue((prev) =>
           prev.map((it) => (it.id === itemId ? { ...it, status: "error", error: msg } : it))
@@ -644,9 +666,11 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
     };
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
     return () => {
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerUp);
     };
   }, [zoom, clampPan]);
 
@@ -674,6 +698,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (typeof e.key !== "string") return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
         handleDownloadActive();
@@ -681,7 +706,11 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
       }
       if (isEditableTarget(e.target)) return;
 
-      if (e.code === "Space") {
+      const targetEl = e.target as HTMLElement | null;
+      const onInteractiveControl = Boolean(
+        targetEl && (targetEl.tagName === "BUTTON" || targetEl.tagName === "A")
+      );
+      if (e.code === "Space" && !onInteractiveControl) {
         e.preventDefault();
         setIsHoldingOriginal(true);
       } else if (queueRef.current.length > 1 && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
@@ -743,9 +772,14 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
 
       try {
         const res = await compressImageBlob(item.sourceFile, buildOptionsForItem(item));
-        if (batchCancelRef.current) {
+        if (
+          batchCancelRef.current ||
+          !mountedRef.current ||
+          !queueRef.current.some((it) => it.id === item.id)
+        ) {
           URL.revokeObjectURL(res.objectUrl);
-          break;
+          if (batchCancelRef.current || !mountedRef.current) break;
+          continue;
         }
         updatedList[i] = {
           ...item,
@@ -785,7 +819,9 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
     setErrorMsg(null);
     try {
       const processed = await compressAllBatch();
-      const ready = processed.filter((it) => it.result?.blob);
+      if (batchCancelRef.current || !mountedRef.current) return;
+      const liveIds = new Set(queueRef.current.map((it) => it.id));
+      const ready = processed.filter((it) => liveIds.has(it.id) && it.result?.blob);
       if (ready.length === 0) {
         setErrorMsg("No compressed images available to package into ZIP.");
         return;
@@ -828,7 +864,9 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
       let targetItems: CompressQueueItem[];
       if (queue.length > 1) {
         const processed = await compressAllBatch();
-        targetItems = processed.filter((it) => it.result?.blob);
+        if (batchCancelRef.current || !mountedRef.current) return;
+        const liveIds = new Set(queueRef.current.map((it) => it.id));
+        targetItems = processed.filter((it) => liveIds.has(it.id) && it.result?.blob);
       } else if (activeItem?.result?.blob) {
         targetItems = [activeItem];
       } else {
@@ -882,20 +920,21 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
   };
 
   const removeQueueItem = (idToRemove: string) => {
-    setQueue((prev) => {
-      const target = prev.find((it) => it.id === idToRemove);
-      if (target) {
-        if (target.sourceUrl.startsWith("blob:")) URL.revokeObjectURL(target.sourceUrl);
-        if (target.result?.objectUrl) URL.revokeObjectURL(target.result.objectUrl);
-      }
-      const next = prev.filter((it) => it.id !== idToRemove);
-      if (activeId === idToRemove) {
-        setActiveId(next[0]?.id ?? null);
-        setZoom(1);
-        setPan({ x: 0, y: 0 });
-      }
-      return next;
-    });
+    const current = queueRef.current;
+    const target = current.find((it) => it.id === idToRemove);
+    if (target) {
+      if (target.sourceUrl.startsWith("blob:")) URL.revokeObjectURL(target.sourceUrl);
+      if (target.result?.objectUrl) URL.revokeObjectURL(target.result.objectUrl);
+    }
+    const next = current.filter((it) => it.id !== idToRemove);
+    if (activeId === idToRemove) {
+      activeJobIdRef.current++;
+      setActiveId(next[0]?.id ?? null);
+      setZoom(1);
+      setPan({ x: 0, y: 0 });
+      setErrorMsg(null);
+    }
+    setQueue(next);
   };
 
   const clearQueue = () => {
@@ -1655,7 +1694,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
               {activeResult && (
                 <div className="text-[11px] font-mono text-slate-400 tabular-nums">
                   {activeResult.width}×{activeResult.height} ·{" "}
-                  {format === "png"
+                  {activeResult.mimeType === "image/png"
                     ? activeResult.usedColors
                       ? `${activeResult.usedColors}c`
                       : "Lossless"

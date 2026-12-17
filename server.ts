@@ -10,8 +10,8 @@ import fs from "fs";
 import http from "http";
 import path from "path";
 import zlib from "zlib";
-import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, ThinkingLevel, type GenerateContentResponse } from "@google/genai";
+import type { ViteDevServer } from "vite";
 import dotenv from "dotenv";
 import {
   PrintBridgeError,
@@ -249,7 +249,11 @@ app.use((req: Request, res: Response, next: NextFunction) => {
     cb?: EndCallback
   ): Response => {
     if (!compressionDecided && chunk !== undefined && typeof chunk !== "function") {
-      const byteLen = Buffer.isBuffer(chunk) ? chunk.length : Buffer.byteLength(String(chunk));
+      const byteLen = Buffer.isBuffer(chunk)
+        ? chunk.length
+        : ArrayBuffer.isView(chunk)
+        ? chunk.byteLength
+        : Buffer.byteLength(String(chunk));
       if (byteLen < 1024 && !res.getHeader("Content-Length")) {
         compressionDecided = true;
         return origEnd(chunk, encodingOrCb, cb);
@@ -273,8 +277,8 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 
 // Forward-compatible API versioning: map /api/v1/* seamlessly to /api/* handlers
 app.use((req: Request, _res: Response, next: NextFunction) => {
-  if (req.url === "/api/v1" || req.url.startsWith("/api/v1/")) {
-    req.url = req.url.replace(/^\/api\/v1(?=\/|$)/, "/api");
+  if (req.url === "/api/v1" || req.url.startsWith("/api/v1/") || req.url.startsWith("/api/v1?")) {
+    req.url = req.url.replace(/^\/api\/v1(?=[/?]|$)/, "/api");
   }
   next();
 });
@@ -311,7 +315,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   if (process.env.NODE_ENV === "production") {
     res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   }
-  if (req.path.startsWith("/api/")) {
+  if (req.path === "/api" || req.path.startsWith("/api/")) {
     const requestId = crypto.randomBytes(6).toString("hex");
     const startedAt = process.hrtime.bigint();
     res.setHeader("X-Request-Id", requestId);
@@ -426,9 +430,18 @@ app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
   next(err);
 });
 
-// Set up body parsers with generous limits for high-resolution images
-app.use(express.json({ limit: "30mb" }));
-app.use(express.urlencoded({ limit: "30mb", extended: true }));
+// Apply per-IP rate limiting BEFORE parsing 30 MB image bodies on AI routes.
+// Scope the 30 MB JSON parser strictly to upload routes so unrelated endpoints
+// cannot be forced to buffer 30 MB payloads.
+const largeJsonParser = express.json({ limit: "30mb" });
+const largeUrlEncodedParser = express.urlencoded({ limit: "30mb", extended: true });
+const defaultJsonParser = express.json({ limit: "64kb" });
+const defaultUrlEncodedParser = express.urlencoded({ limit: "64kb", extended: true });
+
+app.use("/api/gemini", aiRateLimiter, largeJsonParser, largeUrlEncodedParser);
+app.use("/api/print/execute", largeJsonParser, largeUrlEncodedParser);
+app.use(defaultJsonParser);
+app.use(defaultUrlEncodedParser);
 
 // Return clean JSON errors for malformed JSON or oversized image payloads
 app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
@@ -644,9 +657,12 @@ function extractImageFromResponse(response: GenerateContentResponse): { image: s
   const parts = response?.candidates?.[0]?.content?.parts ?? [];
   for (const part of parts) {
     if (part.inlineData?.data) {
-      const mime = part.inlineData.mimeType || "image/png";
-      image = `data:${mime};base64,${part.inlineData.data}`;
-      break;
+      const cleanBase64 = part.inlineData.data.replace(/\s+/g, "");
+      const detectedMime = detectImageMagicMime(cleanBase64);
+      if (detectedMime) {
+        image = `data:${detectedMime};base64,${cleanBase64}`;
+        break;
+      }
     } else if (part.text) {
       text = part.text;
     }
@@ -776,8 +792,7 @@ app.get("/api/version", (_req: Request, res: Response) => {
   res.json({ buildId: getProdBuildId() });
 });
 
-// Apply per-IP rate limiting to all AI image routes
-app.use("/api/gemini", aiRateLimiter);
+// Apply per-IP rate limiting to all AI image routes (already mounted before 30 MB parser above)
 
 // API: AI Background Removal and Replacement
 app.post("/api/gemini/bg-remove", async (req: Request, res: Response) => {
@@ -1080,6 +1095,10 @@ app.post("/api/gemini/image-studio", async (req: Request, res: Response) => {
 app.post("/api/gemini/ocr", async (req: Request, res: Response) => {
   try {
     const { image, languageHint } = req.body ?? {};
+    if (isBase64ImagePayloadOversized(image)) {
+      sendImageTooLargeError(res);
+      return;
+    }
     const parsedImage = parseBase64Image(image);
     if (!parsedImage) {
       res.status(400).json({ error: "Invalid or unsupported scanned image format. Use JPEG, PNG, or WEBP." });
@@ -1132,7 +1151,43 @@ const ALLOWED_PRINT_ORIGIN_RE =
   /^(?:https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?|https:\/\/sunilxerox\.onrender\.com)$/i;
 const PRINT_BRIDGE_CLIENT_HEADER_ID = "sunil-xerox-studio";
 
+// Rate limiter & loopback-only guard for local print bridge endpoints.
+const printBridgeRateLimitMap = new Map<string, number[]>();
+const PRINT_BRIDGE_MAX_PER_WINDOW = 60;
+
+function isLoopbackIp(rawIp: string): boolean {
+  const ip = rawIp.trim().toLowerCase();
+  return ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1";
+}
+
+function printBridgeRateLimiter(req: Request, res: Response, next: NextFunction): void {
+  const now = Date.now();
+  const ip = req.ip || req.socket.remoteAddress || "unknown";
+  if (printBridgeRateLimitMap.size > 500) {
+    for (const [k, ts] of printBridgeRateLimitMap.entries()) {
+      const fresh = ts.filter((t) => now - t < RATE_LIMIT_WINDOW_MS);
+      if (fresh.length === 0) printBridgeRateLimitMap.delete(k);
+      else printBridgeRateLimitMap.set(k, fresh);
+    }
+  }
+  const recent = (printBridgeRateLimitMap.get(ip) || []).filter(
+    (t) => now - t < RATE_LIMIT_WINDOW_MS
+  );
+  if (recent.length >= PRINT_BRIDGE_MAX_PER_WINDOW) {
+    res.status(429).json({ error: "Too many print bridge requests. Please wait and retry." });
+    return;
+  }
+  recent.push(now);
+  printBridgeRateLimitMap.set(ip, recent);
+  next();
+}
+
 app.use("/api/print", (req: Request, res: Response, next: NextFunction) => {
+  const remoteIp = req.socket.remoteAddress || "";
+  if (remoteIp && !isLoopbackIp(remoteIp)) {
+    res.status(403).json({ error: "Local print bridge is only accessible from this computer." });
+    return;
+  }
   const origin = String(req.headers.origin || "").trim();
   if (origin && !ALLOWED_PRINT_ORIGIN_RE.test(origin)) {
     res.status(403).json({ error: "Origin not allowed for the local print bridge." });
@@ -1166,7 +1221,7 @@ app.use("/api/print", (req: Request, res: Response, next: NextFunction) => {
     return;
   }
   next();
-});
+}, printBridgeRateLimiter);
 
 // API: Enumerate Windows installed printers & driver capabilities (Paper Types, Qualities, Sizes)
 app.get("/api/print/printers", async (_req: Request, res: Response) => {
@@ -1178,8 +1233,9 @@ app.get("/api/print/printers", async (_req: Request, res: Response) => {
       res.status(error.statusCode).json({ error: error.message, code: error.code });
       return;
     }
+    console.error("[print/printers]", errorMessage(error));
     res.status(500).json({
-      error: `Failed to query installed printers: ${errorMessage(error)}`,
+      error: "Failed to query installed printers.",
       code: "PRINTER_ENUM_FAILED",
     });
   }
@@ -1196,8 +1252,9 @@ app.post("/api/print/open-driver-properties", async (req: Request, res: Response
       res.status(error.statusCode).json({ error: error.message, code: error.code });
       return;
     }
+    console.error("[print/open-driver-properties]", errorMessage(error));
     res.status(500).json({
-      error: `Could not open printer driver properties: ${errorMessage(error)}`,
+      error: "Could not open printer driver properties.",
       code: "DRIVER_UI_FAILED",
     });
   }
@@ -1254,15 +1311,19 @@ app.post("/api/print/execute", async (req: Request, res: Response) => {
       res.status(error.statusCode).json({ error: error.message, code: error.code });
       return;
     }
+    console.error("[print/execute]", errorMessage(error));
     res.status(500).json({
-      error: `Direct print failed: ${errorMessage(error)}`,
+      error: "Direct print failed. Check the printer status and retry.",
       code: "PRINT_EXEC_FAILED",
     });
   }
 });
 
-// Return clean JSON 404 for any unknown API route instead of SPA HTML fallback.
-// Express 5 (path-to-regexp v8) requires named wildcards: `{*splat}` also matches `/api/`.
+// Return clean JSON 404 for any unknown API route (including bare `/api`) instead of SPA HTML fallback.
+// Express 5 (path-to-regexp v8) requires named wildcards: `{*splat}` does not match bare `/api`.
+app.all("/api", (_req: Request, res: Response) => {
+  res.status(404).json({ error: "API route not found." });
+});
 app.all("/api/{*splat}", (_req: Request, res: Response) => {
   res.status(404).json({ error: "API route not found." });
 });
@@ -1270,9 +1331,10 @@ app.all("/api/{*splat}", (_req: Request, res: Response) => {
 // Setup dev vs production modes
 async function startServer() {
   const httpServer = http.createServer(app);
-  let viteServer: Awaited<ReturnType<typeof createViteServer>> | null = null;
+  let viteServer: ViteDevServer | null = null;
 
   if (process.env.NODE_ENV !== "production") {
+    const { createServer: createViteServer } = await import("vite");
     const viteReady = createViteServer({
       plugins: [
         {
@@ -1325,6 +1387,14 @@ async function startServer() {
     app.use("/assets", (_req: Request, res: Response) => {
       res.status(404).type("text/plain").send("Asset not found");
     });
+    // Never expose the bundled server script or its sourcemap from dist/.
+    app.use((req: Request, res: Response, next: NextFunction) => {
+      if (/^\/server\.cjs(?:\.map)?$/i.test(req.path)) {
+        res.status(404).type("text/plain").send("Not found");
+        return;
+      }
+      next();
+    });
     app.use(
       express.static(distPath, {
         setHeaders(res, filePath) {
@@ -1362,7 +1432,9 @@ async function startServer() {
   httpServer.keepAliveTimeout = 65_000;
   httpServer.headersTimeout = 66_000;
 
-  httpServer.listen(PORT, "0.0.0.0", () => {
+  const listenHost =
+    process.env.HOST?.trim() || (process.env.NODE_ENV === "production" ? "0.0.0.0" : "127.0.0.1");
+  httpServer.listen(PORT, listenHost, () => {
     console.log(`Server running on port ${PORT}`);
   });
 

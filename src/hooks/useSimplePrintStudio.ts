@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   PrintBrowserFallbackOptions,
+  PrintStudioLayoutChangePayload,
   PrintStudioSubmitPayload,
 } from "../components/PrintStudioModal";
 import {
@@ -16,15 +17,31 @@ import {
   loadShopPrintPreset,
   normalizePrintPaperSizeId,
   printSheetsViaBrowserFallback,
+  resolvePrintDimensionsMm,
   saveShopPrintPreset,
   type LocalPrintBridgeDiscovery,
   type PaperTypePresetKey,
   type PrintColorMode,
+  type PrintPaperSizeId,
   type ShopPrintPreset,
 } from "../utils/localPrintBridge";
 
+export interface SimplePrintPage {
+  dataUrl: string;
+  widthMm: number;
+  heightMm: number;
+}
+
+export interface SimplePrintLayoutSnapshot {
+  paperSizeId: PrintPaperSizeId;
+  orientation: "portrait" | "landscape";
+  cutMarks: boolean;
+  borderless: boolean;
+  colorMode: PrintColorMode;
+}
+
 export interface SimplePrintJobSpec {
-  pages: Array<{ dataUrl: string; widthMm: number; heightMm: number }>;
+  pages: SimplePrintPage[];
   paperId: string;
   paperShortName: string;
   paperWidthMm: number;
@@ -45,8 +62,34 @@ export interface SimplePrintJobSpec {
     offsetYmm: number;
     scalePct: number;
   };
+  /** Called whenever Print Studio changes paper, orientation, cut marks, borderless or color mode. */
+  onLayoutChange?: (layout: SimplePrintLayoutSnapshot) => void;
+  /**
+   * Optional renderer invoked when the Print Studio layout changes. When provided,
+   * the returned pages replace the modal's sheet pages and are used for the actual print.
+   */
+  renderPagesForLayout?: (
+    layout: SimplePrintLayoutSnapshot,
+    currentPages: SimplePrintPage[]
+  ) => Promise<SimplePrintPage[]> | SimplePrintPage[];
   onError?: (message: string) => void;
-  onAfterPrint?: (pages: Array<{ dataUrl: string; widthMm: number; heightMm: number }>) => void;
+  onAfterPrint?: (pages: SimplePrintPage[]) => void;
+}
+
+function isPromiseLike<T>(value: T | Promise<T>): value is Promise<T> {
+  return Boolean(
+    value && typeof (value as Promise<T>).then === "function"
+  );
+}
+
+function buildInitialLayout(spec: SimplePrintJobSpec): SimplePrintLayoutSnapshot {
+  return {
+    paperSizeId: normalizePrintPaperSizeId(spec.paperId),
+    orientation: spec.orientation,
+    cutMarks: spec.initialCutMarks ?? true,
+    borderless: spec.initialBorderless ?? true,
+    colorMode: spec.initialColorMode ?? "color",
+  };
 }
 
 /**
@@ -62,9 +105,18 @@ export function useSimplePrintStudio() {
   );
   const [printModalOpen, setPrintModalOpen] = useState(false);
   const [jobSpec, setJobSpec] = useState<SimplePrintJobSpec | null>(null);
+  const [sheetPages, setSheetPages] = useState<SimplePrintPage[]>([]);
+  const [activeLayout, setActiveLayout] = useState<SimplePrintLayoutSnapshot | null>(null);
+  const [isRegeneratingPages, setIsRegeneratingPages] = useState(false);
   const [isSendingNativePrint, setIsSendingNativePrint] = useState(false);
   const [nativePrintError, setNativePrintError] = useState<string | null>(null);
   const [printToast, setPrintToast] = useState<string | null>(null);
+
+  const jobSpecRef = useRef<SimplePrintJobSpec | null>(null);
+  const latestPagesRef = useRef<SimplePrintPage[]>([]);
+  const layoutRef = useRef<SimplePrintLayoutSnapshot | null>(null);
+  const regenSeqRef = useRef(0);
+  const pendingRegenRef = useRef<Promise<void> | null>(null);
 
   // Bridge discovery happens lazily when the print dialog opens. Probing loopback on
   // every mount makes browsers log CORS/PNA errors whenever the local bridge is absent.
@@ -85,6 +137,15 @@ export function useSimplePrintStudio() {
       const bridge = printBridge ?? (await detectLocalPrintBridge());
       if (!printBridge) setPrintBridge(bridge);
 
+      const initialLayout = buildInitialLayout(spec);
+      regenSeqRef.current += 1;
+      pendingRegenRef.current = null;
+      jobSpecRef.current = spec;
+      latestPagesRef.current = spec.pages;
+      layoutRef.current = initialLayout;
+      setSheetPages(spec.pages);
+      setActiveLayout(initialLayout);
+      setIsRegeneratingPages(false);
       setNativePrintError(null);
       setJobSpec(spec);
       setPrintModalOpen(true);
@@ -92,9 +153,77 @@ export function useSimplePrintStudio() {
     [printBridge]
   );
 
+  const handleSheetLayoutChange = useCallback((updates: PrintStudioLayoutChangePayload) => {
+    const spec = jobSpecRef.current;
+    const prevLayout = layoutRef.current;
+    if (!spec || !prevLayout) return;
+
+    const nextLayout: SimplePrintLayoutSnapshot = {
+      ...prevLayout,
+      ...(updates.paperSizeId !== undefined ? { paperSizeId: updates.paperSizeId } : {}),
+      ...(updates.orientation !== undefined ? { orientation: updates.orientation } : {}),
+      ...(updates.cutMarks !== undefined ? { cutMarks: updates.cutMarks } : {}),
+      ...(updates.borderless !== undefined ? { borderless: updates.borderless } : {}),
+      ...(updates.colorMode !== undefined ? { colorMode: updates.colorMode } : {}),
+    };
+    layoutRef.current = nextLayout;
+    setActiveLayout(nextLayout);
+    spec.onLayoutChange?.(nextLayout);
+
+    if (!spec.renderPagesForLayout) return;
+
+    const seq = ++regenSeqRef.current;
+    let rendered: Promise<SimplePrintPage[]> | SimplePrintPage[];
+    try {
+      rendered = spec.renderPagesForLayout(nextLayout, latestPagesRef.current);
+    } catch (err) {
+      spec.onError?.(
+        err instanceof Error ? err.message : "Could not regenerate the print sheet."
+      );
+      return;
+    }
+
+    if (isPromiseLike(rendered)) {
+      setIsRegeneratingPages(true);
+      const task = Promise.resolve(rendered)
+        .then((pages) => {
+          if (seq !== regenSeqRef.current) return;
+          if (pages.length > 0) {
+            latestPagesRef.current = pages;
+            setSheetPages(pages);
+          }
+        })
+        .catch((err) => {
+          if (seq === regenSeqRef.current) {
+            spec.onError?.(
+              err instanceof Error ? err.message : "Could not regenerate the print sheet."
+            );
+          }
+        })
+        .finally(() => {
+          if (seq === regenSeqRef.current) {
+            setIsRegeneratingPages(false);
+            pendingRegenRef.current = null;
+          }
+        });
+      pendingRegenRef.current = task.then(() => undefined);
+    } else {
+      setIsRegeneratingPages(false);
+      pendingRegenRef.current = null;
+      if (rendered.length > 0) {
+        latestPagesRef.current = rendered;
+        setSheetPages(rendered);
+      }
+    }
+  }, []);
+
   const handleConfirmPrint = useCallback(
     async (payload: PrintStudioSubmitPayload) => {
-      if (!jobSpec) return;
+      const spec = jobSpecRef.current;
+      if (!spec) return;
+      if (pendingRegenRef.current) {
+        await pendingRegenRef.current;
+      }
       const bridge = printBridge ?? (await detectLocalPrintBridge());
       if (!bridge.available) {
         setNativePrintError("Local Windows Print Bridge became unreachable.");
@@ -103,18 +232,20 @@ export function useSimplePrintStudio() {
       setIsSendingNativePrint(true);
       setNativePrintError(null);
       try {
+        const currentPages =
+          latestPagesRef.current.length > 0 ? latestPagesRef.current : spec.pages;
         const pagesToSend =
           payload.selectedPageIndices && payload.selectedPageIndices.length > 0
             ? payload.selectedPageIndices
-                .map((idx) => jobSpec.pages[idx] || jobSpec.pages[0])
+                .map((idx) => currentPages[idx] || currentPages[0])
                 .filter(Boolean)
-            : jobSpec.pages;
+            : currentPages;
         const result = await executeNativePrintJob(bridge.baseUrl, {
           printerName: payload.printerName,
-          paperSize: payload.paperSizeId === "custom" ? jobSpec.paperId : payload.paperSizeId,
-          widthMm: payload.paperWidthMm || jobSpec.paperWidthMm,
-          heightMm: payload.paperHeightMm || jobSpec.paperHeightMm,
-          orientation: payload.orientation || jobSpec.orientation,
+          paperSize: payload.paperSizeId === "custom" ? spec.paperId : payload.paperSizeId,
+          widthMm: payload.paperWidthMm || spec.paperWidthMm,
+          heightMm: payload.paperHeightMm || spec.paperHeightMm,
+          orientation: payload.orientation || spec.orientation,
           paperType: payload.driverMediaType,
           paperSource: payload.paperSource,
           printQuality: payload.printQuality,
@@ -148,15 +279,23 @@ export function useSimplePrintStudio() {
           setSavedShopPreset(saved);
         }
 
-        jobSpec.onAfterPrint?.(jobSpec.pages);
+        spec.onAfterPrint?.(pagesToSend);
         const qualityShort =
           PRINT_QUALITY_PILLS.find((q) => q.id === payload.printQuality)?.shortLabel || "Best";
         const mediaShort =
           PAPER_TYPE_QUICK_PILLS.find((p) => p.id === payload.paperTypePreset)?.shortLabel ||
           payload.paperTypeDisplay;
+        const resolvedDims = resolvePrintDimensionsMm(
+          payload.paperSizeId,
+          payload.orientation || spec.orientation,
+          payload.paperWidthMm || spec.paperWidthMm,
+          payload.paperHeightMm || spec.paperHeightMm
+        );
+        const paperShortName =
+          payload.paperSizeId === "custom" ? spec.paperShortName : resolvedDims.shortName;
         setPrintModalOpen(false);
         setPrintToast(
-          `Sent to ${result.printerName} (${jobSpec.paperShortName} • ${mediaShort} • ${qualityShort}${
+          `Sent to ${result.printerName} (${paperShortName} • ${mediaShort} • ${qualityShort}${
             result.copies > 1 ? ` • ${result.copies} copies` : ""
           })`
         );
@@ -168,20 +307,27 @@ export function useSimplePrintStudio() {
         setIsSendingNativePrint(false);
       }
     },
-    [jobSpec, printBridge]
+    [printBridge]
   );
 
   const handleBrowserPrintFallback = useCallback(
     async (colorMode?: PrintColorMode, options?: PrintBrowserFallbackOptions) => {
-      if (!jobSpec) return;
+      const spec = jobSpecRef.current;
+      if (!spec) return;
+      if (pendingRegenRef.current) {
+        await pendingRegenRef.current;
+      }
       setPrintModalOpen(false);
-      const effectiveColorMode = colorMode ?? jobSpec.initialColorMode ?? "color";
+      const currentPages =
+        latestPagesRef.current.length > 0 ? latestPagesRef.current : spec.pages;
+      const effectiveColorMode =
+        colorMode ?? layoutRef.current?.colorMode ?? spec.initialColorMode ?? "color";
       const pagesToPrint =
         options?.selectedPageIndices && options.selectedPageIndices.length > 0
           ? options.selectedPageIndices
-              .map((idx) => jobSpec.pages[idx] || jobSpec.pages[0])
+              .map((idx) => currentPages[idx] || currentPages[0])
               .filter(Boolean)
-          : jobSpec.pages;
+          : currentPages;
 
       if (options?.rememberDefault) {
         const saved = saveShopPrintPreset({
@@ -201,31 +347,38 @@ export function useSimplePrintStudio() {
         setSavedShopPreset(saved);
       }
 
-      jobSpec.onAfterPrint?.(pagesToPrint);
+      spec.onAfterPrint?.(pagesToPrint);
+      const pagesBakeCutMarks = spec.renderPagesForLayout
+        ? Boolean(layoutRef.current?.cutMarks)
+        : Boolean(spec.hasBakedCutMarks);
       await printSheetsViaBrowserFallback({
         pages: pagesToPrint,
-        title: jobSpec.title,
+        title: spec.title,
         colorMode: effectiveColorMode,
         scaleMode: options?.scaleMode,
         copies: options?.copies ?? 1,
         collate: options?.collate ?? true,
-        paperTypePreset: options?.paperTypePreset ?? jobSpec.initialPaperTypePreset ?? "glossy",
+        paperTypePreset: options?.paperTypePreset ?? spec.initialPaperTypePreset ?? "glossy",
         printerProfileId: options?.printerProfileId,
-        borderless: options?.borderless ?? jobSpec.initialBorderless ?? true,
-        mirrorHorizontal: options?.mirrorHorizontal ?? jobSpec.initialMirrorHorizontal ?? false,
-        offsetXmm: jobSpec.calibration?.offsetXmm ?? 0,
-        offsetYmm: jobSpec.calibration?.offsetYmm ?? 0,
-        scalePct: jobSpec.calibration?.scalePct ?? 100,
-        showCutMarksOverlay: Boolean(options?.cutMarks && !jobSpec.hasBakedCutMarks),
-        onError: jobSpec.onError,
+        borderless: options?.borderless ?? spec.initialBorderless ?? true,
+        mirrorHorizontal: options?.mirrorHorizontal ?? spec.initialMirrorHorizontal ?? false,
+        offsetXmm: spec.calibration?.offsetXmm ?? 0,
+        offsetYmm: spec.calibration?.offsetYmm ?? 0,
+        scalePct: spec.calibration?.scalePct ?? 100,
+        showCutMarksOverlay: Boolean(options?.cutMarks && !pagesBakeCutMarks),
+        onError: spec.onError,
       });
     },
-    [jobSpec]
+    []
   );
 
   const closePrintModal = useCallback(() => {
     if (!isSendingNativePrint) setPrintModalOpen(false);
   }, [isSendingNativePrint]);
+
+  const hasBakedCutMarks = jobSpec?.renderPagesForLayout
+    ? Boolean(activeLayout?.cutMarks)
+    : Boolean(jobSpec?.hasBakedCutMarks);
 
   return {
     printToast,
@@ -238,7 +391,7 @@ export function useSimplePrintStudio() {
       printers: printBridge?.printers || [],
       defaultPrinter: printBridge?.defaultPrinter || null,
       savedPreset: savedShopPreset,
-      sheetPages: jobSpec?.pages || [],
+      sheetPages,
       paperShortName: jobSpec?.paperShortName || "A4",
       paperWidthMm: jobSpec?.paperWidthMm || 210,
       paperHeightMm: jobSpec?.paperHeightMm || 297,
@@ -249,7 +402,8 @@ export function useSimplePrintStudio() {
       initialCutMarks: jobSpec?.initialCutMarks ?? true,
       initialBorderless: jobSpec?.initialBorderless ?? true,
       initialMirrorHorizontal: jobSpec?.initialMirrorHorizontal ?? false,
-      hasBakedCutMarks: jobSpec?.hasBakedCutMarks ?? false,
+      hasBakedCutMarks,
+      isRegeneratingPages,
       totalPhotosCount: jobSpec?.totalPhotosCount || 1,
       photoSizeLabel: jobSpec?.photoSizeLabel || "Print Sheet",
       isSubmitting: isSendingNativePrint,
@@ -258,8 +412,8 @@ export function useSimplePrintStudio() {
       onConfirmPrint: handleConfirmPrint,
       onBrowserPrintFallback: (mode: PrintColorMode, opts?: PrintBrowserFallbackOptions) =>
         void handleBrowserPrintFallback(mode, opts),
+      onSheetLayoutChange: handleSheetLayoutChange,
       onClose: closePrintModal,
     },
   };
 }
-
