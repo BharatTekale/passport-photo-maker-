@@ -37,8 +37,24 @@ import {
   Bold,
   Italic,
   RotateCcw,
+  Sparkles,
+  ScanLine,
+  Wand2,
+  AlignHorizontalJustifyStart,
+  AlignHorizontalJustifyCenter,
+  AlignHorizontalJustifyEnd,
+  AlignVerticalJustifyStart,
+  AlignVerticalJustifyCenter,
+  AlignVerticalJustifyEnd,
 } from "lucide-react";
 import { downloadPdfBytes, embedAnyDataUrlInPdf, formatBytes } from "../utils/pdfToolkitEngine";
+import {
+  analyzePdfDocumentForScan,
+  repairScannedPdf,
+  repairImageDataUrl,
+  type ScanPageAnalysis,
+  type ScanRepairPageDetail,
+} from "../utils/pdfScanRepair";
 import { useRegisterStudioHistory } from "../utils/studioUndoBus";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -144,6 +160,18 @@ type PdfEditElement =
 
 interface PdfEditorToolProps {
   onSendToSignStudio?: (file: File) => void;
+}
+
+interface ScanRepairQueueState {
+  /** Pages still waiting to be repaired (ascending page order). */
+  pending: ScanPageAnalysis[];
+  /** Repair details for pages already repaired in this page-by-page run. */
+  details: ScanRepairPageDetail[];
+  totalPages: number;
+  /** Document bytes before the first page-by-page repair, for Undo Repair. */
+  originalBytes: Uint8Array;
+  originalPassword: string;
+  originalFileName: string;
 }
 
 function uid(prefix: string): string {
@@ -567,7 +595,7 @@ const TOOL_BUTTONS: Array<{
   hint: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { id: "edit-text", label: "Edit Text", hint: "Click existing PDF text to rewrite it", icon: FilePenLine },
+  { id: "edit-text", label: "Edit Text", hint: "Click existing PDF text to rewrite it (works on scanned pages too)", icon: FilePenLine },
   { id: "add-text", label: "Add Text", hint: "Click anywhere to place new text", icon: Type },
   { id: "whiteout", label: "Whiteout", hint: "Drag to cover old text or mistakes", icon: Eraser },
   { id: "highlight", label: "Highlight", hint: "Drag translucent marker over text", icon: Highlighter },
@@ -575,7 +603,7 @@ const TOOL_BUTTONS: Array<{
   { id: "check", label: "Tick ✓", hint: "Click to stamp a form checkmark", icon: CheckIcon },
   { id: "cross", label: "Cross ✕", hint: "Click to stamp an X mark", icon: XIcon },
   { id: "pen", label: "Draw", hint: "Freehand pen drawing or initials", icon: PenTool },
-  { id: "select", label: "Select", hint: "Move, resize, or format items", icon: MousePointer },
+  { id: "select", label: "Select", hint: "Click item · drag to move · drag corners to resize · align from toolbar", icon: MousePointer },
 ];
 
 const QUICK_COLORS = [
@@ -651,6 +679,28 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
     name: string;
   } | null>(null);
 
+  // One-click scan repair state (auto scan check + repair result + undo snapshot)
+  const [scanAnalyses, setScanAnalyses] = useState<ScanPageAnalysis[]>([]);
+  const [scanChecking, setScanChecking] = useState<boolean>(false);
+  const [isRepairingScan, setIsRepairingScan] = useState<boolean>(false);
+  const [lastScanRepair, setLastScanRepair] = useState<{
+    repairedPages: number;
+    totalPages: number;
+    details: ScanRepairPageDetail[];
+  } | null>(null);
+  const [repairUndo, setRepairUndo] = useState<{
+    bytes: Uint8Array;
+    password: string;
+    fileName: string;
+  } | null>(null);
+  // Page-by-page scan repair queue (for long multi-page scans)
+  const [repairQueue, setRepairQueue] = useState<ScanRepairQueueState | null>(null);
+  const [repairingPageNumber, setRepairingPageNumber] = useState<number | null>(null);
+  const scanRunIdRef = useRef<number>(0);
+  const repairQueueRef = useRef<ScanRepairQueueState | null>(null);
+  const skipNextScanCheckRef = useRef(false);
+  const [repairingImageId, setRepairingImageId] = useState<string | null>(null);
+
   // Live drawing / dragging gesture state
   const [draftBox, setDraftBox] = useState<{
     startX: number;
@@ -661,6 +711,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
   const [draftPen, setDraftPen] = useState<Array<{ xNorm: number; yNorm: number }> | null>(null);
   const dragOpRef = useRef<{
     type: "move" | "resize";
+    handle?: "nw" | "ne" | "sw" | "se";
     id: string;
     startClientX: number;
     startClientY: number;
@@ -678,6 +729,8 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
   const renderTaskRef = useRef<any>(null);
   const pdfDocRef = useRef<any>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const repairImageInputRef = useRef<HTMLInputElement | null>(null);
+  const pdfChangeInputRef = useRef<HTMLInputElement | null>(null);
   const elementsRef = useRef<PdfEditElement[]>(elements);
   elementsRef.current = elements;
   const undoStackRef = useRef<PdfEditElement[][]>(undoStack);
@@ -898,6 +951,14 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
       setLockedFilePending(null);
       setPasswordInput("");
       setActiveTool("edit-text");
+      setScanAnalyses([]);
+      setScanChecking(false);
+      setLastScanRepair(null);
+      setRepairUndo(null);
+      repairQueueRef.current = null;
+      setRepairQueue(null);
+      setRepairingPageNumber(null);
+      skipNextScanCheckRef.current = false;
     } catch (err: any) {
       const isPwErr =
         err?.name === "PasswordException" ||
@@ -928,6 +989,327 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
       await openPdfBytes(file.name, new Uint8Array(buf));
     } catch (err: any) {
       setErrorMsg(err?.message || "Failed to read PDF file.");
+    }
+  };
+
+  // Background scan-quality check whenever a document is loaded/reloaded
+  useEffect(() => {
+    if (!pdfDoc) {
+      scanRunIdRef.current++;
+      setScanAnalyses([]);
+      setScanChecking(false);
+      return;
+    }
+    // Our own repair reloads must not trigger a full-document re-scan (would be
+    // slow on long PDFs and overwrite the completed repair summary).
+    if (skipNextScanCheckRef.current) {
+      skipNextScanCheckRef.current = false;
+      scanRunIdRef.current++;
+      setScanChecking(false);
+      return;
+    }
+    // While repairing page-by-page, each reload is our own repaired output:
+    // don't re-scan the whole document after every single page.
+    if (repairQueueRef.current) {
+      scanRunIdRef.current++;
+      setScanChecking(false);
+      return;
+    }
+    const runId = ++scanRunIdRef.current;
+    setScanChecking(true);
+    setScanAnalyses([]);
+    analyzePdfDocumentForScan(pdfDoc, () => runId !== scanRunIdRef.current)
+      .then((results) => {
+        if (runId !== scanRunIdRef.current) return;
+        setScanAnalyses(results);
+      })
+      .catch((err) => {
+        console.warn("Scan quality check failed:", err);
+        if (runId === scanRunIdRef.current) setScanAnalyses([]);
+      })
+      .finally(() => {
+        if (runId === scanRunIdRef.current) setScanChecking(false);
+      });
+    return () => {
+      scanRunIdRef.current++;
+    };
+  }, [pdfDoc]);
+
+  const reloadPdfFromBytes = async (
+    bytes: Uint8Array,
+    password: string,
+    options?: { skipScanCheck?: boolean }
+  ) => {
+    const loadingTask = pdfjsLib.getDocument({
+      data: bytes.slice(),
+      ...(password ? { password } : {}),
+    });
+    const newDoc = await loadingTask.promise;
+    if (pdfDocRef.current && pdfDocRef.current !== newDoc && pdfDocRef.current.destroy) {
+      try {
+        pdfDocRef.current.destroy();
+      } catch {
+        // ignore
+      }
+    }
+    skipNextScanCheckRef.current = Boolean(options?.skipScanCheck);
+    pdfDocRef.current = newDoc;
+    setPdfDoc(newDoc);
+    setPdfBytes(bytes.slice());
+    setTotalPages(newDoc.numPages);
+    setCurrentPage((p) => Math.max(1, Math.min(p, newDoc.numPages)));
+    setSelectedId(null);
+    setEditingTextId(null);
+    setLastExported(null);
+  };
+
+  // One-click repair: deskew, whiten paper, clean shadows & edge artifacts on scanned pages
+  const handleRepairScan = async () => {
+    if (!pdfDoc || !pdfBytes || isRepairingScan) return;
+    setIsRepairingScan(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      let analyses = scanAnalyses;
+      if (!analyses || analyses.length !== pdfDoc.numPages) {
+        analyses = await analyzePdfDocumentForScan(pdfDoc);
+        setScanAnalyses(analyses);
+      }
+      const needingRepair = analyses.filter((a) => a.needsRepair);
+      if (needingRepair.length === 0) {
+        const scanned = analyses.filter((a) => a.isLikelyScan);
+        setSuccessMsg(
+          scanned.length === 0
+            ? "No scanned document pages found — scan repair works on scanned paper/image pages, not selectable-text or photo PDFs."
+            : "Scan check complete — pages are already straight and clean, no repair needed."
+        );
+        return;
+      }
+      const originalBytes = pdfBytes.slice();
+      const originalPassword = pdfPassword;
+      const summary = await repairScannedPdf(pdfDoc, originalBytes, originalPassword, analyses);
+      await reloadPdfFromBytes(summary.bytes, originalPassword, { skipScanCheck: true });
+      setRepairUndo({
+        bytes: originalBytes,
+        password: originalPassword,
+        fileName: pdfFileName,
+      });
+      setLastScanRepair({
+        repairedPages: summary.repairedPages,
+        totalPages: pdfDoc.numPages,
+        details: summary.details,
+      });
+      setScanAnalyses([]);
+      setActiveTool("edit-text");
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Could not repair this scanned PDF.");
+    } finally {
+      setIsRepairingScan(false);
+    }
+  };
+
+  const finishRepairQueueIfDone = (queue: ScanRepairQueueState): boolean => {
+    if (queue.pending.length > 0) return false;
+    repairQueueRef.current = null;
+    setRepairQueue(null);
+    setScanAnalyses([]);
+    setActiveTool("edit-text");
+    return true;
+  };
+
+  // Repairs only the first pending page of a page-by-page queue, preserving all other pages
+  const runSingleQueuedPageRepair = async (
+    queue: ScanRepairQueueState,
+    doc: any,
+    bytes: Uint8Array
+  ): Promise<ScanRepairQueueState> => {
+    const target = queue.pending[0];
+    if (!target) return queue;
+    setRepairingPageNumber(target.pageNumber);
+    setCurrentPage(target.pageNumber);
+    const summary = await repairScannedPdf(
+      doc,
+      bytes.slice(),
+      queue.originalPassword,
+      [target]
+    );
+    await reloadPdfFromBytes(summary.bytes, queue.originalPassword, { skipScanCheck: true });
+    const next: ScanRepairQueueState = {
+      ...queue,
+      pending: queue.pending.slice(1),
+      details: [...queue.details, ...summary.details],
+    };
+    repairQueueRef.current = next;
+    setRepairQueue(next);
+    setRepairUndo({
+      bytes: queue.originalBytes.slice(),
+      password: queue.originalPassword,
+      fileName: queue.originalFileName,
+    });
+    setLastScanRepair({
+      repairedPages: next.details.length,
+      totalPages: queue.totalPages,
+      details: next.details,
+    });
+    setCurrentPage(target.pageNumber);
+    return next;
+  };
+
+  // Page-by-page repair (best for long scanned PDFs): repairs one pending page now
+  const handleStartPageByPageRepair = async () => {
+    if (!pdfDoc || !pdfBytes || isRepairingScan) return;
+    setIsRepairingScan(true);
+    setRepairingPageNumber(null);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      let analyses = scanAnalyses;
+      if (!analyses || analyses.length !== pdfDoc.numPages) {
+        analyses = await analyzePdfDocumentForScan(pdfDoc);
+        setScanAnalyses(analyses);
+      }
+      const pending = analyses
+        .filter((a) => a.needsRepair)
+        .sort((a, b) => a.pageNumber - b.pageNumber);
+      if (pending.length === 0) {
+        const scanned = analyses.filter((a) => a.isLikelyScan);
+        setSuccessMsg(
+          scanned.length === 0
+            ? "No scanned document pages found — scan repair works on scanned paper/image pages, not selectable-text or photo PDFs."
+            : "Scan check complete — pages are already straight and clean, no repair needed."
+        );
+        return;
+      }
+      const queue: ScanRepairQueueState = {
+        pending,
+        details: [],
+        totalPages: pdfDoc.numPages,
+        originalBytes: pdfBytes.slice(),
+        originalPassword: pdfPassword,
+        originalFileName: pdfFileName,
+      };
+      repairQueueRef.current = queue;
+      setRepairQueue(queue);
+      setActiveTool("edit-text");
+      const next = await runSingleQueuedPageRepair(queue, pdfDoc, pdfBytes);
+      if (finishRepairQueueIfDone(next)) {
+        setSuccessMsg(`Page-by-page scan repair complete — ${next.details.length} page(s) repaired.`);
+      }
+    } catch (err: any) {
+      // Nothing was repaired yet on this run — drop the queue so the strip returns
+      // to the normal "Scan issues detected" state for a retry.
+      if (repairQueueRef.current && repairQueueRef.current.details.length === 0) {
+        repairQueueRef.current = null;
+        setRepairQueue(null);
+      }
+      setErrorMsg(err?.message || "Could not repair this scanned PDF.");
+    } finally {
+      setIsRepairingScan(false);
+      setRepairingPageNumber(null);
+    }
+  };
+
+  const handleRepairNextScanPage = async () => {
+    const queue = repairQueueRef.current;
+    if (!queue || queue.pending.length === 0 || !pdfDoc || !pdfBytes || isRepairingScan) return;
+    setIsRepairingScan(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const next = await runSingleQueuedPageRepair(queue, pdfDoc, pdfBytes);
+      if (finishRepairQueueIfDone(next)) {
+        setSuccessMsg(`Page-by-page scan repair complete — ${next.details.length} page(s) repaired.`);
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Could not repair this page.");
+    } finally {
+      setIsRepairingScan(false);
+      setRepairingPageNumber(null);
+    }
+  };
+
+  const handleRepairRemainingScanPages = async () => {
+    const queue = repairQueueRef.current;
+    if (!queue || queue.pending.length === 0 || !pdfDoc || !pdfBytes || isRepairingScan) return;
+    setIsRepairingScan(true);
+    setRepairingPageNumber(null);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const summary = await repairScannedPdf(
+        pdfDoc,
+        pdfBytes.slice(),
+        queue.originalPassword,
+        queue.pending
+      );
+      await reloadPdfFromBytes(summary.bytes, queue.originalPassword, { skipScanCheck: true });
+      const details = [...queue.details, ...summary.details];
+      setRepairUndo({
+        bytes: queue.originalBytes.slice(),
+        password: queue.originalPassword,
+        fileName: queue.originalFileName,
+      });
+      setLastScanRepair({
+        repairedPages: details.length,
+        totalPages: queue.totalPages,
+        details,
+      });
+      repairQueueRef.current = null;
+      setRepairQueue(null);
+      setScanAnalyses([]);
+      setActiveTool("edit-text");
+      setSuccessMsg(`Scan repair complete — ${details.length} page(s) repaired.`);
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Could not repair the remaining pages.");
+    } finally {
+      setIsRepairingScan(false);
+      setRepairingPageNumber(null);
+    }
+  };
+
+  const handleSkipScanPage = () => {
+    const queue = repairQueueRef.current;
+    if (!queue || queue.pending.length === 0 || isRepairingScan) return;
+    const next: ScanRepairQueueState = { ...queue, pending: queue.pending.slice(1) };
+    if (next.pending.length === 0) {
+      repairQueueRef.current = null;
+      setRepairQueue(null);
+      if (next.details.length > 0) {
+        setScanAnalyses([]);
+        setLastScanRepair({
+          repairedPages: next.details.length,
+          totalPages: queue.totalPages,
+          details: next.details,
+        });
+        setSuccessMsg(`Page-by-page scan repair finished — ${next.details.length} page(s) repaired.`);
+      } else {
+        setSuccessMsg("Page-by-page repair closed — no pages were changed.");
+      }
+    } else {
+      repairQueueRef.current = next;
+      setRepairQueue(next);
+      setCurrentPage(next.pending[0].pageNumber);
+    }
+  };
+
+  const handleUndoScanRepair = async () => {
+    if (!repairUndo || isRepairingScan) return;
+    setIsRepairingScan(true);
+    repairQueueRef.current = null;
+    setRepairQueue(null);
+    setRepairingPageNumber(null);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      await reloadPdfFromBytes(repairUndo.bytes, repairUndo.password);
+      setRepairUndo(null);
+      setLastScanRepair(null);
+      setScanAnalyses([]);
+      setSuccessMsg("Scan repair undone — original scan restored.");
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Could not restore the original scan.");
+    } finally {
+      setIsRepairingScan(false);
     }
   };
 
@@ -1291,30 +1673,80 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
       const rect = stage.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
 
-      const dxNorm = (e.clientX - op.startClientX) / rect.width;
-      const dyNorm = (e.clientY - op.startClientY) / rect.height;
-      if (Math.abs(dxNorm) > 0.002 || Math.abs(dyNorm) > 0.002) {
-        op.moved = true;
-      }
+      const dxPx = e.clientX - op.startClientX;
+      const dyPx = e.clientY - op.startClientY;
+      if (!op.moved && (Math.abs(dxPx) > 1 || Math.abs(dyPx) > 1)) op.moved = true;
+      const dxNorm = dxPx / rect.width;
+      const dyNorm = dyPx / rect.height;
 
-      setElements((prev) =>
-        prev.map((el) => {
-          if (el.id !== op.id || el.kind === "pen") return el;
-          if (op.type === "move") {
-            return {
-              ...el,
-              xNorm: Math.max(0, Math.min(1 - el.wNorm, op.origX + dxNorm)),
-              yNorm: Math.max(0, Math.min(1 - el.hNorm, op.origY + dyNorm)),
-            };
-          } else {
-            return {
-              ...el,
-              wNorm: Math.max(0.025, Math.min(1 - el.xNorm, op.origW + dxNorm)),
-              hNorm: Math.max(0.018, Math.min(1 - el.yNorm, op.origH + dyNorm)),
-            };
-          }
-        })
-      );
+      const next = elementsRef.current.map((el) => {
+        if (el.id !== op.id || el.kind === "pen") return el;
+        if (op.type === "move") {
+          return {
+            ...el,
+            xNorm: Math.max(0, Math.min(1 - el.wNorm, op.origX + dxNorm)),
+            yNorm: Math.max(0, Math.min(1 - el.hNorm, op.origY + dyNorm)),
+          };
+        }
+
+        const handle = op.handle || "se";
+        const east = handle.includes("e");
+        const south = handle.includes("s");
+        const minW = 0.025;
+        const minH = 0.018;
+        const lockAspect = el.kind === "image" && !e.shiftKey;
+
+        if (lockAspect) {
+          // Inserted images keep their aspect ratio by default; hold Shift to stretch freely
+          const wPx0 = Math.max(1, op.origW * rect.width);
+          const hPx0 = Math.max(1, op.origH * rect.height);
+          const scaleW = (wPx0 + (east ? dxPx : -dxPx)) / wPx0;
+          const scaleH = (hPx0 + (south ? dyPx : -dyPx)) / hPx0;
+          let targetScale = Math.abs(scaleW - 1) >= Math.abs(scaleH - 1) ? scaleW : scaleH;
+          if (!Number.isFinite(targetScale) || targetScale <= 0) targetScale = 1;
+          const rightEdge = op.origX + op.origW;
+          const bottomEdge = op.origY + op.origH;
+          const maxW = east ? 1 - op.origX : rightEdge;
+          const maxH = south ? 1 - op.origY : bottomEdge;
+          const minScale = Math.max(minW / Math.max(0.001, op.origW), minH / Math.max(0.001, op.origH), 0.05);
+          const maxScale = Math.max(minScale, Math.min(maxW / Math.max(0.001, op.origW), maxH / Math.max(0.001, op.origH)));
+          targetScale = Math.max(minScale, Math.min(maxScale, targetScale));
+          const newW = op.origW * targetScale;
+          const newH = op.origH * targetScale;
+          return {
+            ...el,
+            xNorm: east ? op.origX : rightEdge - newW,
+            yNorm: south ? op.origY : bottomEdge - newH,
+            wNorm: newW,
+            hNorm: newH,
+          };
+        }
+
+        // Free resize from any corner; the opposite corner/edge stays anchored
+        let newX = op.origX;
+        let newY = op.origY;
+        let newW = op.origW;
+        let newH = op.origH;
+        if (east) {
+          newW = Math.max(minW, Math.min(1 - op.origX, op.origW + dxNorm));
+        } else {
+          const rightEdge = op.origX + op.origW;
+          newW = Math.max(minW, Math.min(rightEdge, op.origW - dxNorm));
+          newX = rightEdge - newW;
+        }
+        if (south) {
+          newH = Math.max(minH, Math.min(1 - op.origY, op.origH + dyNorm));
+        } else {
+          const bottomEdge = op.origY + op.origH;
+          newH = Math.max(minH, Math.min(bottomEdge, op.origH - dyNorm));
+          newY = bottomEdge - newH;
+        }
+        return { ...el, xNorm: newX, yNorm: newY, wNorm: newW, hNorm: newH };
+      });
+
+      // Keep the ref in sync during the gesture so pointerup does not snap back to old geometry
+      elementsRef.current = next;
+      setElements(next);
     };
 
     const onPointerUp = () => {
@@ -1437,10 +1869,64 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
     const pt = getStageNormalizedCoords(e);
     if (!pt) return;
 
-    if (activeTool === "select" || activeTool === "edit-text") {
+    if (activeTool === "select") {
       cleanupUnmodifiedOverlays(null);
       setSelectedId(null);
       setEditingTextId(null);
+      return;
+    }
+
+    if (activeTool === "edit-text") {
+      // Native text PDFs use the clickable detected hotspots (which handle their own clicks)
+      if (detectedSpans.length > 0) {
+        cleanupUnmodifiedOverlays(null);
+        setSelectedId(null);
+        setEditingTextId(null);
+        return;
+      }
+      // Scanned / image-only pages have no real text layer: clicking places an inline
+      // replacement box with a paper-coloured cover + sampled ink colour so "Edit Text" works there too.
+      // preventDefault stops the browser's mousedown focus change from blurring the freshly mounted textarea.
+      e.preventDefault();
+      cleanupUnmodifiedOverlays(null);
+      const lineHeightNorm = Math.max(
+        0.018,
+        Math.min(0.08, (defaultFontSize * 1.28) / Math.max(1, pageSizePt.height))
+      );
+      const wNorm = 0.24;
+      const xNorm = Math.max(0, Math.min(1 - wNorm, pt.xNorm - 0.01));
+      const yNorm = Math.max(0, Math.min(1 - lineHeightNorm, pt.yNorm - lineHeightNorm / 2));
+      const probeW = Math.max(0.08, Math.min(0.3, 1 - xNorm));
+      const probeH = Math.max(0.03, lineHeightNorm);
+      const coverBg = sampleCanvasBackgroundHex(pdfCanvasRef.current, xNorm, yNorm, probeW, probeH);
+      const sampledInk = sampleCanvasTextColorHex(
+        pdfCanvasRef.current,
+        xNorm,
+        yNorm,
+        probeW,
+        probeH,
+        coverBg
+      );
+      const newEl: TextEditElement = {
+        id: uid("txt"),
+        kind: "text",
+        page: currentPage,
+        xNorm,
+        yNorm,
+        wNorm,
+        hNorm: lineHeightNorm,
+        text: "",
+        isModified: true,
+        fontSizePt: defaultFontSize,
+        color: sampledInk || defaultColor,
+        bgColor: coverBg || "#ffffff",
+        fontFamily: defaultFontFamily,
+        bold: defaultBold,
+        italic: defaultItalic,
+      };
+      commitElements([...elementsRef.current, newEl]);
+      setSelectedId(newEl.id);
+      setEditingTextId(newEl.id);
       return;
     }
 
@@ -1595,56 +2081,166 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
     }
   };
 
-  // Insert an image (logo, photo, signature PNG/JPG) onto current page
-  const handleInsertImageFile = (file: File | null | undefined) => {
-    if (!file) return;
+  // Add an image data URL as an editable element (selected so resize/align/repair work immediately)
+  const addImageElementToPage = (dataUrl: string, naturalWidth: number, naturalHeight: number) => {
+    const aspect = naturalWidth / Math.max(1, naturalHeight);
+    const pageAspect = pageSizePt.width / Math.max(1, pageSizePt.height);
+    const wNorm = 0.24;
+    const hNorm = Math.min(0.45, Math.max(0.05, (wNorm * pageAspect) / Math.max(0.2, aspect)));
+    const imgEl: ImageEditElement = {
+      id: uid("img"),
+      kind: "image",
+      page: currentPage,
+      xNorm: 0.36,
+      yNorm: 0.35,
+      wNorm,
+      hNorm,
+      dataUrl,
+      opacity: 1,
+    };
+    commitElements([...elementsRef.current, imgEl]);
+    setSelectedId(imgEl.id);
+    setActiveTool("select");
+    return imgEl;
+  };
+
+  const readImageFileAsDataUrl = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      const fail = () =>
+        reject(new Error("Could not read that image file from this device. Please try again."));
+      reader.onerror = fail;
+      reader.onabort = fail;
+      reader.onload = (ev) => {
+        const dataUrl = ev.target?.result as string;
+        if (!dataUrl) fail();
+        else resolve(dataUrl);
+      };
+      reader.readAsDataURL(file);
+    });
+
+  const probeImageDimensions = (dataUrl: string): Promise<{ width: number; height: number }> =>
+    new Promise((resolve, reject) => {
+      const probe = new Image();
+      probe.onerror = () =>
+        reject(new Error("That image could not be decoded. Please choose a different PNG or JPG file."));
+      probe.onload = () =>
+        resolve({ width: probe.naturalWidth || probe.width, height: probe.naturalHeight || probe.height });
+      probe.src = dataUrl;
+    });
+
+  const validateImageFile = (file: File | null | undefined): file is File => {
+    if (!file) return false;
     if (!file.type || !file.type.startsWith("image/")) {
       setErrorMsg("Please choose an image file (PNG, JPG or WEBP) to insert into the PDF.");
-      return;
+      return false;
     }
     if (file.size > 20 * 1024 * 1024) {
       setErrorMsg("Image is too large to insert (maximum 20 MB). Resize the image and try again.");
-      return;
+      return false;
     }
-    const reader = new FileReader();
-    const handleReadFailure = () => {
-      setErrorMsg("Could not read that image file from this device. Please try again.");
-    };
-    reader.onerror = handleReadFailure;
-    reader.onabort = handleReadFailure;
-    reader.onload = (ev) => {
-      const dataUrl = ev.target?.result as string;
-      if (!dataUrl) {
-        setErrorMsg("Could not read that image file from this device. Please try again.");
+    return true;
+  };
+
+  // Insert an image (logo, photo, signature PNG/JPG) onto current page
+  const handleInsertImageFile = async (file: File | null | undefined) => {
+    if (!validateImageFile(file)) return;
+    try {
+      const dataUrl = await readImageFileAsDataUrl(file);
+      const dims = await probeImageDimensions(dataUrl);
+      setErrorMsg(null);
+      addImageElementToPage(dataUrl, dims.width, dims.height);
+      setSuccessMsg(
+        "Image inserted — drag it to move, drag any corner to resize, or use the align buttons in the toolbar."
+      );
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Could not insert that image.");
+    }
+  };
+
+  // Upload a scanned image/photo, repair it automatically (straighten, whiten paper, shadows, edge specks) and insert it
+  const handleRepairAndInsertImageFile = async (file: File | null | undefined) => {
+    if (!validateImageFile(file)) return;
+    if (repairingImageId) return;
+    setRepairingImageId("__insert__");
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const rawDataUrl = await readImageFileAsDataUrl(file);
+      const result = await repairImageDataUrl(rawDataUrl);
+      addImageElementToPage(result.dataUrl, result.width, result.height);
+      if (!result.changed) {
+        setSuccessMsg(
+          "Image check done — it already looks clean. Inserted without changes — drag corners to resize or align it."
+        );
+      } else {
+        const parts: string[] = [];
+        if (Math.abs(result.skewAngleDeg) >= 0.15) {
+          parts.push(`deskewed ${Math.abs(result.skewAngleDeg).toFixed(2)}°`);
+        }
+        if (result.issues.some((i) => i.code === "paper")) {
+          parts.push(`paper whitened (${Math.round(result.paperLuminance)} → 255)`);
+        }
+        if (result.issues.some((i) => i.code === "lighting")) parts.push("shadows cleaned");
+        if (result.borderCleanedPixels > 20) parts.push("edge smudges removed");
+        if (result.hadTransparency) parts.push("transparency preserved");
+        setSuccessMsg(
+          `Image repaired${parts.length ? " — " + parts.join(" · ") : ""} & inserted. Drag corners to resize or use align buttons.`
+        );
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Could not repair that image.");
+    } finally {
+      setRepairingImageId(null);
+    }
+  };
+
+  // One-click repair for an already-inserted image element
+  const handleRepairSelectedImage = async () => {
+    const target = elementsRef.current.find((el) => el.id === selectedId);
+    if (!target || target.kind !== "image" || repairingImageId) return;
+    setRepairingImageId(target.id);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const result = await repairImageDataUrl(target.dataUrl);
+      if (!result.changed) {
+        setSuccessMsg(
+          "Image check done — this image already has clean paper and straight edges, no repair needed."
+        );
         return;
       }
-      const probe = new Image();
-      probe.onerror = () => {
-        setErrorMsg("That image could not be decoded. Please choose a different PNG or JPG file.");
-      };
-      probe.onload = () => {
-        const aspect = probe.naturalWidth / Math.max(1, probe.naturalHeight);
-        const pageAspect = pageSizePt.width / Math.max(1, pageSizePt.height);
-        const wNorm = 0.24;
-        const hNorm = Math.min(0.45, Math.max(0.05, (wNorm * pageAspect) / Math.max(0.2, aspect)));
-        const imgEl: ImageEditElement = {
-          id: uid("img"),
-          kind: "image",
-          page: currentPage,
-          xNorm: 0.36,
-          yNorm: 0.35,
-          wNorm,
-          hNorm,
-          dataUrl,
-          opacity: 1,
-        };
-        commitElements([...elementsRef.current, imgEl]);
-        setSelectedId(imgEl.id);
-        setActiveTool("select");
-      };
-      probe.src = dataUrl;
-    };
-    reader.readAsDataURL(file);
+      updateSelectedElement({ dataUrl: result.dataUrl });
+      const parts: string[] = [];
+      if (Math.abs(result.skewAngleDeg) >= 0.15) {
+        parts.push(`deskewed ${Math.abs(result.skewAngleDeg).toFixed(2)}°`);
+      }
+      if (result.issues.some((i) => i.code === "paper")) {
+        parts.push(`paper whitened (${Math.round(result.paperLuminance)} → 255)`);
+      }
+      if (result.issues.some((i) => i.code === "lighting")) parts.push("shadows cleaned");
+      if (result.borderCleanedPixels > 20) parts.push("edge smudges removed");
+      if (result.hadTransparency) parts.push("transparency preserved");
+      setSuccessMsg(
+        `Image repaired${parts.length ? " — " + parts.join(" · ") : ""}. Drag corners to resize or align it.`
+      );
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Could not repair this image.");
+    } finally {
+      setRepairingImageId(null);
+    }
+  };
+
+  // Align the selected element to page edges / center
+  const alignSelectedElement = (axis: "left" | "center" | "right" | "top" | "middle" | "bottom") => {
+    const target = elementsRef.current.find((el) => el.id === selectedId);
+    if (!target || target.kind === "pen") return;
+    if (axis === "left") updateSelectedElement({ xNorm: 0 });
+    else if (axis === "center") updateSelectedElement({ xNorm: Math.max(0, (1 - target.wNorm) / 2) });
+    else if (axis === "right") updateSelectedElement({ xNorm: Math.max(0, 1 - target.wNorm) });
+    else if (axis === "top") updateSelectedElement({ yNorm: 0 });
+    else if (axis === "middle") updateSelectedElement({ yNorm: Math.max(0, (1 - target.hNorm) / 2) });
+    else if (axis === "bottom") updateSelectedElement({ yNorm: Math.max(0, 1 - target.hNorm) });
   };
 
   const updateSelectedElement = (patch: Partial<PdfEditElement>, recordUndo = true) => {
@@ -1974,6 +2570,38 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
     stageWidthPx * (pageSizePt.height / Math.max(1, pageSizePt.width))
   );
 
+  // Scan-repair summary helpers
+  const scannedPages = scanAnalyses.filter((a) => a.isLikelyScan);
+  const pagesNeedingRepair = scanAnalyses.filter((a) => a.needsRepair);
+  const queueNextPage = repairQueue?.pending[0]?.pageNumber ?? null;
+  const queuePendingCount = repairQueue?.pending.length ?? 0;
+  const queueRepairedCount = repairQueue?.details.length ?? 0;
+  const scanIssueSummary = (() => {
+    if (pagesNeedingRepair.length === 0) return "";
+    const first = pagesNeedingRepair[0];
+    const detail = first.issues.map((i) => i.label).join(" · ");
+    if (pagesNeedingRepair.length === 1) return `Page ${first.pageNumber}: ${detail}`;
+    return `${pagesNeedingRepair.length} of ${scanAnalyses.length} pages need cleanup (Page ${first.pageNumber}: ${detail})`;
+  })();
+  const repairDetailParts: string[] =
+    lastScanRepair && lastScanRepair.details.length === 1
+      ? (() => {
+          const d = lastScanRepair.details[0];
+          return [
+            Math.abs(d.skewAngleDeg) >= 0.15
+              ? `deskewed ${Math.abs(d.skewAngleDeg).toFixed(2)}°`
+              : null,
+            d.issues.some((i) => i.code === "paper")
+              ? `paper whitened (${Math.round(d.paperLuminance)} → 255)`
+              : null,
+            d.issues.some((i) => i.code === "lighting")
+              ? "shadows & wrinkles cleaned"
+              : null,
+            d.borderCleanedPixels > 200 ? "page edge artifacts removed" : null,
+          ].filter((x): x is string => Boolean(x));
+        })()
+      : [];
+
   // EMPTY / UPLOAD STATE
   if (!pdfDoc) {
     return (
@@ -2153,6 +2781,66 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
 
   return (
     <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+      {/* Password prompt when changing to a password-protected PDF */}
+      {lockedFilePending && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="max-w-md w-full p-6 rounded-2xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 space-y-4 shadow-xl">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                <Lock className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h4 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                  Password Protected PDF
+                </h4>
+                <p className="text-xs text-slate-500 dark:text-zinc-400 truncate">
+                  {lockedFilePending.name}
+                </p>
+              </div>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void openPdfBytes(lockedFilePending.name, lockedFilePending.bytes, passwordInput);
+              }}
+              className="space-y-3"
+            >
+              <input
+                type="password"
+                value={passwordInput}
+                onChange={(e) => setPasswordInput(e.target.value)}
+                placeholder="Enter PDF password to unlock & edit..."
+                autoFocus
+                className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-900 dark:text-white outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus:border-amber-500"
+              />
+              {passwordError && (
+                <p className="text-xs text-red-600 dark:text-red-400 font-medium">{passwordError}</p>
+              )}
+              <div className="flex items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={isLoading || !passwordInput}
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer transition-colors"
+                >
+                  {isLoading ? "Unlocking..." : "Unlock & Open Editor"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLockedFilePending(null);
+                    setPasswordInput("");
+                    setPasswordError("");
+                  }}
+                  className="py-2.5 px-3.5 rounded-xl border border-slate-200 dark:border-zinc-700 text-xs font-semibold text-slate-600 dark:text-zinc-300 cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* 1. EDITOR TOP ACTION BAR (File, Undo/Redo, Page Nav, Zoom, Export) */}
       <div className="px-3.5 py-2 border-b border-slate-200 dark:border-zinc-800 bg-slate-50/80 dark:bg-zinc-950/80 flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
@@ -2174,32 +2862,26 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
           </span>
           <button
             type="button"
-            onClick={() => {
-              if (pdfDocRef.current) {
-                void pdfDocRef.current.destroy().catch(() => {});
-                pdfDocRef.current = null;
-              }
-              setPdfDoc(null);
-              setPdfBytes(null);
-              setPdfPassword("");
-              setElements([]);
-              elementsRef.current = [];
-              setUndoStack([]);
-              undoStackRef.current = [];
-              setRedoStack([]);
-              redoStackRef.current = [];
-              setSelectedId(null);
-              setEditingTextId(null);
-              setDetectedSpans([]);
-              setLastExported(null);
-              setErrorMsg(null);
-              setSuccessMsg(null);
-            }}
-            className="px-2 py-1 rounded-lg border border-slate-200 dark:border-zinc-700 text-[11px] font-semibold text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer flex items-center gap-1 whitespace-nowrap"
+            data-tip="Open another PDF file from your device"
+            disabled={isRepairingScan}
+            onClick={() => pdfChangeInputRef.current?.click()}
+            className="px-2 py-1 rounded-lg border border-slate-200 dark:border-zinc-700 text-[11px] font-semibold text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 disabled:opacity-50 cursor-pointer flex items-center gap-1 whitespace-nowrap"
           >
             <RefreshCcw className="w-3 h-3" />
             <span>Change PDF</span>
           </button>
+          <input
+            ref={pdfChangeInputRef}
+            type="file"
+            accept=".pdf,application/pdf"
+            aria-label="Change PDF file"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) void handleFileUpload(file);
+            }}
+            className="hidden"
+          />
         </div>
 
         {/* Center: Page switcher & Zoom */}
@@ -2337,6 +3019,169 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
         </div>
       </div>
 
+      {/* ONE-CLICK SCAN REPAIR STRIP (auto scan check result) */}
+      {(scanChecking || lastScanRepair || scannedPages.length > 0 || repairQueue) && (
+        <div
+          className={`px-3.5 py-2 border-b shrink-0 flex flex-wrap items-center justify-between gap-2 ${
+            repairQueue
+              ? "bg-amber-50/90 dark:bg-amber-950/25 border-amber-200 dark:border-amber-900/50"
+              : lastScanRepair
+              ? "bg-emerald-50/90 dark:bg-emerald-950/25 border-emerald-200 dark:border-emerald-900/50"
+              : pagesNeedingRepair.length > 0
+              ? "bg-amber-50/90 dark:bg-amber-950/25 border-amber-200 dark:border-amber-900/50"
+              : "bg-slate-50/80 dark:bg-zinc-950/60 border-slate-200 dark:border-zinc-800"
+          }`}
+        >
+          <div className="flex items-center gap-2 text-xs min-w-0">
+            {repairQueue ? (
+              isRepairingScan ? (
+                <Loader2 className="w-4 h-4 text-amber-600 animate-spin shrink-0" />
+              ) : (
+                <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              )
+            ) : lastScanRepair ? (
+              <CheckIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            ) : scanChecking ? (
+              <Loader2 className="w-4 h-4 text-amber-600 animate-spin shrink-0" />
+            ) : pagesNeedingRepair.length > 0 ? (
+              <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            ) : (
+              <ScanLine className="w-4 h-4 text-slate-500 dark:text-zinc-400 shrink-0" />
+            )}
+            <div className="min-w-0">
+              {repairQueue ? (
+                <>
+                  <p className="font-semibold text-amber-900 dark:text-amber-200 leading-snug">
+                    {isRepairingScan
+                      ? repairingPageNumber !== null
+                        ? `Repairing Page ${repairingPageNumber} of ${repairQueue.totalPages}…`
+                        : `Repairing remaining ${queuePendingCount} ${queuePendingCount === 1 ? "page" : "pages"}…`
+                      : queueNextPage !== null
+                      ? `Page-by-page repair — ${queueRepairedCount} repaired, ${queuePendingCount} left. Next: Page ${queueNextPage}`
+                      : "Page-by-page repair complete."}
+                  </p>
+                  <p className="text-[11px] text-amber-700/90 dark:text-amber-300/80 hidden sm:block">
+                    {isRepairingScan
+                      ? "Only this page is being cleaned; all other pages stay untouched."
+                      : "Repairs one page at a time — ideal for long scanned PDFs."}
+                  </p>
+                </>
+              ) : lastScanRepair ? (
+                <p className="font-semibold text-emerald-800 dark:text-emerald-200 leading-snug">
+                  Scan repaired on {lastScanRepair.repairedPages}{" "}
+                  {lastScanRepair.repairedPages === 1 ? "page" : "pages"}
+                  {repairDetailParts.length > 0 && (
+                    <span className="font-normal text-emerald-700 dark:text-emerald-300">
+                      {" "}— {repairDetailParts.join(" · ")}
+                    </span>
+                  )}
+                </p>
+              ) : scanChecking && scanAnalyses.length === 0 ? (
+                <p className="font-medium text-slate-600 dark:text-zinc-300 leading-snug">
+                  Checking scan quality (page tilt, paper colour, shadows)…
+                </p>
+              ) : pagesNeedingRepair.length > 0 ? (
+                <>
+                  <p className="font-semibold text-amber-900 dark:text-amber-200 leading-snug">
+                    Scan issues detected — {scanIssueSummary}
+                  </p>
+                  <p className="text-[11px] text-amber-700/90 dark:text-amber-300/80 hidden sm:block">
+                    1-click repair straightens the page, whitens paper &amp; shadows, removes edge artifacts and keeps ink colour intact.
+                  </p>
+                </>
+              ) : (
+                <p className="font-medium text-slate-600 dark:text-zinc-300 leading-snug">
+                  Scan check done — scanned {scannedPages.length === 1 ? "page looks" : "pages look"} straight with clean paper.
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+            {repairQueue && !isRepairingScan && queueNextPage !== null && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleRepairNextScanPage()}
+                  disabled={isRepairingScan}
+                  data-tip={`Repair only Page ${queueNextPage} now`}
+                  className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Repair Page {queueNextPage}</span>
+                </button>
+                {queuePendingCount > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleRepairRemainingScanPages()}
+                    disabled={isRepairingScan}
+                    data-tip="Repair every remaining page in this run"
+                    className="px-2.5 py-1.5 rounded-lg border border-amber-300 dark:border-amber-800 bg-white dark:bg-zinc-900 hover:bg-amber-100 dark:hover:bg-amber-950/40 disabled:opacity-60 text-amber-800 dark:text-amber-200 text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
+                  >
+                    Repair All Remaining ({queuePendingCount})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleSkipScanPage}
+                  data-tip="Leave this page unchanged and move to the next one"
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-300 text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
+                >
+                  Skip Page
+                </button>
+              </>
+            )}
+            {repairQueue && isRepairingScan && (
+              <span className="text-[11px] font-medium text-amber-700 dark:text-amber-300 whitespace-nowrap">
+                {queuePendingCount > 0 ? `${queuePendingCount} ${queuePendingCount === 1 ? "page" : "pages"} in queue` : "Finishing…"}
+              </span>
+            )}
+            {repairUndo && (repairQueue || lastScanRepair) && (
+              <button
+                type="button"
+                onClick={() => void handleUndoScanRepair()}
+                disabled={isRepairingScan}
+                className="px-2.5 py-1.5 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-zinc-900 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 disabled:opacity-60 text-emerald-800 dark:text-emerald-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+              >
+                {isRepairingScan ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Undo2 className="w-3.5 h-3.5" />
+                )}
+                <span>Undo Repair</span>
+              </button>
+            )}
+            {!repairQueue && !lastScanRepair && pagesNeedingRepair.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleStartPageByPageRepair()}
+                  disabled={isRepairingScan || scanChecking}
+                  data-tip="Repair only one page at a time — best for long scanned PDFs"
+                  className="px-2.5 py-1.5 rounded-lg border border-amber-300 dark:border-amber-800 bg-white dark:bg-zinc-900 hover:bg-amber-100 dark:hover:bg-amber-950/40 disabled:opacity-60 text-amber-800 dark:text-amber-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+                >
+                  <ScanLine className="w-3.5 h-3.5" />
+                  <span>Repair Page by Page</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleRepairScan()}
+                  disabled={isRepairingScan || scanChecking}
+                  data-tip="1-click: deskew page, whiten paper, remove shadows & edge artifacts"
+                  className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+                >
+                  {isRepairingScan ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isRepairingScan ? "Repairing…" : "Repair Scan"}</span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* 2. DRAWING & EDITING TOOLS BAR */}
       <div className="px-3.5 py-2 border-b border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-1 overflow-x-auto md:overflow-visible md:flex-wrap no-scrollbar">
@@ -2383,8 +3228,34 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
             type="file"
             accept="image/*"
             onChange={(e) => {
-              handleInsertImageFile(e.target.files?.[0]);
+              const file = e.target.files?.[0];
               e.target.value = "";
+              void handleInsertImageFile(file);
+            }}
+            className="hidden"
+          />
+          <button
+            type="button"
+            data-tip="Upload a scanned image — auto-repair tilt, grey paper, shadows & edge smudges — and insert it"
+            onClick={() => repairImageInputRef.current?.click()}
+            disabled={repairingImageId === "__insert__"}
+            className="px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/50 disabled:opacity-60"
+          >
+            {repairingImageId === "__insert__" ? (
+              <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
+            ) : (
+              <Wand2 className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span>{repairingImageId === "__insert__" ? "Repairing Image…" : "Repair Image"}</span>
+          </button>
+          <input
+            ref={repairImageInputRef}
+            type="file"
+            accept="image/*"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              void handleRepairAndInsertImageFile(file);
             }}
             className="hidden"
           />
@@ -2630,9 +3501,58 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
             />
           </div>
 
+          {/* Align selected element to page edges / center */}
+          {selectedElement && selectedElement.kind !== "pen" && (
+            <div
+              role="group"
+              aria-label="Align selected item"
+              className="flex items-center gap-0.5 pl-1 border-l border-slate-200 dark:border-zinc-700"
+            >
+              {(
+                [
+                  ["left", "Align left edge", AlignHorizontalJustifyStart],
+                  ["center", "Center horizontally", AlignHorizontalJustifyCenter],
+                  ["right", "Align right edge", AlignHorizontalJustifyEnd],
+                  ["top", "Align top edge", AlignVerticalJustifyStart],
+                  ["middle", "Center vertically", AlignVerticalJustifyCenter],
+                  ["bottom", "Align bottom edge", AlignVerticalJustifyEnd],
+                ] as const
+              ).map(([axis, label, Icon]) => (
+                <button
+                  key={axis}
+                  type="button"
+                  onClick={() => alignSelectedElement(axis)}
+                  aria-label={label}
+                  data-tip={label}
+                  data-tip-align="right"
+                  className="p-1 rounded-md border border-transparent hover:border-slate-200 dark:hover:border-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                </button>
+              ))}
+            </div>
+          )}
+
           {/* Selected Element Quick Actions */}
           {selectedElement && (
             <div className="flex items-center gap-1 pl-1 border-l border-slate-200 dark:border-zinc-700">
+              {selectedElement.kind === "image" && (
+                <button
+                  type="button"
+                  onClick={() => void handleRepairSelectedImage()}
+                  disabled={repairingImageId === selectedElement.id}
+                  data-tip="1-click: straighten image, whiten paper, remove shadows & edge smudges"
+                  data-tip-align="right"
+                  className="px-2 py-1 rounded-md border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 hover:bg-amber-100 text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap disabled:opacity-60"
+                >
+                  {repairingImageId === selectedElement.id ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Wand2 className="w-3 h-3" />
+                  )}
+                  <span>{repairingImageId === selectedElement.id ? "Repairing..." : "Repair Image"}</span>
+                </button>
+              )}
               {selectedElement.kind === "text" && selectedElement.replacesSpanId && (
                 <button
                   type="button"
@@ -2727,7 +3647,9 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
               ? textSelectMode === "word"
                 ? `1-Word mode (${activeTextSpans.length} words on page ${currentPage}) · Click any single word to edit · Enter to finish · Arrow keys nudge selected box`
                 : `Cell / Line mode (${activeTextSpans.length} cells on page ${currentPage}) · Click any cell to edit · Switch to "1 Word" above for single-word edits · Enter to finish`
-              : "Scanned image PDF detected — use Whiteout + Add Text to edit any text area cleanly"
+              : "Scanned / image page — click any text to type a replacement (auto paper-coloured cover) · drag corners to resize · Enter to finish"
+            : activeTool === "select"
+            ? "Click an item to select · drag to move · drag any corner to resize · use the align buttons in the toolbar"
             : TOOL_BUTTONS.find((t) => t.id === activeTool)?.hint}
         </div>
 
@@ -2747,7 +3669,8 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
             activeTool === "rect" ||
             activeTool === "pen"
               ? "cursor-crosshair touch-none"
-              : activeTool === "add-text"
+              : activeTool === "add-text" ||
+                (activeTool === "edit-text" && activeTextSpans.length === 0)
               ? "cursor-text"
               : activeTool === "check" || activeTool === "cross"
               ? "cursor-crosshair"
@@ -2854,13 +3777,18 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
             const isSelected = selectedId === el.id;
             const isEditing = editingTextId === el.id;
 
-            const startDrag = (type: "move" | "resize", e: React.PointerEvent) => {
+            const startDrag = (
+              type: "move" | "resize",
+              e: React.PointerEvent,
+              handle?: "nw" | "ne" | "sw" | "se"
+            ) => {
               if (e.pointerType === "mouse" && e.button !== 0) return;
               e.stopPropagation();
               if (isEditing && type === "move") return;
               setSelectedId(el.id);
               dragOpRef.current = {
                 type,
+                handle,
                 id: el.id,
                 startClientX: e.clientX,
                 startClientY: e.clientY,
@@ -2938,7 +3866,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
                     alt="Inserted PDF element"
                     draggable={false}
                     style={{ opacity: el.opacity }}
-                    className="w-full h-full object-contain pointer-events-none"
+                    className="w-full h-full object-fill pointer-events-none"
                   />
                 ) : el.kind === "text" ? (
                   <div
@@ -2997,14 +3925,32 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
                   </div>
                 ) : null}
 
-                {/* Corner Resize Handle (expanded invisible touch hit target) */}
+                {/* 4 Corner Resize Handles (expanded invisible touch hit targets) */}
                 {isSelected && (
-                  <div
-                    onPointerDown={(e) => startDrag("resize", e)}
-                    data-tip="Drag to resize"
-                    data-tip-pos="top"
-                    className="absolute -right-1.5 -bottom-1.5 w-3.5 h-3.5 rounded-full bg-amber-600 border-2 border-white shadow cursor-nwse-resize touch-none before:content-[''] before:absolute before:-inset-2.5"
-                  />
+                  <>
+                    {(
+                      [
+                        ["nw", "-left-1.5 -top-1.5 cursor-nwse-resize", "Drag corner to resize"],
+                        ["ne", "-right-1.5 -top-1.5 cursor-nesw-resize", "Drag corner to resize"],
+                        ["sw", "-left-1.5 -bottom-1.5 cursor-nesw-resize", "Drag corner to resize"],
+                        [
+                          "se",
+                          "-right-1.5 -bottom-1.5 cursor-nwse-resize",
+                          "Drag corner to resize (images keep aspect; hold Shift to stretch)",
+                        ],
+                      ] as const
+                    ).map(([handle, posClass, tip]) => (
+                      <div
+                        key={handle}
+                        onPointerDown={(e) => startDrag("resize", e, handle)}
+                        data-tip={tip}
+                        data-tip-pos="top"
+                        // Inline position overrides the global [data-tip] tooltip rule (position: relative)
+                        style={{ position: "absolute" }}
+                        className={`${posClass} w-3.5 h-3.5 rounded-full bg-amber-600 border-2 border-white shadow touch-none z-30 before:content-[''] before:absolute before:-inset-2.5`}
+                      />
+                    ))}
+                  </>
                 )}
               </div>
             );
