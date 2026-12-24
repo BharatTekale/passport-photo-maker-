@@ -21,6 +21,14 @@ export interface SheetSize {
   description: string;
 }
 
+/** User-saved manual width × height preset (photo size or paper size). */
+export interface ManualSizePreset {
+  id: string;
+  name: string;
+  widthMm: number;
+  heightMm: number;
+}
+
 export interface ClothingTemplate {
   id: string;
   name: string;

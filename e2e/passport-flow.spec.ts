@@ -81,8 +81,11 @@ test("2-step 1-click print preview, header re-entry, border options & multi-phot
   // 1-Click CTA -> Step 2 A6 Landscape 4x2 with Smart Auto Studio Red backdrop (dark/blue icon frame triggers Red)
   await cta.click();
   await expect(page.getByText(/A6 Landscape/i)).toBeVisible({ timeout: 45_000 });
-  await expect(page.getByText(/Grid 4×2/i)).toBeVisible();
-  await expect(page.getByText(/8 Photos/i)).toBeVisible();
+  await expect(page.getByText(/Grid Capacity 4×2/i)).toBeVisible();
+  await expect(
+    page.getByTestId("a6-layout-toggle").getByRole("button", { name: "8 Photos", exact: true })
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText(/8 Photos · 300 DPI/i)).toBeVisible();
 
   // Backdrop smart auto + border controls live in the Sheet Settings popover
   const previewPanel = page.locator("#print-layout-component");

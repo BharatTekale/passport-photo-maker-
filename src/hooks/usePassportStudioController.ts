@@ -7,6 +7,7 @@ import {
   PhotoFilters,
   NameDateStripConfig,
   SheetPhotoItem,
+  ManualSizePreset,
 } from "../types";
 import type {
   FullImageCropStageHandle,
@@ -21,10 +22,17 @@ import {
   DEFAULT_BORDER_COLOR,
   DEFAULT_BORDER_WIDTH_PX,
   DEFAULT_SHEET_GAP_MM,
+  DEFAULT_CUT_LINE_COLOR,
+  DEFAULT_CUT_LINE_THICKNESS_PX,
   getTodayDDMMYYYY,
   type PassportDraftPayload,
   type SerializedSheetPhotoDraft,
 } from "../constants/passportStudio";
+import {
+  DEFAULT_SAFE_CUT_MARGIN_MM,
+  getDefaultSheetCopies,
+  type A6PhotoLayoutMode,
+} from "../utils/passportSheetLayout";
 import {
   loadImageElement,
   replaceStudioBackgroundWithCutout,
@@ -463,6 +471,16 @@ export function usePassportStudioController() {
   const [borderColor, setBorderColor] = useState(DEFAULT_BORDER_COLOR);
   const [gapMm, setGapMm] = useState(DEFAULT_SHEET_GAP_MM);
   const [showCuttingLines, setShowCuttingLines] = useState(true);
+  // A6 layout mode (standard 8-up vs compact 10-up), safe-cut gutter and cut-line styling
+  const [a6LayoutMode, setA6LayoutMode] = useState<A6PhotoLayoutMode>("standard8");
+  const [safeCutMarginMm, setSafeCutMarginMm] = useState(DEFAULT_SAFE_CUT_MARGIN_MM);
+  const [cutLineColor, setCutLineColor] = useState(DEFAULT_CUT_LINE_COLOR);
+  const [cutLineThicknessPx, setCutLineThicknessPx] = useState(DEFAULT_CUT_LINE_THICKNESS_PX);
+  // Manual Size state: saved custom presets + aspect-ratio locks for photo and paper
+  const [customPhotoPresets, setCustomPhotoPresets] = useState<ManualSizePreset[]>([]);
+  const [customSheetPresets, setCustomSheetPresets] = useState<ManualSizePreset[]>([]);
+  const [manualPhotoAspectLocked, setManualPhotoAspectLocked] = useState(false);
+  const [manualSheetAspectLocked, setManualSheetAspectLocked] = useState(false);
 
   // AI Loaders / Errors / Smart Offline Fallback Notice
   const [isAiLoading, setIsAiLoading] = useState(false);
@@ -612,9 +630,30 @@ export function usePassportStudioController() {
     return `Photo ${existing.length + 1}`;
   };
 
-  const initializeSingleSheetPhoto = (rawSourceUrl: string) => {
+  const resetPrintSheetConfig = () => {
+    setSheetSize(SHEET_SIZES[1]);
+    setCustomSheetSize({ widthMm: 105, heightMm: 148 });
+    setBorderColor(DEFAULT_BORDER_COLOR);
+    setBorderWidthPx(DEFAULT_BORDER_WIDTH_PX);
+    setGapMm(DEFAULT_SHEET_GAP_MM);
+    setShowCuttingLines(true);
+    setA6LayoutMode("standard8");
+    setSafeCutMarginMm(DEFAULT_SAFE_CUT_MARGIN_MM);
+    setCutLineColor(DEFAULT_CUT_LINE_COLOR);
+    setCutLineThicknessPx(DEFAULT_CUT_LINE_THICKNESS_PX);
+    setCustomPhotoPresets([]);
+    setCustomSheetPresets([]);
+    setManualPhotoAspectLocked(false);
+    setManualSheetAspectLocked(false);
+  };
+
+  const initializeSingleSheetPhoto = (
+    rawSourceUrl: string,
+    copiesOverride?: number
+  ) => {
     const newId = `photo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const defaultCopies = sheetSize.id === "a4" ? 36 : sheetSize.id === "custom" ? 12 : 8;
+    const defaultCopies =
+      copiesOverride ?? getDefaultSheetCopies(sheetSize.id, a6LayoutMode);
     setSheetPhotos([
       {
         id: newId,
@@ -656,7 +695,7 @@ export function usePassportStudioController() {
         const resultStr = event.target.result as string;
         if (mode === "append-next") {
           const newId = `photo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-          const sheetCapacityGuess = sheetSize.id === "a4" ? 36 : sheetSize.id === "custom" ? 12 : 8;
+          const sheetCapacityGuess = getDefaultSheetCopies(sheetSize.id, a6LayoutMode);
           setSheetPhotos((prev) => {
             const wasSingleDefault = prev.length === 1 && prev[0].copies >= sheetCapacityGuess;
             const nextCopies = wasSingleDefault
@@ -680,18 +719,19 @@ export function usePassportStudioController() {
           });
           setActiveSheetPhotoId(newId);
         } else {
-          initializeSingleSheetPhoto(resultStr);
+          // Replace-all resets print config to A6 Standard 8-up below, so seed
+          // the single photo with that reset mode's default copy count.
+          initializeSingleSheetPhoto(
+            resultStr,
+            getDefaultSheetCopies(SHEET_SIZES[1].id, "standard8")
+          );
         }
         setImageBase64(resultStr);
         setOriginalUploadedImage(resultStr);
         resetEditorStates();
         if (mode === "replace-all") {
           setEditingSheetPhotoId(null);
-          setSheetSize(SHEET_SIZES[1]);
-          setBorderColor(DEFAULT_BORDER_COLOR);
-          setBorderWidthPx(DEFAULT_BORDER_WIDTH_PX);
-          setGapMm(DEFAULT_SHEET_GAP_MM);
-          setShowCuttingLines(true);
+          resetPrintSheetConfig();
         }
         setCurrentStep("crop");
       }
@@ -717,7 +757,7 @@ export function usePassportStudioController() {
               label: "Photo A",
               dataUrl: latestSnapshot,
               rawSourceUrl: originalUploadedImage || imageBase64 || latestSnapshot,
-              copies: sheetSize.id === "a4" ? 36 : 8,
+              copies: getDefaultSheetCopies(sheetSize.id, a6LayoutMode),
             },
           ];
         }
@@ -912,6 +952,7 @@ export function usePassportStudioController() {
     setSheetPhotos([]);
     setActiveSheetPhotoId(null);
     resetEditorStates();
+    resetPrintSheetConfig();
     setCurrentStep("upload");
     setSavedDrafts((prev) => prev.filter((d) => d.key !== "passport"));
     void clearWorkspaceDraft("passport");
@@ -967,6 +1008,20 @@ export function usePassportStudioController() {
           filters,
           activeSheetPhotoId,
           sheetPhotos: serializedSheet.length > 0 ? serializedSheet : undefined,
+          sheetSizeId: sheetSize.id,
+          customSheetSize,
+          borderWidthPx,
+          borderColor,
+          gapMm,
+          showCuttingLines,
+          a6LayoutMode,
+          safeCutMarginMm,
+          cutLineColor,
+          cutLineThicknessPx,
+          customPhotoPresets,
+          customSheetPresets,
+          manualPhotoAspectLocked,
+          manualSheetAspectLocked,
         };
         const photoCount = serializedSheet.length || 1;
         await saveWorkspaceDraft(
@@ -1006,6 +1061,20 @@ export function usePassportStudioController() {
     filters,
     sheetPhotos,
     activeSheetPhotoId,
+    sheetSize.id,
+    customSheetSize,
+    borderWidthPx,
+    borderColor,
+    gapMm,
+    showCuttingLines,
+    a6LayoutMode,
+    safeCutMarginMm,
+    cutLineColor,
+    cutLineThicknessPx,
+    customPhotoPresets,
+    customSheetPresets,
+    manualPhotoAspectLocked,
+    manualSheetAspectLocked,
   ]);
 
   const extractMetadataForDataUrl = (
@@ -3635,10 +3704,15 @@ export function usePassportStudioController() {
 
 
   return {
+    a6LayoutMode,
     activeApp,
     activeHistory,
     activeSheetPhotoId,
     activeToolHint,
+    cutLineColor,
+    cutLineThicknessPx,
+    customPhotoPresets,
+    customSheetPresets,
     editingSheetPhotoId,
     addNextPhotoInputRef,
     aiActionLabel,
@@ -3726,6 +3800,8 @@ export function usePassportStudioController() {
     mobileToolsOpen,
     nameDateStrip,
     neuralMatteCacheRef,
+    manualPhotoAspectLocked,
+    manualSheetAspectLocked,
     originalImgRef,
     originalUploadedImage,
     originalUploadedImgRef,
@@ -3740,9 +3816,11 @@ export function usePassportStudioController() {
     runAutoSegmentSubject,
     runCleanScanBorders,
     savedDrafts,
+    safeCutMarginMm,
     scannerResumeRequest,
     segmentRequestIdRef,
     selectedSize,
+    setA6LayoutMode,
     setActiveApp,
     setActiveSheetPhotoId,
     setAiError,
@@ -3767,8 +3845,12 @@ export function usePassportStudioController() {
     setCropX,
     setCropY,
     setCurrentStep,
+    setCustomPhotoPresets,
+    setCustomSheetPresets,
     setCustomSheetSize,
     setCustomSize,
+    setCutLineColor,
+    setCutLineThicknessPx,
     setDismissedRecoveryBar,
     setEdgeDefringe,
     setEdgeTrimPx,
@@ -3789,11 +3871,14 @@ export function usePassportStudioController() {
     setIsBgRemoved,
     setIsDragOverUpload,
     setLastFullCropRect,
+    setManualPhotoAspectLocked,
+    setManualSheetAspectLocked,
     setMobileToolsOpen,
     setNameDateStrip,
     setOriginalUploadedImage,
     setPdfViewRequest,
     setPreviewMatte,
+    setSafeCutMarginMm,
     setSavedDrafts,
     setScannerResumeRequest,
     setSelectedSize,

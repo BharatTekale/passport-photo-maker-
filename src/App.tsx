@@ -14,7 +14,7 @@ import { StudioHeader } from "./components/StudioHeader";
 import { MobileAppDock } from "./components/mobile/MobileAppDock";
 import { MobileMoreSheet } from "./components/mobile/MobileMoreSheet";
 import { usePassportStudioController } from "./hooks/usePassportStudioController";
-import { PASSPORT_SIZES, type SheetPhotoItem } from "./types";
+import { PASSPORT_SIZES, SHEET_SIZES, type SheetPhotoItem } from "./types";
 import {
   type PassportDraftPayload,
 } from "./constants/passportStudio";
@@ -42,11 +42,16 @@ export default function App() {
     };
   }, []);
   const {
+    a6LayoutMode,
     activeApp,
     activeHistory,
     cropScale,
     currentStep,
+    customPhotoPresets,
+    customSheetPresets,
     customSize,
+    cutLineColor,
+    cutLineThicknessPx,
     dismissedRecoveryBar,
     extractMetadataForDataUrl,
     handleApplyOptimalPrintSize,
@@ -55,35 +60,52 @@ export default function App() {
     initializeSingleSheetPhoto,
     isCompactStudioActive,
     isPassportEditorActive,
+    manualPhotoAspectLocked,
+    manualSheetAspectLocked,
     mobileReprints,
     openPrintPreview,
     resetAll,
     resetEditorStates,
+    safeCutMarginMm,
     savedDrafts,
     selectedSize,
+    setA6LayoutMode,
     setActiveApp,
     setActiveSheetPhotoId,
     setAutoHdEnhance,
     setBackgroundColor,
     setBgAutoMode,
+    setBorderColor,
+    setBorderWidthPx,
     setCropRotate,
     setCropScale,
     setCropX,
     setCropY,
     setCurrentStep,
+    setCustomPhotoPresets,
+    setCustomSheetPresets,
+    setCustomSheetSize,
     setCustomSize,
+    setCutLineColor,
+    setCutLineThicknessPx,
     setDismissedRecoveryBar,
     setFilters,
+    setGapMm,
     setImageBase64,
+    setManualPhotoAspectLocked,
+    setManualSheetAspectLocked,
     setNameDateStrip,
     setOriginalUploadedImage,
     setPdfViewRequest,
+    setSafeCutMarginMm,
     setSavedDrafts,
     setScannerResumeRequest,
     setSelectedSize,
     setSheetPhotos,
+    setSheetSize,
     setShowCamera,
     setShowCommandPalette,
+    setShowCuttingLines,
     setShowMobileMoreSheet,
     setShowMobileReprintsList,
     setShowShortcutHelp,
@@ -123,8 +145,10 @@ export default function App() {
         activeHistory={activeHistory}
         cropScale={cropScale}
         currentStep={currentStep}
+        customPhotoPresets={customPhotoPresets}
         customSize={customSize}
         isPassportEditorActive={isPassportEditorActive}
+        manualPhotoAspectLocked={manualPhotoAspectLocked}
         selectedSize={selectedSize}
         sheetPhotos={sheetPhotos}
         showToolSwitcherMenu={showToolSwitcherMenu}
@@ -137,8 +161,10 @@ export default function App() {
         toggleTheme={toggleTheme}
         setActiveApp={setActiveApp}
         setCurrentStep={setCurrentStep}
+        setCustomPhotoPresets={setCustomPhotoPresets}
         setCustomSize={setCustomSize}
         setDismissedRecoveryBar={setDismissedRecoveryBar}
+        setManualPhotoAspectLocked={setManualPhotoAspectLocked}
         setSavedDrafts={setSavedDrafts}
         setSelectedSize={setSelectedSize}
         setShowCommandPalette={setShowCommandPalette}
@@ -206,6 +232,49 @@ export default function App() {
                 }
                 if (rec.payload.nameDateStrip) setNameDateStrip(rec.payload.nameDateStrip);
                 if (rec.payload.filters) setFilters(rec.payload.filters);
+
+                // Restore persisted print-sheet configuration (A6 mode, safe-cut, cut lines, manual sizes)
+                const restoredSheet = SHEET_SIZES.find(
+                  (s) => s.id === rec.payload.sheetSizeId
+                );
+                if (restoredSheet) setSheetSize(restoredSheet);
+                if (rec.payload.customSheetSize) {
+                  setCustomSheetSize(rec.payload.customSheetSize);
+                }
+                if (typeof rec.payload.borderWidthPx === "number") {
+                  setBorderWidthPx(rec.payload.borderWidthPx);
+                }
+                if (typeof rec.payload.borderColor === "string") {
+                  setBorderColor(rec.payload.borderColor);
+                }
+                if (typeof rec.payload.gapMm === "number") setGapMm(rec.payload.gapMm);
+                if (typeof rec.payload.showCuttingLines === "boolean") {
+                  setShowCuttingLines(rec.payload.showCuttingLines);
+                }
+                if (rec.payload.a6LayoutMode) {
+                  setA6LayoutMode(rec.payload.a6LayoutMode);
+                }
+                if (typeof rec.payload.safeCutMarginMm === "number") {
+                  setSafeCutMarginMm(rec.payload.safeCutMarginMm);
+                }
+                if (typeof rec.payload.cutLineColor === "string") {
+                  setCutLineColor(rec.payload.cutLineColor);
+                }
+                if (typeof rec.payload.cutLineThicknessPx === "number") {
+                  setCutLineThicknessPx(rec.payload.cutLineThicknessPx);
+                }
+                if (Array.isArray(rec.payload.customPhotoPresets)) {
+                  setCustomPhotoPresets(rec.payload.customPhotoPresets);
+                }
+                if (Array.isArray(rec.payload.customSheetPresets)) {
+                  setCustomSheetPresets(rec.payload.customSheetPresets);
+                }
+                if (typeof rec.payload.manualPhotoAspectLocked === "boolean") {
+                  setManualPhotoAspectLocked(rec.payload.manualPhotoAspectLocked);
+                }
+                if (typeof rec.payload.manualSheetAspectLocked === "boolean") {
+                  setManualSheetAspectLocked(rec.payload.manualSheetAspectLocked);
+                }
                 setCurrentStep(
                   rec.payload.sheetPhotos && rec.payload.sheetPhotos.length > 1 ? "print" : "crop"
                 );

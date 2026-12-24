@@ -11,6 +11,7 @@ import {
   PhotoFilters,
   SHEET_SIZES,
   SheetPhotoItem,
+  ManualSizePreset,
 } from "../types";
 import { SinglePhotoExport } from "./SinglePhotoExport";
 import type { ImageExifMetadata } from "../utils/exifMetadata";
@@ -81,7 +82,31 @@ import {
   resolveAutoBackgroundFromCutout,
 } from "../utils/autoBackground";
 import { getStudioBgDisplayName } from "../utils/dressColor";
-import { DEFAULT_BG_COLOR, PRINT_BG_COLORS } from "../constants/passportStudio";
+import {
+  DEFAULT_BG_COLOR,
+  DEFAULT_CUT_LINE_COLOR,
+  DEFAULT_CUT_LINE_THICKNESS_PX,
+  PRINT_BG_COLORS,
+  SHEET_MANUAL_PRESETS,
+} from "../constants/passportStudio";
+import {
+  DEFAULT_SAFE_CUT_MARGIN_MM,
+  adaptCopiesToCapacity,
+  applyEvenSplit,
+  clampSafeCutMargin,
+  computeSheetLayout,
+  formatMm,
+  getA6CompactSupport,
+  getA6ModeCapacity,
+  getCutLineGuideText,
+  getDefaultSheetCopies,
+  getSafeCutMarginLimits,
+  getSheetPageCount,
+  getUniqueCutLineSegments,
+  validateSafeCutMarginInput,
+  type A6PhotoLayoutMode,
+} from "../utils/passportSheetLayout";
+import { ManualSizeControls } from "./ManualSizeControls";
 
 interface PrintLayoutPreviewProps {
   processedImage: string;
@@ -93,6 +118,12 @@ interface PrintLayoutPreviewProps {
   borderColor: string;
   gapMm: number;
   showCuttingLines: boolean;
+  a6LayoutMode: A6PhotoLayoutMode;
+  safeCutMarginMm: number;
+  cutLineColor: string;
+  cutLineThicknessPx: number;
+  customSheetPresets: ManualSizePreset[];
+  manualSheetAspectLocked: boolean;
   /** Current global backdrop colour, used by quick switchers and new photos. */
   backgroundColor: string;
   onChangeBackgroundColor: (color: string) => void;
@@ -132,19 +163,13 @@ interface PrintLayoutPreviewProps {
     gapMm?: number;
     showCuttingLines?: boolean;
     customSheetSize?: { widthMm: number; heightMm: number };
+    a6LayoutMode?: A6PhotoLayoutMode;
+    safeCutMarginMm?: number;
+    cutLineColor?: string;
+    cutLineThicknessPx?: number;
+    customSheetPresets?: ManualSizePreset[];
+    manualSheetAspectLocked?: boolean;
   }) => void;
-}
-
-interface ComputedGridLayout {
-  marginMm: number;
-  actualGapMm: number;
-  cellWidthMm: number;
-  cellHeightMm: number;
-  cols: number;
-  rows: number;
-  maxCols: number;
-  maxRows: number;
-  renderedCount: number;
 }
 
 type SheetColorMode = "color" | "bw" | "bw-sharp";
@@ -186,21 +211,6 @@ function nextUniquePhotoLabel(existing: SheetPhotoItem[], offset = 0): string {
   return `Photo ${existing.length + offset + 1}`;
 }
 
-/**
- * Evenly distribute the sheet capacity across all photos. With the default
- * 8-photo A6 sheet this yields the requested 4+4 / 3+3+2 / 2+2+2+2 splits.
- */
-function applyEvenSplit(photos: SheetPhotoItem[], capacity: number): SheetPhotoItem[] {
-  if (photos.length === 0) return photos;
-  const slots = Math.max(1, Math.floor(capacity) || photos.length);
-  const base = Math.max(1, Math.floor(slots / photos.length));
-  const remainder = Math.max(0, slots - base * photos.length);
-  return photos.map((photo, idx) => ({
-    ...photo,
-    copies: base + (idx < remainder ? 1 : 0),
-  }));
-}
-
 function drawImageCover(
   ctx: CanvasRenderingContext2D,
   img: HTMLImageElement,
@@ -231,113 +241,6 @@ function drawImageCover(
 }
 
 
-function computeSheetLayout(
-  paperW: number,
-  paperH: number,
-  photoW: number,
-  photoH: number,
-  sheetId: string,
-  requestedGapMm: number,
-  requestedCount: number,
-  verticalAlign: SheetVerticalAlign = "center"
-): ComputedGridLayout {
-  let marginMm = 6;
-  let actualGapMm = requestedGapMm;
-  let cellWidthMm = photoW;
-  let cellHeightMm = photoH;
-
-  if (sheetId === "a6" || sheetId === "4x6") {
-    // A6 needs a 1.0 mm margin so 4 × 35 mm columns + three 2 mm gaps (146 mm)
-    // fit inside 148 mm exactly. 4×6 photo paper keeps a 1.5 mm margin.
-    marginMm = sheetId === "a6" ? 1.0 : 1.5;
-    actualGapMm = Math.min(2.5, requestedGapMm);
-    if (photoW === 35 && photoH === 45) {
-      actualGapMm = Math.min(2, requestedGapMm);
-    }
-
-    // True photo-lab 2x2 inch (50.8mm) packing on 4x6" (152.4x101.6mm -> 6 photos 3x2) & A6 (148x105mm -> 4 photos 2x2)
-    const isTwoByTwo = Math.abs(photoW - 51) <= 0.5 && Math.abs(photoH - 51) <= 0.5;
-    if (isTwoByTwo && sheetId === "4x6") {
-      // Exact 2.00" = 50.8mm fits 3x2 (or 2x3 portrait) cleanly edge-to-edge on 4x6 photo paper
-      cellWidthMm = 50.8;
-      cellHeightMm = 50.8;
-      marginMm = 0;
-      actualGapMm = 0;
-    } else if (isTwoByTwo && sheetId === "a6") {
-      marginMm = 1.0;
-      actualGapMm = Math.min(1.0, requestedGapMm);
-    } else {
-      // For any other photo size on small photo paper, tighten margin/gap if doing so fits more photos cleanly
-      const baseCols = Math.max(1, Math.floor((Math.max(photoW, paperW - 2 * marginMm) + actualGapMm) / (photoW + actualGapMm)));
-      const baseRows = Math.max(1, Math.floor((Math.max(photoH, paperH - 2 * marginMm) + actualGapMm) / (photoH + actualGapMm)));
-      const tightMargin = 0.8;
-      const tightGap = Math.min(1.0, requestedGapMm);
-      const tightCols = Math.max(1, Math.floor((Math.max(photoW, paperW - 2 * tightMargin) + tightGap) / (photoW + tightGap)));
-      const tightRows = Math.max(1, Math.floor((Math.max(photoH, paperH - 2 * tightMargin) + tightGap) / (photoH + tightGap)));
-      if (tightCols * tightRows > baseCols * baseRows) {
-        marginMm = tightMargin;
-        actualGapMm = tightGap;
-      }
-    }
-  }
-
-  const availableWidth = Math.max(cellWidthMm, paperW - 2 * marginMm);
-  const availableHeight = Math.max(cellHeightMm, paperH - 2 * marginMm);
-
-  const maxCols = Math.max(1, Math.floor((availableWidth + actualGapMm + 0.05) / (cellWidthMm + actualGapMm)));
-  const maxRows = Math.max(1, Math.floor((availableHeight + actualGapMm + 0.05) / (cellHeightMm + actualGapMm)));
-  const maxCapacity = maxCols * maxRows;
-
-  let cols = maxCols;
-  let rows = maxRows;
-  const safeRequested = Math.max(1, requestedCount);
-
-  if (safeRequested < maxCapacity) {
-    if (verticalAlign === "top") {
-      // Paper-saver packing: fill full rows across the top to leave maximum reusable bottom sheet area
-      cols = Math.min(maxCols, safeRequested);
-      rows = Math.min(maxRows, Math.ceil(safeRequested / cols));
-    } else {
-      let bestCols = maxCols;
-      let bestRows = maxRows;
-      let minUnused = Infinity;
-      let bestAspectDiff = Infinity;
-      const sheetRatio = availableWidth / availableHeight;
-
-      for (let c = 1; c <= maxCols; c++) {
-        for (let r = 1; r <= maxRows; r++) {
-          const capacity = c * r;
-          if (capacity >= safeRequested) {
-            const unused = capacity - safeRequested;
-            const gridRatio = (c * cellWidthMm) / (r * cellHeightMm);
-            const aspectDiff = Math.abs(gridRatio - sheetRatio);
-            if (unused < minUnused || (unused === minUnused && aspectDiff < bestAspectDiff)) {
-              minUnused = unused;
-              bestCols = c;
-              bestRows = r;
-              bestAspectDiff = aspectDiff;
-            }
-          }
-        }
-      }
-      cols = bestCols;
-      rows = bestRows;
-    }
-  }
-
-  return {
-    marginMm,
-    actualGapMm,
-    cellWidthMm,
-    cellHeightMm,
-    cols,
-    rows,
-    maxCols,
-    maxRows,
-    renderedCount: Math.min(requestedCount, cols * rows),
-  };
-}
-
 export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
   processedImage,
   selectedSize,
@@ -348,6 +251,12 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
   borderColor,
   gapMm,
   showCuttingLines,
+  a6LayoutMode,
+  safeCutMarginMm,
+  cutLineColor,
+  cutLineThicknessPx,
+  customSheetPresets,
+  manualSheetAspectLocked,
   backgroundColor,
   onChangeBackgroundColor,
   bgAutoMode,
@@ -378,6 +287,9 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
   const [exportMode, setExportMode] = useState<"preview" | "single">("preview");
   const [showSheetSettings, setShowSheetSettings] = useState<boolean>(false);
   const sheetSettingsRef = useRef<HTMLDivElement | null>(null);
+  const [showManualSheetSize, setShowManualSheetSize] = useState<boolean>(
+    sheetSize.id === "custom"
+  );
   const [internalMobileSheetToolsOpen, setInternalMobileSheetToolsOpen] = useState<boolean>(false);
   const mobileSheetToolsOpen =
     controlledMobileToolsOpen !== undefined ? controlledMobileToolsOpen : internalMobileSheetToolsOpen;
@@ -405,7 +317,11 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     };
   }, [showSheetSettings]);
   const [orientation, setOrientation] = useState<SheetOrientation>(() =>
-    defaultOrientationForSheet(sheetSize.id)
+    sheetSize.id === "custom"
+      ? customSheetSize.widthMm >= customSheetSize.heightMm
+        ? "landscape"
+        : "portrait"
+      : defaultOrientationForSheet(sheetSize.id)
   );
   const [verticalAlign, setVerticalAlign] = useState<SheetVerticalAlign>("center");
   const [colorMode, setColorMode] = useState<SheetColorMode>("color");
@@ -416,6 +332,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
   const [quickCropQueue, setQuickCropQueue] = useState<string[]>([]);
   const [quickCropActive, setQuickCropActive] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [safeMarginError, setSafeMarginError] = useState<string | null>(null);
   const [printBridge, setPrintBridge] = useState<LocalPrintBridgeDiscovery | null>(null);
   const [savedShopPreset, setSavedShopPreset] = useState<ShopPrintPreset | null>(() =>
     loadShopPrintPreset()
@@ -476,6 +393,25 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
   const photoH = selectedSize.id === "custom" ? customSize.heightMm : selectedSize.heightMm;
 
   const paperDetails = useMemo(() => {
+    if (sheetSize.id === "custom") {
+      // Manual Size inputs are literal paper Width × Height in mm.
+      const widthMm = Math.max(
+        50,
+        Math.min(420, Number(customSheetSize.widthMm) || 210)
+      );
+      const heightMm = Math.max(
+        50,
+        Math.min(594, Number(customSheetSize.heightMm) || 297)
+      );
+      const orientLabel = widthMm >= heightMm ? "Landscape" : "Portrait";
+      return {
+        widthMm,
+        heightMm,
+        name: `Custom ${orientLabel}`,
+        shortName: "Custom",
+      };
+    }
+
     let baseW = 148;
     let baseH = 105;
     let baseName = "A6";
@@ -487,10 +423,6 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
       baseW = 152.4;
       baseH = 101.6;
       baseName = "4×6 Photo";
-    } else if (sheetSize.id === "custom") {
-      baseW = Math.max(50, customSheetSize.widthMm || 210);
-      baseH = Math.max(50, customSheetSize.heightMm || 297);
-      baseName = "Custom";
     }
 
     const shortSide = Math.min(baseW, baseH);
@@ -506,6 +438,34 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     };
   }, [sheetSize.id, customSheetSize.widthMm, customSheetSize.heightMm, orientation]);
 
+  // Manual Photo Size x A6 mode support: Compact 10-up always fits a 5×2 grid
+  // by scaling the image, but an extreme aspect ratio can force one side below
+  // the 10 mm minimum even at the smallest safe-cut margin. In that case the
+  // mode is disabled with a visible reason and any active compact sheet falls
+  // back to Standard 8-up (preserving the explicit image size).
+  const a6CompactSupport = useMemo(
+    () =>
+      getA6CompactSupport({
+        paperWidthMm: paperDetails.widthMm,
+        paperHeightMm: paperDetails.heightMm,
+        sheetId: sheetSize.id,
+        imageWidthMm: photoW,
+        imageHeightMm: photoH,
+        gapMm,
+      }),
+    [
+      paperDetails.widthMm,
+      paperDetails.heightMm,
+      sheetSize.id,
+      photoW,
+      photoH,
+      gapMm,
+    ]
+  );
+  const compactBlocked = sheetSize.id === "a6" && !a6CompactSupport.supported;
+  const effectiveA6Mode: A6PhotoLayoutMode =
+    compactBlocked && a6LayoutMode === "compact10" ? "standard8" : a6LayoutMode;
+
   // Always resolve the live active photo's latest 300-DPI image seamlessly
   const resolvedPhotos = useMemo<SheetPhotoItem[]>(() => {
     if (sheetPhotos.length === 0) {
@@ -514,7 +474,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
           id: activeSheetPhotoId || "live-photo",
           label: "Photo A",
           dataUrl: processedImage,
-          copies: sheetSize.id === "a4" ? 30 : 8,
+          copies: getDefaultSheetCopies(sheetSize.id, effectiveA6Mode),
         },
       ];
     }
@@ -526,7 +486,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
           ? processedImage || item.dataUrl
           : item.dataUrl,
     }));
-  }, [sheetPhotos, activeSheetPhotoId, processedImage, sheetSize.id]);
+  }, [sheetPhotos, activeSheetPhotoId, processedImage, sheetSize.id, effectiveA6Mode]);
 
   // Expand each photo by its manual copy count into the ordered print slot list
   const slotEntries = useMemo<Array<{ url: string; label: string }>>(() => {
@@ -546,20 +506,59 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     [slotEntries]
   );
 
-  const capacityProbe = computeSheetLayout(
-    paperDetails.widthMm,
-    paperDetails.heightMm,
-    photoW,
-    photoH,
-    sheetSize.id,
-    gapMm,
-    9999,
-    verticalAlign
+  const safeCutMarginLimits = useMemo(
+    () =>
+      getSafeCutMarginLimits({
+        paperWidthMm: paperDetails.widthMm,
+        paperHeightMm: paperDetails.heightMm,
+        sheetId: sheetSize.id,
+        imageWidthMm: photoW,
+        imageHeightMm: photoH,
+        gapMm,
+        a6Mode: effectiveA6Mode,
+      }),
+    [
+      photoW,
+      photoH,
+      gapMm,
+      sheetSize.id,
+      effectiveA6Mode,
+      paperDetails.widthMm,
+      paperDetails.heightMm,
+    ]
   );
-  const maxAllowedPhotos = Math.max(1, capacityProbe.maxCols * capacityProbe.maxRows);
+  const effectiveSafeCutMarginMm = clampSafeCutMargin(safeCutMarginMm, safeCutMarginLimits);
+
+  const capacityProbe = useMemo(
+    () =>
+      computeSheetLayout({
+        paperWidthMm: paperDetails.widthMm,
+        paperHeightMm: paperDetails.heightMm,
+        sheetId: sheetSize.id,
+        imageWidthMm: photoW,
+        imageHeightMm: photoH,
+        safeCutMarginMm: effectiveSafeCutMarginMm,
+        gapMm,
+        requestedCount: 9999,
+        verticalAlign,
+        a6Mode: effectiveA6Mode,
+      }),
+    [
+      paperDetails.widthMm,
+      paperDetails.heightMm,
+      sheetSize.id,
+      photoW,
+      photoH,
+      effectiveSafeCutMarginMm,
+      gapMm,
+      verticalAlign,
+      effectiveA6Mode,
+    ]
+  );
+  const maxAllowedPhotos = Math.max(1, capacityProbe.maxAllowedPhotos);
 
   const totalRequestedPhotos = slotUrls.length;
-  const totalSheets = Math.max(1, Math.ceil(totalRequestedPhotos / maxAllowedPhotos));
+  const totalSheets = getSheetPageCount(totalRequestedPhotos, maxAllowedPhotos);
   const safePageIndex = Math.min(activePageIndex, totalSheets - 1);
 
   const pageSlotUrls = useMemo(() => {
@@ -567,16 +566,40 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     return slotUrls.slice(start, start + maxAllowedPhotos);
   }, [slotUrls, safePageIndex, maxAllowedPhotos]);
 
-  const layout = computeSheetLayout(
-    paperDetails.widthMm,
-    paperDetails.heightMm,
-    photoW,
-    photoH,
-    sheetSize.id,
-    gapMm,
-    pageSlotUrls.length,
-    verticalAlign
+  const layout = useMemo(
+    () =>
+      computeSheetLayout({
+        paperWidthMm: paperDetails.widthMm,
+        paperHeightMm: paperDetails.heightMm,
+        sheetId: sheetSize.id,
+        imageWidthMm: photoW,
+        imageHeightMm: photoH,
+        safeCutMarginMm: effectiveSafeCutMarginMm,
+        gapMm,
+        requestedCount: pageSlotUrls.length,
+        verticalAlign,
+        a6Mode: effectiveA6Mode,
+      }),
+    [
+      paperDetails.widthMm,
+      paperDetails.heightMm,
+      sheetSize.id,
+      photoW,
+      photoH,
+      effectiveSafeCutMarginMm,
+      gapMm,
+      pageSlotUrls.length,
+      verticalAlign,
+      effectiveA6Mode,
+    ]
   );
+
+  const sheetLayoutLabel =
+    sheetSize.id === "a6"
+      ? effectiveA6Mode === "compact10"
+        ? "A6 Compact 10-up"
+        : "A6 Standard 8-up"
+      : `${paperDetails.shortName} ${layout.cols}×${layout.rows} grid`;
 
   // Keep page index valid when copy counts or sheet size shrink total sheets
   useEffect(() => {
@@ -585,7 +608,54 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     }
   }, [activePageIndex, totalSheets]);
 
+  // Clear a stale safe-margin validation error when its context changes.
+  useEffect(() => {
+    setSafeMarginError(null);
+  }, [
+    sheetSize.id,
+    effectiveA6Mode,
+    photoW,
+    photoH,
+    gapMm,
+    safeCutMarginLimits.minMm,
+    safeCutMarginLimits.maxMm,
+  ]);
+
+  // Keep copy counts coherent when capacity changes due to a manual photo size
+  // or sheet change: a full sheet refills to the new capacity and overflow is
+  // rebalanced, while intentionally sparse counts are preserved.
+  const prevCapacityRef = useRef<number>(maxAllowedPhotos);
+  useEffect(() => {
+    const prev = prevCapacityRef.current;
+    if (prev === maxAllowedPhotos) return;
+    prevCapacityRef.current = maxAllowedPhotos;
+    if (!safeCutMarginLimits.supported || !capacityProbe.fits) return;
+    onUpdateSheetPhotos((prevPhotos) => {
+      if (prevPhotos.length === 0) return prevPhotos;
+      const total = prevPhotos.reduce(
+        (sum, item) => sum + Math.max(0, Math.floor(Number(item.copies) || 0)),
+        0
+      );
+      if (total === prev || total > maxAllowedPhotos) {
+        return adaptCopiesToCapacity(prevPhotos, prev, maxAllowedPhotos);
+      }
+      return prevPhotos;
+    });
+  }, [
+    maxAllowedPhotos,
+    capacityProbe.fits,
+    safeCutMarginLimits.supported,
+    onUpdateSheetPhotos,
+  ]);
+
   const skipNextAutoSheetDefaultsRef = useRef<boolean>(false);
+
+  // Keep the stored Safe Cut Margin inside the active paper/photo/mode range.
+  useEffect(() => {
+    if (Math.abs(effectiveSafeCutMarginMm - safeCutMarginMm) > 0.001) {
+      onChangeConfig({ safeCutMarginMm: effectiveSafeCutMarginMm });
+    }
+  }, [effectiveSafeCutMarginMm, safeCutMarginMm, onChangeConfig]);
 
   // Sync smart default orientation when switching sheet size; adjust single-photo default count only if 1 photo
   useEffect(() => {
@@ -599,17 +669,14 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     const nextOrient = defaultOrientationForSheet(sheetSize.id);
     setOrientation(nextOrient);
 
-    // Compute capacity under the new orientation so single-photo count matches immediately
+    // Compute capacity under the new paper + orientation so single-photo count matches immediately
     const nextW =
       sheetSize.id === "a4"
         ? 210
         : sheetSize.id === "4x6"
         ? 152.4
         : sheetSize.id === "custom"
-        ? Math.min(
-            Math.max(50, customSheetSize.widthMm || 210),
-            Math.max(50, customSheetSize.heightMm || 297)
-          )
+        ? Math.max(50, Math.min(420, Number(customSheetSize.widthMm) || 210))
         : 148;
     const nextH =
       sheetSize.id === "a4"
@@ -617,26 +684,139 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
         : sheetSize.id === "4x6"
         ? 101.6
         : sheetSize.id === "custom"
-        ? Math.max(
-            Math.max(50, customSheetSize.widthMm || 210),
-            Math.max(50, customSheetSize.heightMm || 297)
-          )
+        ? Math.max(50, Math.min(594, Number(customSheetSize.heightMm) || 297))
         : 105;
-    const probe = computeSheetLayout(nextW, nextH, photoW, photoH, sheetSize.id, gapMm, 9999);
-    const nextMax = Math.max(1, probe.maxCols * probe.maxRows);
+    const probe = computeSheetLayout({
+      paperWidthMm: nextW,
+      paperHeightMm: nextH,
+      sheetId: sheetSize.id,
+      imageWidthMm: photoW,
+      imageHeightMm: photoH,
+      safeCutMarginMm: effectiveSafeCutMarginMm,
+      gapMm,
+      requestedCount: 9999,
+      verticalAlign,
+      a6Mode: effectiveA6Mode,
+    });
+    const nextMax = Math.max(1, probe.maxAllowedPhotos);
 
     if (sheetPhotos.length === 1) {
-      const targetDefault =
-        sheetSize.id === "a6" || sheetSize.id === "4x6"
-          ? Math.min(8, nextMax)
-          : sheetSize.id === "a4"
-          ? Math.min(30, nextMax)
-          : Math.min(12, nextMax);
+      const targetDefault = Math.min(
+        getDefaultSheetCopies(sheetSize.id, effectiveA6Mode),
+        nextMax
+      );
       onUpdateSheetPhotos((prev) =>
         prev.length === 1 ? [{ ...prev[0], copies: targetDefault }] : prev
       );
     }
-  }, [sheetSize.id, customSheetSize.widthMm, customSheetSize.heightMm, photoW, photoH, gapMm, sheetPhotos.length, onUpdateSheetPhotos]);
+  }, [
+    sheetSize.id,
+    customSheetSize.widthMm,
+    customSheetSize.heightMm,
+    photoW,
+    photoH,
+    gapMm,
+    effectiveSafeCutMarginMm,
+    verticalAlign,
+    effectiveA6Mode,
+    sheetPhotos.length,
+    onUpdateSheetPhotos,
+  ]);
+
+  /** Switch A6 8-up (4×2) <-> compact 10-up (5×2) and rebalance a full sheet. */
+  const handleA6LayoutModeChange = (nextMode: A6PhotoLayoutMode) => {
+    if (nextMode === a6LayoutMode) return;
+    if (nextMode === "compact10" && !a6CompactSupport.supported) {
+      setStatusNotice(a6CompactSupport.reason);
+      return;
+    }
+    const prevCapacity = maxAllowedPhotos;
+    const nextLimits = getSafeCutMarginLimits({
+      paperWidthMm: paperDetails.widthMm,
+      paperHeightMm: paperDetails.heightMm,
+      sheetId: sheetSize.id,
+      imageWidthMm: photoW,
+      imageHeightMm: photoH,
+      gapMm,
+      a6Mode: nextMode,
+    });
+    const nextSafeMargin = clampSafeCutMargin(safeCutMarginMm, nextLimits);
+    const nextProbe = computeSheetLayout({
+      paperWidthMm: paperDetails.widthMm,
+      paperHeightMm: paperDetails.heightMm,
+      sheetId: sheetSize.id,
+      imageWidthMm: photoW,
+      imageHeightMm: photoH,
+      safeCutMarginMm: nextSafeMargin,
+      gapMm,
+      requestedCount: 9999,
+      verticalAlign,
+      a6Mode: nextMode,
+    });
+    const nextCapacity = Math.max(1, nextProbe.maxAllowedPhotos);
+    onChangeConfig({ a6LayoutMode: nextMode, safeCutMarginMm: nextSafeMargin });
+    onUpdateSheetPhotos((prev) => {
+      const base = prev.length > 0 ? prev : resolvedPhotos;
+      return adaptCopiesToCapacity(base, prevCapacity, nextCapacity);
+    });
+    setActivePageIndex(0);
+  };
+
+  // If Compact 10-up becomes physically unsupported after a Manual Photo Size
+  // edit while compact is active, switch to Standard 8-up, keep the explicit
+  // photo size, clamp the safe margin for the new grid and rebalance copies so
+  // preview, pagination and exports stay consistent.
+  useEffect(() => {
+    if (!compactBlocked || a6LayoutMode !== "compact10") return;
+    const nextLimits = getSafeCutMarginLimits({
+      paperWidthMm: paperDetails.widthMm,
+      paperHeightMm: paperDetails.heightMm,
+      sheetId: sheetSize.id,
+      imageWidthMm: photoW,
+      imageHeightMm: photoH,
+      gapMm,
+      a6Mode: "standard8",
+    });
+    const nextSafeMargin = clampSafeCutMargin(safeCutMarginMm, nextLimits);
+    const stdProbe = computeSheetLayout({
+      paperWidthMm: paperDetails.widthMm,
+      paperHeightMm: paperDetails.heightMm,
+      sheetId: sheetSize.id,
+      imageWidthMm: photoW,
+      imageHeightMm: photoH,
+      safeCutMarginMm: nextSafeMargin,
+      gapMm,
+      requestedCount: 9999,
+      verticalAlign,
+      a6Mode: "standard8",
+    });
+    const nextCapacity = Math.max(1, stdProbe.maxAllowedPhotos);
+    onChangeConfig({ a6LayoutMode: "standard8", safeCutMarginMm: nextSafeMargin });
+    onUpdateSheetPhotos((prev) => {
+      if (prev.length === 0) return prev;
+      return adaptCopiesToCapacity(
+        prev,
+        getA6ModeCapacity("compact10"),
+        nextCapacity
+      );
+    });
+    setStatusNotice(a6CompactSupport.reason);
+    setActivePageIndex(0);
+  }, [
+    compactBlocked,
+    a6LayoutMode,
+    a6CompactSupport.reason,
+    paperDetails.widthMm,
+    paperDetails.heightMm,
+    sheetSize.id,
+    photoW,
+    photoH,
+    gapMm,
+    safeCutMarginMm,
+    verticalAlign,
+    onChangeConfig,
+    onUpdateSheetPhotos,
+  ]);
 
   // Universal Top-Navbar Undo/Redo History for Print Sheet Setup
   interface PrintSheetHistorySnapshot {
@@ -649,6 +829,12 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     borderColor: string;
     gapMm: number;
     showCuttingLines: boolean;
+    a6LayoutMode: A6PhotoLayoutMode;
+    safeCutMarginMm: number;
+    cutLineColor: string;
+    cutLineThicknessPx: number;
+    customSheetPresets: ManualSizePreset[];
+    manualSheetAspectLocked: boolean;
     photoCopies: Array<{ id: string; copies: number }>;
   }
 
@@ -665,9 +851,9 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     [sheetPhotos]
   );
 
-  const sheetSnapshotKey = `${sheetSize.id}|${customSheetSize.widthMm}x${customSheetSize.heightMm}|${orientation}|${verticalAlign}|${colorMode}|${borderWidthPx}|${borderColor}|${gapMm}|${showCuttingLines ? 1 : 0}|${photoCopiesSignature}`;
+  const sheetSnapshotKey = `${sheetSize.id}|${customSheetSize.widthMm}x${customSheetSize.heightMm}|${orientation}|${verticalAlign}|${colorMode}|${borderWidthPx}|${borderColor}|${gapMm}|${showCuttingLines ? 1 : 0}|${a6LayoutMode}|${safeCutMarginMm}|${cutLineColor}|${cutLineThicknessPx}|${manualSheetAspectLocked ? 1 : 0}|${customSheetPresets.map((p) => `${p.id}:${p.widthMm}x${p.heightMm}`).join(";")}|${photoCopiesSignature}`;
 
-  const latestSheetSnapshotRef = useRef<PrintSheetHistorySnapshot>({
+  const buildSheetSnapshot = (): PrintSheetHistorySnapshot => ({
     sheetSizeId: sheetSize.id,
     customSheetSize: { ...customSheetSize },
     orientation,
@@ -677,23 +863,20 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     borderColor,
     gapMm,
     showCuttingLines,
+    a6LayoutMode,
+    safeCutMarginMm,
+    cutLineColor,
+    cutLineThicknessPx,
+    customSheetPresets: customSheetPresets.map((p) => ({ ...p })),
+    manualSheetAspectLocked,
     photoCopies: sheetPhotos.map((p) => ({ id: p.id, copies: p.copies })),
   });
-  latestSheetSnapshotRef.current = {
-    sheetSizeId: sheetSize.id,
-    customSheetSize: { ...customSheetSize },
-    orientation,
-    verticalAlign,
-    colorMode,
-    borderWidthPx,
-    borderColor,
-    gapMm,
-    showCuttingLines,
-    photoCopies: sheetPhotos.map((p) => ({ id: p.id, copies: p.copies })),
-  };
+
+  const latestSheetSnapshotRef = useRef<PrintSheetHistorySnapshot>(buildSheetSnapshot());
+  latestSheetSnapshotRef.current = buildSheetSnapshot();
 
   const sheetSnapKeyOf = (s: PrintSheetHistorySnapshot) =>
-    `${s.sheetSizeId}|${s.customSheetSize.widthMm}x${s.customSheetSize.heightMm}|${s.orientation}|${s.verticalAlign}|${s.colorMode}|${s.borderWidthPx}|${s.borderColor}|${s.gapMm}|${s.showCuttingLines ? 1 : 0}|${s.photoCopies.map((p) => `${p.id}:${p.copies}`).join(",")}`;
+    `${s.sheetSizeId}|${s.customSheetSize.widthMm}x${s.customSheetSize.heightMm}|${s.orientation}|${s.verticalAlign}|${s.colorMode}|${s.borderWidthPx}|${s.borderColor}|${s.gapMm}|${s.showCuttingLines ? 1 : 0}|${s.a6LayoutMode}|${s.safeCutMarginMm}|${s.cutLineColor}|${s.cutLineThicknessPx}|${s.manualSheetAspectLocked ? 1 : 0}|${s.customSheetPresets.map((p) => `${p.id}:${p.widthMm}x${p.heightMm}`).join(";")}|${s.photoCopies.map((p) => `${p.id}:${p.copies}`).join(",")}`;
 
   useEffect(() => {
     if (isRestoringSheetHistoryRef.current) {
@@ -741,6 +924,12 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
         borderColor: snap.borderColor,
         gapMm: snap.gapMm,
         showCuttingLines: snap.showCuttingLines,
+        a6LayoutMode: snap.a6LayoutMode,
+        safeCutMarginMm: snap.safeCutMarginMm,
+        cutLineColor: snap.cutLineColor,
+        cutLineThicknessPx: snap.cutLineThicknessPx,
+        customSheetPresets: snap.customSheetPresets.map((p) => ({ ...p })),
+        manualSheetAspectLocked: snap.manualSheetAspectLocked,
       });
       if (snap.photoCopies.length > 0) {
         const copiesById = new Map(snap.photoCopies.map((p) => [p.id, p.copies]));
@@ -804,6 +993,150 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     });
   };
 
+  // Derive the Manual Size input values from the active paper so opening the
+  // panel on A6/A4/4x6 starts from the sheet actually on screen. Editing or
+  // saving those values switches the paper to Custom with these dimensions.
+  const sheetManualWidthMm =
+    sheetSize.id === "custom" ? customSheetSize.widthMm : paperDetails.widthMm;
+  const sheetManualHeightMm =
+    sheetSize.id === "custom" ? customSheetSize.heightMm : paperDetails.heightMm;
+
+  const handleManualSheetDimensions = (next: { widthMm: number; heightMm: number }) => {
+    const custom = SHEET_SIZES.find((s) => s.id === "custom");
+    onChangeConfig({
+      customSheetSize: next,
+      ...(sheetSize.id !== "custom" && custom ? { sheetSize: custom } : {}),
+    });
+    setShowManualSheetSize(true);
+  };
+
+  const handleSelectSheetPreset = (preset: ManualSizePreset) => {
+    const mappedSheetId =
+      preset.id === "sheet-a6"
+        ? "a6"
+        : preset.id === "sheet-4x6"
+        ? "4x6"
+        : preset.id === "sheet-a4"
+        ? "a4"
+        : null;
+    if (mappedSheetId) {
+      const target = SHEET_SIZES.find((s) => s.id === mappedSheetId);
+      if (target) {
+        onChangeConfig({
+          sheetSize: target,
+          customSheetSize: { widthMm: preset.widthMm, heightMm: preset.heightMm },
+        });
+        setShowManualSheetSize(false);
+        return;
+      }
+    }
+    const custom = SHEET_SIZES.find((s) => s.id === "custom");
+    if (custom) {
+      onChangeConfig({
+        sheetSize: custom,
+        customSheetSize: { widthMm: preset.widthMm, heightMm: preset.heightMm },
+      });
+    }
+  };
+
+  const handleSaveSheetPreset = (preset: {
+    name: string;
+    widthMm: number;
+    heightMm: number;
+  }) => {
+    const saved: ManualSizePreset = {
+      id: `sheet-custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: preset.name,
+      widthMm: preset.widthMm,
+      heightMm: preset.heightMm,
+    };
+    onChangeConfig({ customSheetPresets: [...customSheetPresets, saved] });
+  };
+
+  const handleResetManualSheet = () => {
+    const a6 = SHEET_SIZES.find((s) => s.id === "a6") || SHEET_SIZES[1];
+    onChangeConfig({
+      sheetSize: a6,
+      customSheetSize: { widthMm: 105, heightMm: 148 },
+      manualSheetAspectLocked: false,
+    });
+    setShowManualSheetSize(false);
+  };
+
+  const handleSafeCutMarginInput = (raw: string) => {
+    if (raw.trim() === "") {
+      setSafeMarginError("Enter a Safe Cut Margin value in millimetres.");
+      return;
+    }
+    const parsed = Number(raw);
+    const result = validateSafeCutMarginInput(
+      parsed,
+      safeCutMarginLimits,
+      sheetLayoutLabel
+    );
+    setSafeMarginError(result.error);
+    if (!safeCutMarginLimits.supported || !Number.isFinite(parsed)) return;
+    onChangeConfig({ safeCutMarginMm: result.value });
+  };
+
+  const handleSafeCutMarginSlider = (value: number) => {
+    const result = validateSafeCutMarginInput(
+      value,
+      safeCutMarginLimits,
+      sheetLayoutLabel
+    );
+    setSafeMarginError(result.error);
+    if (safeCutMarginLimits.supported) {
+      onChangeConfig({ safeCutMarginMm: result.value });
+    }
+  };
+
+  const manualSheetPreviewLayout = useMemo(() => {
+    const previewW =
+      sheetSize.id === "custom"
+        ? Math.max(50, Math.min(420, Number(customSheetSize.widthMm) || 210))
+        : paperDetails.widthMm;
+    const previewH =
+      sheetSize.id === "custom"
+        ? Math.max(50, Math.min(594, Number(customSheetSize.heightMm) || 297))
+        : paperDetails.heightMm;
+    const previewLimits = getSafeCutMarginLimits({
+      paperWidthMm: previewW,
+      paperHeightMm: previewH,
+      sheetId: "custom",
+      imageWidthMm: photoW,
+      imageHeightMm: photoH,
+      gapMm,
+    });
+    return computeSheetLayout({
+      paperWidthMm: previewW,
+      paperHeightMm: previewH,
+      sheetId: "custom",
+      imageWidthMm: photoW,
+      imageHeightMm: photoH,
+      safeCutMarginMm: clampSafeCutMargin(safeCutMarginMm, previewLimits),
+      gapMm,
+      requestedCount: 9999,
+    });
+  }, [
+    sheetSize.id,
+    paperDetails.widthMm,
+    paperDetails.heightMm,
+    customSheetSize.widthMm,
+    customSheetSize.heightMm,
+    photoW,
+    photoH,
+    safeCutMarginMm,
+    gapMm,
+  ]);
+
+  const effectiveOrientation: SheetOrientation =
+    sheetSize.id === "custom"
+      ? paperDetails.widthMm >= paperDetails.heightMm
+        ? "landscape"
+        : "portrait"
+      : orientation;
+
   const handleQuickAddFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files: File[] = e.target.files ? Array.from(e.target.files) : [];
     e.target.value = "";
@@ -863,7 +1196,10 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                   id: activeSheetPhotoId || `photo-${Date.now()}`,
                   label: "Photo A",
                   dataUrl: processedImage,
-                  copies: Math.min(8, maxAllowedPhotos),
+                  copies: Math.min(
+                    getDefaultSheetCopies(sheetSize.id, effectiveA6Mode),
+                    maxAllowedPhotos
+                  ),
                   bgColor: backgroundColor,
                   bgMode: (bgAutoMode ? "auto" : "manual") as "auto" | "manual",
                 },
@@ -1071,6 +1407,10 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     borderColor,
     gapMm,
     showCuttingLines,
+    effectiveA6Mode,
+    effectiveSafeCutMarginMm,
+    cutLineColor,
+    cutLineThicknessPx,
     sheetSize.id,
     verticalAlign,
     colorMode,
@@ -1112,16 +1452,18 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
 
     const pageStart = pageIndex * maxAllowedPhotos;
     const pageSlots = slotUrls.slice(pageStart, pageStart + maxAllowedPhotos);
-    const pageLayout = computeSheetLayout(
-      paperDetails.widthMm,
-      paperDetails.heightMm,
-      photoW,
-      photoH,
-      sheetSize.id,
+    const pageLayout = computeSheetLayout({
+      paperWidthMm: paperDetails.widthMm,
+      paperHeightMm: paperDetails.heightMm,
+      sheetId: sheetSize.id,
+      imageWidthMm: photoW,
+      imageHeightMm: photoH,
+      safeCutMarginMm: effectiveSafeCutMarginMm,
       gapMm,
-      pageSlots.length,
-      verticalAlign
-    );
+      requestedCount: pageSlots.length,
+      verticalAlign,
+      a6Mode: effectiveA6Mode,
+    });
 
     const uniqueUrls: string[] = Array.from(new Set<string>(pageSlots));
     const loadedMap = new Map<string, HTMLImageElement>();
@@ -1168,25 +1510,16 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
       return canvas;
     }
 
-    const photoWidthPx = pageLayout.cellWidthMm * pxPerMm;
-    const photoHeightPx = pageLayout.cellHeightMm * pxPerMm;
-    const gapPx = pageLayout.actualGapMm * pxPerMm;
     const borderPx =
       borderWidthPx > 0 ? Math.max(1, Math.round(borderWidthPx * (dpi / 96))) : 0;
+    const effectiveCutLineThicknessPx = Math.max(
+      0,
+      cutLineThicknessPx > 0 ? cutLineThicknessPx : DEFAULT_CUT_LINE_THICKNESS_PX
+    );
+    const cutLinePx = effectiveCutLineThicknessPx * (dpi / 96);
 
-    const gridWidth = pageLayout.cols * photoWidthPx + (pageLayout.cols - 1) * gapPx;
-    const gridHeight = pageLayout.rows * photoHeightPx + (pageLayout.rows - 1) * gapPx;
     const calibShiftX = printerCalib.offsetXmm * pxPerMm;
     const calibShiftY = printerCalib.offsetYmm * pxPerMm;
-    const startX = (canvasWidth - gridWidth) / 2 + calibShiftX;
-
-    const minTopMarginMm = showCuttingLines
-      ? Math.max(pageLayout.marginMm, 5.5)
-      : Math.max(pageLayout.marginMm, 3.5);
-    const startY =
-      (verticalAlign === "top"
-        ? Math.min(minTopMarginMm * pxPerMm, Math.max(0, (canvasHeight - gridHeight) / 2))
-        : (canvasHeight - gridHeight) / 2) + calibShiftY;
 
     const effectiveColorMode = colorModeOverride ?? colorMode;
     const toneFilter =
@@ -1204,109 +1537,54 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
       ctx.translate(-canvasWidth / 2, -canvasHeight / 2);
     }
 
-    let drawnCount = 0;
-    for (let r = 0; r < pageLayout.rows; r++) {
-      for (let c = 0; c < pageLayout.cols; c++) {
-        if (drawnCount >= pageSlots.length) break;
-        const slotUrl = pageSlots[drawnCount];
-        const img = loadedMap.get(slotUrl);
-        const x = startX + c * (photoWidthPx + gapPx);
-        const y = startY + r * (photoHeightPx + gapPx);
+    const drawnCells = pageLayout.cells.slice(0, pageLayout.renderedCount);
+    for (const cell of drawnCells) {
+      const slotUrl = pageSlots[cell.index];
+      if (slotUrl === undefined) continue;
+      const img = loadedMap.get(slotUrl);
+      const x = cell.imageX * pxPerMm + calibShiftX;
+      const y = cell.imageY * pxPerMm + calibShiftY;
+      const w = cell.imageW * pxPerMm;
+      const h = cell.imageH * pxPerMm;
 
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x, y, w, h);
+      ctx.clip();
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      if (img && img.naturalWidth > 0) {
+        ctx.filter = toneFilter;
+        drawImageCover(ctx, img, x, y, w, h, 0.5);
+        ctx.filter = "none";
+      }
+      ctx.restore();
+
+      if (borderPx > 0 && borderColor !== "none") {
         ctx.save();
-        ctx.beginPath();
-        ctx.rect(x, y, photoWidthPx, photoHeightPx);
-        ctx.clip();
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = "high";
-        if (img && img.naturalWidth > 0) {
-          ctx.filter = toneFilter;
-          drawImageCover(ctx, img, x, y, photoWidthPx, photoHeightPx, 0.5);
-          ctx.filter = "none";
-        }
-
+        ctx.strokeStyle = borderColor || "#000000";
+        ctx.lineWidth = borderPx;
+        ctx.strokeRect(x, y, w, h);
         ctx.restore();
-
-        if (borderPx > 0 && borderColor !== "none") {
-          ctx.save();
-          ctx.strokeStyle = "#000000";
-          ctx.lineWidth = borderPx;
-          ctx.strokeRect(x, y, photoWidthPx, photoHeightPx);
-          ctx.restore();
-        }
-
-        drawnCount++;
       }
     }
 
-    if (showCuttingLines) {
+    // Cut lines sit on the outer edge of each cell's safe-cut gutter, never on
+    // the visible image border. Shared cell edges (zero cut gap) are drawn
+    // once via unique segments so adjacent photos never get a double-stroked
+    // boundary. Same shared geometry drives preview/PDF/PNG/print.
+    if (showCuttingLines && cutLinePx > 0) {
+      const segments = getUniqueCutLineSegments(pageLayout);
       ctx.save();
-      ctx.strokeStyle = "#475569";
-      ctx.lineWidth = isHighResExport ? 2.2 : 2.0;
-      ctx.setLineDash([6, 5]);
-      const lineExt = 4 * pxPerMm;
-
-      for (let c = 0; c < pageLayout.cols - 1; c++) {
-        const gapCenterX = startX + (c + 1) * photoWidthPx + c * gapPx + gapPx / 2;
-        ctx.beginPath();
-        ctx.moveTo(gapCenterX, startY - lineExt);
-        ctx.lineTo(gapCenterX, startY + gridHeight + lineExt);
-        ctx.stroke();
-
-        ctx.save();
-        ctx.setLineDash([]);
-        ctx.strokeStyle = "#0f172a";
-        ctx.lineWidth = isHighResExport ? 3.0 : 2.2;
-        ctx.beginPath();
-        ctx.moveTo(gapCenterX, startY - lineExt);
-        ctx.lineTo(gapCenterX, startY);
-        ctx.moveTo(gapCenterX, startY + gridHeight);
-        ctx.lineTo(gapCenterX, startY + gridHeight + lineExt);
-        ctx.stroke();
-        ctx.restore();
+      ctx.strokeStyle = cutLineColor || DEFAULT_CUT_LINE_COLOR;
+      ctx.lineWidth = cutLinePx;
+      ctx.setLineDash([3.5 * pxPerMm, 2.5 * pxPerMm]);
+      ctx.beginPath();
+      for (const seg of segments) {
+        ctx.moveTo(seg.x1 * pxPerMm + calibShiftX, seg.y1 * pxPerMm + calibShiftY);
+        ctx.lineTo(seg.x2 * pxPerMm + calibShiftX, seg.y2 * pxPerMm + calibShiftY);
       }
-
-      for (let r = 0; r < pageLayout.rows - 1; r++) {
-        const gapCenterY = startY + (r + 1) * photoHeightPx + r * gapPx + gapPx / 2;
-        ctx.beginPath();
-        ctx.moveTo(startX - lineExt, gapCenterY);
-        ctx.lineTo(startX + gridWidth + lineExt, gapCenterY);
-        ctx.stroke();
-
-        ctx.save();
-        ctx.setLineDash([]);
-        ctx.strokeStyle = "#0f172a";
-        ctx.lineWidth = isHighResExport ? 3.0 : 2.2;
-        ctx.beginPath();
-        ctx.moveTo(startX - lineExt, gapCenterY);
-        ctx.lineTo(startX, gapCenterY);
-        ctx.moveTo(startX + gridWidth, gapCenterY);
-        ctx.lineTo(startX + gridWidth + lineExt, gapCenterY);
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      ctx.save();
-      ctx.setLineDash([]);
-      ctx.strokeStyle = "#0f172a";
-      ctx.lineWidth = isHighResExport ? 3.0 : 2.2;
-      [startX, startX + gridWidth].forEach((bx) => {
-        ctx.beginPath();
-        ctx.moveTo(bx, Math.max(0, startY - lineExt));
-        ctx.lineTo(bx, startY);
-        ctx.moveTo(bx, startY + gridHeight);
-        ctx.lineTo(bx, Math.min(canvas.height, startY + gridHeight + lineExt));
-        ctx.stroke();
-      });
-      [startY, startY + gridHeight].forEach((by) => {
-        ctx.beginPath();
-        ctx.moveTo(Math.max(0, startX - lineExt), by);
-        ctx.lineTo(startX, by);
-        ctx.moveTo(startX + gridWidth, by);
-        ctx.lineTo(Math.min(canvas.width, startX + gridWidth + lineExt), by);
-        ctx.stroke();
-      });
-      ctx.restore();
+      ctx.stroke();
       ctx.restore();
     }
 
@@ -1477,6 +1755,10 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     borderWidthPx,
     borderColor,
     showCuttingLines,
+    a6LayoutMode,
+    safeCutMarginMm,
+    cutLineColor,
+    cutLineThicknessPx,
     colorMode,
     totalRequestedPhotos,
     gapMm,
@@ -1666,7 +1948,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
           paperSize: sheetSize.id,
           widthMm: safeW,
           heightMm: safeH,
-          orientation,
+          orientation: effectiveOrientation,
           paperType: driverMedia,
           paperSource: driverSource,
           printQuality: quality,
@@ -1882,7 +2164,11 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                   <button
                     key={sheet.id}
                     type="button"
-                    onClick={() => onChangeConfig({ sheetSize: sheet })}
+                    aria-pressed={active}
+                    onClick={() => {
+                      if (sheet.id === "custom") setShowManualSheetSize(true);
+                      onChangeConfig({ sheetSize: sheet });
+                    }}
                     className={`min-h-[30px] sm:min-h-0 px-2.5 sm:px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                       active
                         ? "bg-white dark:bg-zinc-800 text-slate-900 dark:text-zinc-100 shadow-xs"
@@ -1895,46 +2181,76 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
               })}
             </div>
 
-            {sheetSize.id === "custom" && (
-              <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 text-[11px] font-mono tabular-nums">
-                <input
-                  type="number"
-                  min={50}
-                  max={420}
-                  aria-label="Custom paper width mm"
-                  value={customSheetSize.widthMm}
-                  onChange={(e) => {
-                    const parsed = parseInt(e.target.value, 10);
-                    onChangeConfig({
-                      customSheetSize: {
-                        ...customSheetSize,
-                        widthMm: Number.isFinite(parsed) ? Math.max(50, Math.min(420, parsed)) : 105,
-                      },
-                    });
-                  }}
-                  className="w-11 px-1 py-0.5 rounded border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-center font-bold text-slate-800 dark:text-zinc-100 outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus:border-amber-500"
-                />
-                <span className="text-slate-400">×</span>
-                <input
-                  type="number"
-                  min={50}
-                  max={594}
-                  aria-label="Custom paper height mm"
-                  value={customSheetSize.heightMm}
-                  onChange={(e) => {
-                    const parsed = parseInt(e.target.value, 10);
-                    onChangeConfig({
-                      customSheetSize: {
-                        ...customSheetSize,
-                        heightMm: Number.isFinite(parsed) ? Math.max(50, Math.min(594, parsed)) : 148,
-                      },
-                    });
-                  }}
-                  className="w-11 px-1 py-0.5 rounded border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-center font-bold text-slate-800 dark:text-zinc-100 outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus:border-amber-500"
-                />
-                <span className="text-[11px] font-sans text-slate-500 dark:text-zinc-400">mm</span>
-              </div>
+            {/* A6 layout toggle: Standard 8-up (4×2) | Compact 10-up (5×2) */}
+            {sheetSize.id === "a6" && (
+              <>
+                <div
+                  role="group"
+                  aria-label="A6 photo layout"
+                  data-testid="a6-layout-toggle"
+                  className="inline-flex p-0.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={effectiveA6Mode === "standard8"}
+                    onClick={() => handleA6LayoutModeChange("standard8")}
+                    title="A6 Standard 8-up: keeps the Visible Image Size and auto-calculates the grid capacity"
+                    className={`min-h-[30px] sm:min-h-0 px-2 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      effectiveA6Mode === "standard8"
+                        ? "bg-white dark:bg-zinc-800 text-amber-900 dark:text-amber-100 shadow-xs"
+                        : "text-amber-800/70 dark:text-amber-300/70 hover:text-amber-900 dark:hover:text-amber-100"
+                    }`}
+                  >
+                    8 Photos
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={effectiveA6Mode === "compact10"}
+                    disabled={compactBlocked}
+                    aria-disabled={compactBlocked}
+                    onClick={() => handleA6LayoutModeChange("compact10")}
+                    title={
+                      compactBlocked
+                        ? a6CompactSupport.reason || "Compact 10-up is unavailable for this photo size."
+                        : "A6 Compact 10-up: always 5 × 2, scales the photo preserving aspect; both image sides must stay ≥ 10 mm"
+                    }
+                    className={`min-h-[30px] sm:min-h-0 px-2 py-1 rounded-md text-[11px] font-bold transition-colors whitespace-nowrap ${
+                      compactBlocked
+                        ? "text-amber-800/40 dark:text-amber-300/30 cursor-not-allowed opacity-50"
+                        : effectiveA6Mode === "compact10"
+                        ? "bg-white dark:bg-zinc-800 text-amber-900 dark:text-amber-100 shadow-xs cursor-pointer"
+                        : "text-amber-800/70 dark:text-amber-300/70 hover:text-amber-900 dark:hover:text-amber-100 cursor-pointer"
+                    }`}
+                  >
+                    10 Photos
+                  </button>
+                </div>
+                {compactBlocked && (
+                  <span
+                    data-testid="a6-compact-unsupported-reason"
+                    role="status"
+                    className="max-w-[260px] rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-[10px] font-semibold leading-snug text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                  >
+                    {a6CompactSupport.reason}
+                  </span>
+                )}
+              </>
             )}
+
+            {/* Manual Size panel toggle for sheet Width × Height, presets & aspect lock */}
+            <button
+              type="button"
+              aria-expanded={showManualSheetSize}
+              onClick={() => setShowManualSheetSize((v) => !v)}
+              className={`inline-flex min-h-[30px] sm:min-h-0 items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                showManualSheetSize
+                  ? "border-amber-500 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+                  : "border-slate-200 bg-slate-50 text-slate-600 hover:border-amber-400 hover:bg-white dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              }`}
+            >
+              <SlidersHorizontal className="h-3 w-3" />
+              <span>Manual Size</span>
+            </button>
 
             {/* Primary Counter Controls: Copies / Even Split + Add Photo */}
             <div className={`${mobileSheetToolsOpen ? "flex" : "hidden md:flex"} items-center gap-1.5 sm:gap-2 flex-wrap w-full md:w-auto`}>
@@ -1959,7 +2275,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                     <Minus className="w-3 h-3" />
                   </button>
                   <span className="w-5 text-center font-bold text-slate-800 dark:text-zinc-100">
-                    {primarySheetPhoto?.copies ?? 8}
+                    {primarySheetPhoto?.copies ?? maxAllowedPhotos}
                   </span>
                   <button
                     type="button"
@@ -2037,7 +2353,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                 <div
                   role="dialog"
                   aria-label="Sheet formatting and printer settings"
-                  className="studio-enter absolute left-0 md:left-auto md:right-0 top-full z-50 mt-1.5 w-[min(320px,calc(100vw-2rem))] rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xl dark:border-zinc-800 dark:bg-zinc-900 space-y-3"
+                  className="studio-enter absolute left-0 md:left-auto md:right-0 top-full z-50 mt-1.5 w-[min(320px,calc(100vw-2rem))] max-h-[min(78dvh,680px)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xl dark:border-zinc-800 dark:bg-zinc-900 space-y-3"
                 >
                   <div className="flex items-center justify-between border-b border-slate-100 pb-2 dark:border-zinc-800">
                     <span className="text-xs font-bold text-slate-900 dark:text-zinc-100">
@@ -2197,6 +2513,116 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                     </button>
                   </div>
 
+                  {/* Safe Cut Margin + Cut Line Style (shared geometry gutter) */}
+                  <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-zinc-800">
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="sheet-safe-cut-margin-input"
+                        className="text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-zinc-400"
+                      >
+                        Safe Cut Margin
+                      </label>
+                      <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 px-1.5 py-0.5 font-mono text-[11px] tabular-nums">
+                        <input
+                          id="sheet-safe-cut-margin-input"
+                          type="number"
+                          aria-label="Safe Cut Margin mm"
+                          min={safeCutMarginLimits.minMm}
+                          max={safeCutMarginLimits.maxMm}
+                          step={safeCutMarginLimits.stepMm}
+                          value={effectiveSafeCutMarginMm}
+                          disabled={!safeCutMarginLimits.supported}
+                          aria-invalid={Boolean(safeMarginError)}
+                          aria-describedby={
+                            safeMarginError ? "sheet-safe-cut-margin-error" : undefined
+                          }
+                          onChange={(e) => handleSafeCutMarginInput(e.target.value)}
+                          className="w-14 rounded border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-1 py-0.5 text-center font-bold text-slate-800 dark:text-zinc-100 outline-none focus-visible:ring-2 focus-visible:ring-amber-500 disabled:opacity-50"
+                        />
+                        <span className="text-slate-400">mm</span>
+                      </div>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label="Safe Cut Margin slider"
+                      min={safeCutMarginLimits.minMm}
+                      max={safeCutMarginLimits.maxMm}
+                      step={safeCutMarginLimits.stepMm}
+                      value={effectiveSafeCutMarginMm}
+                      disabled={!safeCutMarginLimits.supported}
+                      onChange={(e) => handleSafeCutMarginSlider(Number(e.target.value))}
+                      className="w-full accent-amber-700 cursor-pointer disabled:opacity-50"
+                    />
+                    <div className="space-y-0.5">
+                      <p className="text-[10px] leading-snug text-slate-500 dark:text-zinc-400">
+                        Cut lines sit {formatMm(effectiveSafeCutMarginMm, 2)} mm outside the image
+                        border ·{" "}
+                        <span
+                          data-testid="safe-cut-margin-range"
+                          className="font-semibold text-slate-600 dark:text-zinc-300"
+                        >
+                          allowed {formatMm(safeCutMarginLimits.minMm, 2)}–
+                          {formatMm(safeCutMarginLimits.maxMm, 2)} mm ({sheetLayoutLabel})
+                        </span>
+                      </p>
+                      {safeMarginError && (
+                        <p
+                          id="sheet-safe-cut-margin-error"
+                          role="alert"
+                          data-testid="safe-cut-margin-error"
+                          className="text-[10px] font-semibold leading-snug text-red-600 dark:text-red-400"
+                        >
+                          {safeMarginError}
+                        </p>
+                      )}
+                      {!safeCutMarginLimits.supported && safeCutMarginLimits.reason && (
+                        <p
+                          data-testid="safe-cut-margin-unsupported"
+                          role="alert"
+                          className="text-[10px] font-semibold leading-snug text-red-600 dark:text-red-400"
+                        >
+                          {safeCutMarginLimits.reason}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                        Cut Line Style
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="color"
+                          aria-label="Cut line color"
+                          value={
+                            /^#[0-9a-fA-F]{6}$/.test(cutLineColor)
+                              ? cutLineColor
+                              : DEFAULT_CUT_LINE_COLOR
+                          }
+                          onChange={(e) => onChangeConfig({ cutLineColor: e.target.value })}
+                          className="h-6 w-7 cursor-pointer rounded border border-slate-200 bg-white p-0.5 dark:border-zinc-700 dark:bg-zinc-950"
+                        />
+                        <select
+                          aria-label="Cut line thickness px"
+                          value={cutLineThicknessPx}
+                          onChange={(e) =>
+                            onChangeConfig({
+                              cutLineThicknessPx: Math.max(
+                                1,
+                                Math.min(6, Number(e.target.value) || DEFAULT_CUT_LINE_THICKNESS_PX)
+                              ),
+                            })
+                          }
+                          className="h-6 cursor-pointer rounded-md border border-slate-200 bg-slate-50 px-1.5 text-[11px] font-semibold text-slate-700 outline-none focus:border-amber-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200"
+                        >
+                          <option value={1}>1 px</option>
+                          <option value={2}>2 px</option>
+                          <option value={3}>3 px</option>
+                          <option value={4}>4 px</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
                   {/* Printer Calibration */}
                   <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-zinc-800">
                     <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
@@ -2285,6 +2711,45 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Manual Size Setup Panel (paper Width × Height, presets, aspect lock, live geometry preview) */}
+        {showManualSheetSize && (
+          <div className="px-2.5 sm:px-3.5 py-2 border-b border-slate-100 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-950/50 shrink-0">
+            <ManualSizeControls
+              kind="sheet"
+              widthMm={sheetManualWidthMm}
+              heightMm={sheetManualHeightMm}
+              minWidthMm={50}
+              maxWidthMm={420}
+              minHeightMm={50}
+              maxHeightMm={594}
+              presets={SHEET_MANUAL_PRESETS}
+              savedPresets={customSheetPresets}
+              aspectLocked={manualSheetAspectLocked}
+              onToggleAspectLock={() =>
+                onChangeConfig({ manualSheetAspectLocked: !manualSheetAspectLocked })
+              }
+              onChangeDimensions={handleManualSheetDimensions}
+              onSelectPreset={handleSelectSheetPreset}
+              onSavePreset={handleSaveSheetPreset}
+              onReset={handleResetManualSheet}
+              widthInputAriaLabel="Custom paper width mm"
+              heightInputAriaLabel="Custom paper height mm"
+              testIdPrefix="sheet"
+              compact
+              livePreview={
+                <span data-testid="manual-sheet-live-preview-text">
+                  Paper {formatMm(manualSheetPreviewLayout.paperWidthMm, 1)} ×{" "}
+                  {formatMm(manualSheetPreviewLayout.paperHeightMm, 1)} mm · Scissors Cut{" "}
+                  {formatMm(manualSheetPreviewLayout.cutSize.widthMm)} ×{" "}
+                  {formatMm(manualSheetPreviewLayout.cutSize.heightMm)} mm · Grid{" "}
+                  {manualSheetPreviewLayout.cols}×{manualSheetPreviewLayout.rows} (
+                  {manualSheetPreviewLayout.maxAllowedPhotos} photo capacity)
+                </span>
+              }
+            />
+          </div>
+        )}
 
         {/* Photo Pill Bar (visible when 2+ photos are on the sheet) */}
         {resolvedPhotos.length >= 2 && (
@@ -2433,13 +2898,21 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                 ({paperDetails.widthMm} × {paperDetails.heightMm} mm)
               </span>
             </div>
-            <div className="flex items-center gap-2">
-              <span>
-                Photo: {photoW}×{photoH} mm
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span data-testid="sheet-image-size" className="font-semibold text-slate-700 dark:text-zinc-200">
+                Visible Image Size {formatMm(layout.imageSize.widthMm)}×{formatMm(layout.imageSize.heightMm)} mm
               </span>
               <span aria-hidden="true">·</span>
-              <span>
-                Grid {layout.cols}×{layout.rows}
+              <span data-testid="sheet-cut-size">
+                Final Scissors Cut Size {formatMm(layout.cutSize.widthMm)}×{formatMm(layout.cutSize.heightMm)} mm
+              </span>
+              <span aria-hidden="true">·</span>
+              <span data-testid="sheet-grid">
+                Grid Capacity {layout.cols}×{layout.rows} ({layout.maxAllowedPhotos} photos)
+              </span>
+              <span aria-hidden="true">·</span>
+              <span data-testid="sheet-safe-cut-margin">
+                Safe Cut Margin {formatMm(layout.safeCutMarginMm, 2)} mm
               </span>
               <span aria-hidden="true">·</span>
               <span className="text-emerald-700 dark:text-emerald-400 font-bold">
@@ -2462,6 +2935,35 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
             </div>
           </div>
 
+          {/* Cutting guide + live geometry warnings (never silent) */}
+          <div className="shrink-0 px-4 pb-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] leading-snug">
+            {showCuttingLines ? (
+              <span
+                data-testid="cut-line-guide"
+                className="inline-flex items-start gap-1 font-medium text-slate-600 dark:text-zinc-300"
+              >
+                <Scissors className="mt-px h-3 w-3 shrink-0 text-amber-700 dark:text-amber-400" />
+                <span>{getCutLineGuideText(layout)}</span>
+              </span>
+            ) : (
+              <span data-testid="cut-line-guide" className="text-slate-500 dark:text-zinc-400">
+                Cut lines are OFF — turn Cut ON in Settings to print scissors guides{" "}
+                {formatMm(layout.safeCutMarginMm, 2)} mm outside each image.
+              </span>
+            )}
+          </div>
+          {(layout.issues.length > 0 || !safeCutMarginLimits.supported) && (
+            <div
+              role="alert"
+              data-testid="sheet-layout-warning"
+              className="mx-4 mb-1.5 shrink-0 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-[11px] font-semibold text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300"
+            >
+              {layout.issues[0] ||
+                safeCutMarginLimits.reason ||
+                "This paper, image size and grid cannot fit at the current Safe Cut Margin."}
+            </div>
+          )}
+
           {/* Crisp Physical White Sheet Canvas */}
           <div
             ref={sheetViewportRef}
@@ -2472,6 +2974,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
             <div className="bg-white rounded-sm shadow-[0_24px_64px_-16px_rgba(15,23,42,0.38)] dark:shadow-[0_28px_72px_-16px_rgba(0,0,0,0.95)] ring-1 ring-slate-900/15 dark:ring-white/15 overflow-hidden shrink-0">
               <canvas
                 ref={fullPreviewCanvasRef}
+                data-testid="sheet-proof-canvas"
                 style={fitCanvasStyle}
                 className={
                   previewZoom === "fit"
@@ -2599,7 +3102,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
           paperShortName={paperDetails.shortName}
           paperWidthMm={paperDetails.widthMm}
           paperHeightMm={paperDetails.heightMm}
-          orientation={orientation}
+          orientation={effectiveOrientation}
           initialColorMode={colorMode === "color" ? "color" : "grayscale"}
           initialPaperSizeId={normalizePrintPaperSizeId(sheetSize.id)}
           initialCutMarks={showCuttingLines}

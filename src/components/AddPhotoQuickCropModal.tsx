@@ -27,7 +27,7 @@ import { loadImageElement, renderPhotoWithStudioBackground } from "../utils/auto
 import { detectPortraitFramingBox, type PortraitFramingResult } from "../utils/neuralSegmentation";
 import { PRINT_BG_COLORS } from "../constants/passportStudio";
 
-export type QuickCropCopiesChoice = "auto" | "max" | 2 | 4 | 6;
+export type QuickCropCopiesChoice = "auto" | "max" | 2 | 4 | 5 | 6;
 
 export interface QuickCropAddPayload {
   dataUrl: string;
@@ -1112,6 +1112,7 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
               { key: "auto" as const, label: `Auto Split ${splitPreview}` },
               { key: 2 as const, label: "2 Pcs" },
               { key: 4 as const, label: "4 Pcs" },
+              ...(maxCopies >= 10 ? [{ key: 5 as const, label: "5 Pcs" }] : []),
               { key: 6 as const, label: "6 Pcs" },
               { key: "max" as const, label: `Max (${maxCopies})` },
             ] as const

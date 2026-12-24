@@ -20,6 +20,25 @@ import { parsePageRange, formatBytes } from "../src/utils/pdfPageRange";
 import { PASSPORT_SIZES, SHEET_SIZES, GOVT_FORM_PRESETS } from "../src/types";
 import { sanitizeZipEntryName, createZipArchive } from "../src/utils/zipBuilder";
 import { dataUrlToBlob } from "../src/utils/blobMemoryPool";
+import {
+  A6_COMPACT_MAX_COLS,
+  A6_COMPACT_MAX_ROWS,
+  DEFAULT_SAFE_CUT_MARGIN_MM,
+  adaptCopiesToCapacity,
+  applyEvenSplit,
+  clampSafeCutMargin,
+  computeSheetLayout,
+  getA6CompactSupport,
+  getA6ModeCapacity,
+  getCutLineGuideText,
+  getDefaultSheetCopies,
+  getSafeCutMarginLimits,
+  getSheetPageCount,
+  getUniqueCutLineSegments,
+  validateSafeCutMarginInput,
+  type SheetCellGeometry,
+  type SheetLayoutResult,
+} from "../src/utils/passportSheetLayout";
 
 // Minimal valid 1x1 white JPEG bytes (for PDF embedding test)
 const TINY_JPEG = Uint8Array.from([
@@ -349,7 +368,241 @@ function makeMockMeta(width: number, height: number): ImageExifMetadata {
   };
 }
 
+function assertCellGeometry(
+  layout: SheetLayoutResult,
+  label: string
+): void {
+  const tol = 1e-6;
+  assert.equal(layout.cells.length, layout.cols * layout.rows, `${label}: cell count must equal grid`);
+  assert.equal(layout.cutLinePosition, "cut-area-edge", `${label}: cut lines sit on cut-area edge`);
+  assert.ok(
+    Math.abs(layout.cutLineOffsetFromImageEdgeMm - layout.safeCutMarginMm) < tol,
+    `${label}: cut line offset must equal safe-cut margin`
+  );
+  for (const cell of layout.cells) {
+    assert.ok(
+      Math.abs(cell.cutX + layout.safeCutMarginMm - cell.imageX) < tol &&
+        Math.abs(cell.imageX + cell.imageW + layout.safeCutMarginMm - (cell.cutX + cell.cutW)) < tol,
+      `${label}: safe-cut gutter must surround the visible image horizontally`
+    );
+    assert.ok(
+      Math.abs(cell.cutY + layout.safeCutMarginMm - cell.imageY) < tol &&
+        Math.abs(cell.imageY + cell.imageH + layout.safeCutMarginMm - (cell.cutY + cell.cutH)) < tol,
+      `${label}: safe-cut gutter must surround the visible image vertically`
+    );
+    assert.ok(cell.cutX >= -tol && cell.cutY >= -tol, `${label}: cut cell starts inside paper`);
+    assert.ok(
+      cell.cutX + cell.cutW <= layout.paperWidthMm + tol &&
+        cell.cutY + cell.cutH <= layout.paperHeightMm + tol,
+      `${label}: cut cell ends inside paper`
+    );
+  }
+  for (let i = 0; i < layout.cells.length; i++) {
+    for (let j = i + 1; j < layout.cells.length; j++) {
+      const a: SheetCellGeometry = layout.cells[i];
+      const b: SheetCellGeometry = layout.cells[j];
+      const overlapX = a.cutX < b.cutX + b.cutW - tol && a.cutX + a.cutW > b.cutX + tol;
+      const overlapY = a.cutY < b.cutY + b.cutH - tol && a.cutY + a.cutH > b.cutY + tol;
+      assert.equal(overlapX && overlapY, false, `${label}: cut cells must never overlap`);
+    }
+  }
+}
+
+function assertPassportSheetGeometryRegression(): void {
+  const a6Standard = computeSheetLayout({
+    paperWidthMm: 148,
+    paperHeightMm: 105,
+    sheetId: "a6",
+    imageWidthMm: 35,
+    imageHeightMm: 45,
+    safeCutMarginMm: DEFAULT_SAFE_CUT_MARGIN_MM,
+    gapMm: 2,
+    requestedCount: 8,
+    a6Mode: "standard8",
+  });
+  assert.equal(a6Standard.fits, true, "A6 Standard 8-up must fit");
+  assert.equal(a6Standard.cols, 4, "A6 Standard 8-up must stay 4 columns");
+  assert.equal(a6Standard.rows, 2, "A6 Standard 8-up must stay 2 rows");
+  assert.equal(a6Standard.maxAllowedPhotos, 8, "A6 Standard 8-up capacity must be 8");
+  assert.equal(a6Standard.imageSize.widthMm, 35, "A6 Standard must preserve 35 mm image width");
+  assert.equal(a6Standard.imageSize.heightMm, 45, "A6 Standard must preserve 45 mm image height");
+  assert.ok(
+    Math.abs(a6Standard.cutSize.widthMm - 36) < 1e-6 &&
+      Math.abs(a6Standard.cutSize.heightMm - 46) < 1e-6,
+    "A6 Standard Cut Size must be Image Size + 2 × Safe Cut Margin"
+  );
+  assert.equal(a6Standard.renderedCount, 8, "A6 Standard renders 8 cells");
+  assertCellGeometry(a6Standard, "A6 Standard 8-up");
+
+  const a6Compact = computeSheetLayout({
+    paperWidthMm: 148,
+    paperHeightMm: 105,
+    sheetId: "a6",
+    imageWidthMm: 35,
+    imageHeightMm: 45,
+    safeCutMarginMm: DEFAULT_SAFE_CUT_MARGIN_MM,
+    gapMm: 2,
+    requestedCount: 10,
+    a6Mode: "compact10",
+  });
+  assert.equal(a6Compact.fits, true, "A6 Compact 10-up must fit");
+  assert.equal(a6Compact.cols, A6_COMPACT_MAX_COLS, "A6 Compact 10-up must be 5 columns");
+  assert.equal(a6Compact.rows, A6_COMPACT_MAX_ROWS, "A6 Compact 10-up must be 2 rows");
+  assert.equal(a6Compact.maxAllowedPhotos, 10, "A6 Compact 10-up capacity must be 10");
+  assert.equal(a6Compact.renderedCount, 10, "A6 Compact 10-up renders 10 cells");
+  assert.ok(
+    Math.abs(a6Compact.imageSize.widthMm / a6Compact.imageSize.heightMm - 35 / 45) < 1e-6,
+    "A6 Compact 10-up must preserve the 35:45 aspect ratio"
+  );
+  assert.ok(
+    a6Compact.imageSize.widthMm >= 10 && a6Compact.imageSize.widthMm < 35,
+    "A6 Compact 10-up recalculates a smaller valid image width from printable area"
+  );
+  assertCellGeometry(a6Compact, "A6 Compact 10-up");
+
+  assert.equal(getDefaultSheetCopies("a6", "standard8"), 8, "A6 standard default copies");
+  assert.equal(getDefaultSheetCopies("a6", "compact10"), 10, "A6 compact default copies");
+  assert.equal(getDefaultSheetCopies("a4"), 36, "A4 default copies");
+  assert.equal(getDefaultSheetCopies("custom"), 12, "Custom paper default copies");
+  assert.equal(getA6ModeCapacity("standard8"), 8, "Standard A6 capacity");
+  assert.equal(getA6ModeCapacity("compact10"), 10, "Compact A6 capacity");
+
+  assert.deepEqual(
+    applyEvenSplit([{ copies: 1 }, { copies: 1 }], 10).map((p) => p.copies),
+    [5, 5],
+    "Even split 10 slots across 2 photos = 5+5"
+  );
+  assert.deepEqual(
+    applyEvenSplit([{ copies: 1 }, { copies: 1 }, { copies: 1 }], 8).map((p) => p.copies),
+    [3, 3, 2],
+    "Even split 8 slots across 3 photos = 3+3+2"
+  );
+  assert.deepEqual(
+    adaptCopiesToCapacity([{ copies: 4 }, { copies: 4 }], 8, 10).map((p) => p.copies),
+    [5, 5],
+    "Switching a full 8-up sheet to 10-up refills 5+5"
+  );
+  assert.deepEqual(
+    adaptCopiesToCapacity([{ copies: 5 }, { copies: 5 }], 10, 8).map((p) => p.copies),
+    [4, 4],
+    "Switching a full 10-up sheet to 8-up refills 4+4"
+  );
+  assert.deepEqual(
+    adaptCopiesToCapacity([{ copies: 2 }, { copies: 2 }], 8, 10).map((p) => p.copies),
+    [2, 2],
+    "Sparse manual copy counts are preserved when they still fit"
+  );
+  assert.equal(getSheetPageCount(8, 8), 1, "8-up single page");
+  assert.equal(getSheetPageCount(9, 8), 2, "8-up 9 copies paginates to 2 sheets");
+  assert.equal(getSheetPageCount(10, 10), 1, "10-up single page");
+  assert.equal(getSheetPageCount(11, 10), 2, "10-up 11 copies paginates to 2 sheets");
+
+  const standardLimits = getSafeCutMarginLimits({
+    paperWidthMm: 148,
+    paperHeightMm: 105,
+    sheetId: "a6",
+    imageWidthMm: 35,
+    imageHeightMm: 45,
+    gapMm: 2,
+    a6Mode: "standard8",
+  });
+  assert.ok(
+    standardLimits.minMm <= DEFAULT_SAFE_CUT_MARGIN_MM &&
+      standardLimits.maxMm >= DEFAULT_SAFE_CUT_MARGIN_MM,
+    "A6 Standard default safe-cut margin must be inside the valid range"
+  );
+  assert.equal(
+    clampSafeCutMargin(99, standardLimits),
+    standardLimits.maxMm,
+    "Safe Cut Margin clamps to the sheet's valid maximum"
+  );
+  assert.equal(
+    standardLimits.maxMm,
+    0.5,
+    "A6 Standard 35×45 mm physically caps Safe Cut Margin at 0.5 mm"
+  );
+  const excessiveMargin = validateSafeCutMarginInput(
+    5,
+    standardLimits,
+    "A6 Standard 8-up"
+  );
+  assert.equal(excessiveMargin.value, 0.5, "Excessive 5 mm margin clamps to 0.5 mm");
+  assert.ok(excessiveMargin.error, "Excessive margin reports an explicit validation error");
+  assert.equal(excessiveMargin.clamped, true, "Excessive margin is flagged as clamped");
+  const overMarginLayout = computeSheetLayout({
+    paperWidthMm: 148,
+    paperHeightMm: 105,
+    sheetId: "a6",
+    imageWidthMm: 35,
+    imageHeightMm: 45,
+    safeCutMarginMm: 0.51,
+    gapMm: 2,
+    requestedCount: 8,
+    a6Mode: "standard8",
+  });
+  assert.equal(overMarginLayout.fits, false, "0.51 mm Safe Cut Margin cannot fit A6 8-up");
+  assert.ok(
+    overMarginLayout.maxAllowedPhotos < 8,
+    "0.51 mm Safe Cut Margin drops below 8 photos"
+  );
+  const standardCutSegments = getUniqueCutLineSegments(a6Standard);
+  assert.equal(standardCutSegments.length, 32, "Standard 8-up has 32 unique cut edges");
+  assert.ok(
+    getCutLineGuideText(a6Standard).includes("0.5 mm outside the visible image"),
+    "Cut guide states exact distance from visible image"
+  );
+  const compactTight = computeSheetLayout({
+    paperWidthMm: 148,
+    paperHeightMm: 105,
+    sheetId: "a6",
+    imageWidthMm: 35,
+    imageHeightMm: 45,
+    safeCutMarginMm: 1.5,
+    gapMm: 2,
+    requestedCount: 10,
+    a6Mode: "compact10",
+  });
+  assert.equal(compactTight.cutGapMm, 0, "Tight compact grid shares cut boundaries");
+  assert.equal(
+    getUniqueCutLineSegments(compactTight).length,
+    27,
+    "Shared cut boundaries are deduplicated to 27 unique segments"
+  );
+  assert.ok(
+    getCutLineGuideText(compactTight).includes("shared"),
+    "Shared cut boundary guide explains shared cut lines"
+  );
+  const compactSupport = getA6CompactSupport({
+    paperWidthMm: 148,
+    paperHeightMm: 105,
+    sheetId: "a6",
+    imageWidthMm: 15,
+    imageHeightMm: 80,
+    gapMm: 2,
+  });
+  assert.equal(
+    compactSupport.supported,
+    false,
+    "Compact 10-up is disabled when a side would fall below 10 mm"
+  );
+  assert.ok(compactSupport.reason, "Unsupported compact mode exposes a visible reason");
+
+  const customPaper = computeSheetLayout({
+    paperWidthMm: 105,
+    paperHeightMm: 148,
+    sheetId: "custom",
+    imageWidthMm: 35,
+    imageHeightMm: 45,
+    safeCutMarginMm: DEFAULT_SAFE_CUT_MARGIN_MM,
+    gapMm: 2,
+    requestedCount: 12,
+  });
+  assert.ok(customPaper.fits && customPaper.cols >= 2 && customPaper.rows >= 2, "Custom manual paper lays out validly");
+  assertCellGeometry(customPaper, "Custom manual paper");
+}
+
 function testPrintQualityDpiAndPresetMath() {
+  assertPassportSheetGeometryRegression();
   // Independent DPI verification: 35mm = 1.37795 in, 45mm = 1.77165 in => 300 DPI = 413 x 531 px
   const exact300 = evaluatePrintQuality(makeMockMeta(413, 531), 35, 45, 100);
   assert.equal(exact300.level, "high", "413x531 on 35x45mm at 100% zoom must be high quality");

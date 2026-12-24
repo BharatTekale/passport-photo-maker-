@@ -1,4 +1,4 @@
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import { useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import {
   ArrowLeft,
   Check,
@@ -20,7 +20,14 @@ import {
   Wand2,
   X,
 } from "lucide-react";
-import { PASSPORT_SIZES, type PassportSize, type SheetPhotoItem } from "../types";
+import {
+  PASSPORT_SIZES,
+  type ManualSizePreset,
+  type PassportSize,
+  type SheetPhotoItem,
+} from "../types";
+import { ManualSizeControls } from "./ManualSizeControls";
+import { formatMm } from "../utils/passportSheetLayout";
 import { PhotoMetadataPanel } from "./PhotoMetadataPanel";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { QuickReprintPopover } from "./QuickReprintPopover";
@@ -37,8 +44,10 @@ interface StudioHeaderProps {
   activeHistory: StudioHistoryDescriptor | null;
   cropScale: number;
   currentStep: PassportStep;
+  customPhotoPresets: ManualSizePreset[];
   customSize: { widthMm: number; heightMm: number };
   isPassportEditorActive: boolean;
+  manualPhotoAspectLocked: boolean;
   selectedSize: PassportSize;
   sheetPhotos: SheetPhotoItem[];
   showToolSwitcherMenu: boolean;
@@ -55,8 +64,10 @@ interface StudioHeaderProps {
   toggleTheme: () => void;
   setActiveApp: Dispatch<SetStateAction<StudioAppId>>;
   setCurrentStep: Dispatch<SetStateAction<PassportStep>>;
+  setCustomPhotoPresets: Dispatch<SetStateAction<ManualSizePreset[]>>;
   setCustomSize: Dispatch<SetStateAction<{ widthMm: number; heightMm: number }>>;
   setDismissedRecoveryBar: Dispatch<SetStateAction<boolean>>;
+  setManualPhotoAspectLocked: Dispatch<SetStateAction<boolean>>;
   setSavedDrafts: Dispatch<SetStateAction<DraftSummary[]>>;
   setSelectedSize: Dispatch<SetStateAction<PassportSize>>;
   setShowCommandPalette: Dispatch<SetStateAction<boolean>>;
@@ -77,8 +88,10 @@ export function StudioHeader({
   activeHistory,
   cropScale,
   currentStep,
+  customPhotoPresets,
   customSize,
   isPassportEditorActive,
+  manualPhotoAspectLocked,
   selectedSize,
   sheetPhotos,
   showToolSwitcherMenu,
@@ -91,14 +104,77 @@ export function StudioHeader({
   toggleTheme,
   setActiveApp,
   setCurrentStep,
+  setCustomPhotoPresets,
   setCustomSize,
   setDismissedRecoveryBar,
+  setManualPhotoAspectLocked,
   setSavedDrafts,
   setSelectedSize,
   setShowCommandPalette,
   setShowShortcutHelp,
   setShowToolSwitcherMenu,
 }: StudioHeaderProps) {
+  const [showManualPhotoSize, setShowManualPhotoSize] = useState(false);
+  const customPhotoSizeEntry = PASSPORT_SIZES.find((sz) => sz.id === "custom");
+  const photoManualWidthMm =
+    selectedSize.id === "custom" ? customSize.widthMm : selectedSize.widthMm;
+  const photoManualHeightMm =
+    selectedSize.id === "custom" ? customSize.heightMm : selectedSize.heightMm;
+  const photoManualPresets: ManualSizePreset[] = PASSPORT_SIZES.filter(
+    (sz) => sz.id !== "custom"
+  ).map((sz) => ({
+    id: `photo-${sz.id}`,
+    name: `${sz.name} (${sz.widthMm} × ${sz.heightMm} mm)`,
+    widthMm: sz.widthMm,
+    heightMm: sz.heightMm,
+  }));
+
+  const applyPhotoManualDimensions = (next: { widthMm: number; heightMm: number }) => {
+    if (selectedSize.id !== "custom" && customPhotoSizeEntry) {
+      setSelectedSize(customPhotoSizeEntry);
+    }
+    setCustomSize(next);
+  };
+
+  const handleSelectPhotoPreset = (preset: ManualSizePreset) => {
+    const match = PASSPORT_SIZES.find((sz) => `photo-${sz.id}` === preset.id);
+    if (match) {
+      setSelectedSize(match);
+      setCustomSize({ widthMm: preset.widthMm, heightMm: preset.heightMm });
+      return;
+    }
+    if (customPhotoSizeEntry) setSelectedSize(customPhotoSizeEntry);
+    setCustomSize({ widthMm: preset.widthMm, heightMm: preset.heightMm });
+  };
+
+  const handleSavePhotoPreset = (preset: {
+    name: string;
+    widthMm: number;
+    heightMm: number;
+  }) => {
+    setCustomPhotoPresets((prev) => [
+      ...prev,
+      {
+        id: `photo-custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: preset.name,
+        widthMm: preset.widthMm,
+        heightMm: preset.heightMm,
+      },
+    ]);
+  };
+
+  const handleResetPhotoManualSize = () => {
+    const defaultPhoto = PASSPORT_SIZES.find((sz) => sz.id === "india-passport");
+    setCustomSize({ widthMm: 35, heightMm: 45 });
+    if (defaultPhoto) setSelectedSize(defaultPhoto);
+    setManualPhotoAspectLocked(false);
+  };
+
+  const photoManualPreviewWidth = photoManualWidthMm;
+  const photoManualPreviewHeight = photoManualHeightMm;
+  const photoManualPreviewAspect =
+    photoManualPreviewHeight > 0 ? photoManualPreviewWidth / photoManualPreviewHeight : 0;
+
   return (
     <>
       {activeApp === "home" ? (
@@ -473,57 +549,79 @@ export function StudioHeader({
                 <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
                   {isPassportEditorActive && (
                     <>
-                      <select
-                        aria-label="Target Passport Size"
-                        value={selectedSize.id}
-                        onChange={(e) => {
-                          const sz = PASSPORT_SIZES.find((p) => p.id === e.target.value);
-                          if (sz) setSelectedSize(sz);
-                        }}
-                        className="h-9 max-w-[106px] cursor-pointer truncate rounded-lg border border-slate-200 bg-slate-50 px-1.5 text-[11px] font-semibold text-slate-800 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 sm:h-8 sm:max-w-[145px] sm:px-2 sm:text-[11.5px] lg:max-w-[160px] xl:max-w-[180px] 2xl:max-w-[210px]"
-                      >
-                        {PASSPORT_SIZES.map((sz) => (
-                          <option key={sz.id} value={sz.id}>
-                            {sz.name} ({sz.widthMm}×{sz.heightMm}mm)
-                          </option>
-                        ))}
-                      </select>
+                      <div className="relative flex items-center gap-1">
+                        <select
+                          aria-label="Target Passport Size"
+                          value={selectedSize.id}
+                          onChange={(e) => {
+                            const sz = PASSPORT_SIZES.find((p) => p.id === e.target.value);
+                            if (sz) {
+                              setSelectedSize(sz);
+                              if (sz.id === "custom") setShowManualPhotoSize(true);
+                              if (sz.id !== "custom") {
+                                setCustomSize({ widthMm: sz.widthMm, heightMm: sz.heightMm });
+                              }
+                            }
+                          }}
+                          className="h-9 max-w-[106px] cursor-pointer truncate rounded-lg border border-slate-200 bg-slate-50 px-1.5 text-[11px] font-semibold text-slate-800 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 sm:h-8 sm:max-w-[145px] sm:px-2 sm:text-[11.5px] lg:max-w-[160px] xl:max-w-[180px] 2xl:max-w-[210px]"
+                        >
+                          {PASSPORT_SIZES.map((sz) => (
+                            <option key={sz.id} value={sz.id}>
+                              {sz.name} ({sz.widthMm}×{sz.heightMm}mm)
+                            </option>
+                          ))}
+                        </select>
 
-                      {selectedSize.id === "custom" && (
-                        <div className="hidden items-center gap-0.5 sm:flex">
-                          <input
-                            type="number"
-                            min={10}
-                            max={300}
-                            aria-label="Custom width mm"
-                            value={customSize.widthMm}
-                            onChange={(e) => {
-                              const parsed = parseInt(e.target.value, 10);
-                              setCustomSize({
-                                ...customSize,
-                                widthMm: Number.isFinite(parsed) ? Math.max(10, Math.min(300, parsed)) : 35,
-                              });
-                            }}
-                            className="h-8 w-11 rounded-md border border-slate-200 bg-slate-50 px-1 text-center font-mono text-[11px] font-bold tabular-nums outline-none focus-visible:border-amber-500 focus-visible:ring-1 focus-visible:ring-amber-500 dark:border-zinc-700 dark:bg-zinc-950"
-                          />
-                          <span className="text-[11px] text-slate-600 dark:text-slate-300">×</span>
-                          <input
-                            type="number"
-                            min={10}
-                            max={300}
-                            aria-label="Custom height mm"
-                            value={customSize.heightMm}
-                            onChange={(e) => {
-                              const parsed = parseInt(e.target.value, 10);
-                              setCustomSize({
-                                ...customSize,
-                                heightMm: Number.isFinite(parsed) ? Math.max(10, Math.min(300, parsed)) : 45,
-                              });
-                            }}
-                            className="h-8 w-11 rounded-md border border-slate-200 bg-slate-50 px-1 text-center font-mono text-[11px] font-bold tabular-nums outline-none focus-visible:border-amber-500 focus-visible:ring-1 focus-visible:ring-amber-500 dark:border-zinc-700 dark:bg-zinc-950"
-                          />
-                        </div>
-                      )}
+                        <button
+                          type="button"
+                          aria-expanded={showManualPhotoSize}
+                          onClick={() => setShowManualPhotoSize((v) => !v)}
+                          className={`inline-flex h-9 sm:h-8 items-center gap-1 whitespace-nowrap rounded-lg border px-2 text-[11px] font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                            showManualPhotoSize || selectedSize.id === "custom"
+                              ? "border-amber-500 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+                              : "border-slate-200 bg-slate-50 text-slate-600 hover:border-amber-400 hover:bg-white dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                          }`}
+                        >
+                          <span>Manual Size</span>
+                        </button>
+
+                        {showManualPhotoSize && (
+                          <div
+                            data-testid="manual-photo-size-panel"
+                            className="absolute right-0 top-full z-50 mt-1.5 w-[min(360px,calc(100vw-2rem))]"
+                          >
+                            <ManualSizeControls
+                              kind="photo"
+                              widthMm={photoManualWidthMm}
+                              heightMm={photoManualHeightMm}
+                              minWidthMm={10}
+                              maxWidthMm={300}
+                              minHeightMm={10}
+                              maxHeightMm={300}
+                              presets={photoManualPresets}
+                              savedPresets={customPhotoPresets}
+                              aspectLocked={manualPhotoAspectLocked}
+                              onToggleAspectLock={() =>
+                                setManualPhotoAspectLocked((v) => !v)
+                              }
+                              onChangeDimensions={applyPhotoManualDimensions}
+                              onSelectPreset={handleSelectPhotoPreset}
+                              onSavePreset={handleSavePhotoPreset}
+                              onReset={handleResetPhotoManualSize}
+                              widthInputAriaLabel="Custom width mm"
+                              heightInputAriaLabel="Custom height mm"
+                              testIdPrefix="photo"
+                              livePreview={
+                                <span data-testid="manual-photo-live-preview-text">
+                                  Target {formatMm(photoManualPreviewWidth, 1)} ×{" "}
+                                  {formatMm(photoManualPreviewHeight, 1)} mm · Aspect{" "}
+                                  {photoManualPreviewAspect.toFixed(3)} · Output 300 DPI
+                                </span>
+                              }
+                            />
+                          </div>
+                        )}
+                      </div>
 
                       {uploadedMetadata && (
                         <div className="hidden lg:block">

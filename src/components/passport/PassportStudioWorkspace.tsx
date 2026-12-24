@@ -39,6 +39,7 @@ type Controller = ReturnType<typeof usePassportStudioController>;
 
 export function PassportStudioWorkspace(props: Controller) {
   const {
+    a6LayoutMode,
     activeApp,
     activeSheetPhotoId,
     activeToolHint,
@@ -69,8 +70,11 @@ export function PassportStudioWorkspace(props: Controller) {
     cropX,
     cropY,
     currentStep,
+    customSheetPresets,
     customSheetSize,
     customSize,
+    cutLineColor,
+    cutLineThicknessPx,
     edgeDefringe,
     edgeTrimPx,
     editingSheetPhotoId,
@@ -121,6 +125,7 @@ export function PassportStudioWorkspace(props: Controller) {
     lastFullCropRect,
     lastMagicClickPos,
     loadImageFile,
+    manualSheetAspectLocked,
     maskCanvasRef,
     maskRedoStack,
     maskUndoStack,
@@ -139,9 +144,11 @@ export function PassportStudioWorkspace(props: Controller) {
     runAutoProtectSubject,
     runAutoSegmentSubject,
     runCleanScanBorders,
+    safeCutMarginMm,
     scannerResumeRequest,
     segmentRequestIdRef,
     selectedSize,
+    setA6LayoutMode,
     setActiveApp,
     setAiError,
     setAiFallbackNotice,
@@ -165,7 +172,11 @@ export function PassportStudioWorkspace(props: Controller) {
     setCropX,
     setCropY,
     setCurrentStep,
+    setCustomPhotoPresets,
+    setCustomSheetPresets,
     setCustomSheetSize,
+    setCutLineColor,
+    setCutLineThicknessPx,
     setEdgeDefringe,
     setEdgeTrimPx,
     setEnhanceMode,
@@ -185,11 +196,13 @@ export function PassportStudioWorkspace(props: Controller) {
     setIsBgRemoved,
     setIsDragOverUpload,
     setLastFullCropRect,
+    setManualSheetAspectLocked,
     setMobileToolsOpen,
     setNameDateStrip,
     setOriginalUploadedImage,
     setPdfViewRequest,
     setPreviewMatte,
+    setSafeCutMarginMm,
     setSelectedSize,
     setSheetPhotos,
     setSheetSize,
@@ -584,6 +597,12 @@ export function PassportStudioWorkspace(props: Controller) {
                     borderColor={borderColor}
                     gapMm={gapMm}
                     showCuttingLines={showCuttingLines}
+                    a6LayoutMode={a6LayoutMode}
+                    safeCutMarginMm={safeCutMarginMm}
+                    cutLineColor={cutLineColor}
+                    cutLineThicknessPx={cutLineThicknessPx}
+                    customSheetPresets={customSheetPresets}
+                    manualSheetAspectLocked={manualSheetAspectLocked}
                     backgroundColor={backgroundColor}
                     onChangeBackgroundColor={setBackgroundColor}
                     bgAutoMode={bgAutoMode}
@@ -626,6 +645,18 @@ export function PassportStudioWorkspace(props: Controller) {
                       if (updates.gapMm !== undefined) setGapMm(updates.gapMm);
                       if (updates.showCuttingLines !== undefined) setShowCuttingLines(updates.showCuttingLines);
                       if (updates.customSheetSize) setCustomSheetSize(updates.customSheetSize);
+                      if (updates.a6LayoutMode !== undefined) setA6LayoutMode(updates.a6LayoutMode);
+                      if (updates.safeCutMarginMm !== undefined) setSafeCutMarginMm(updates.safeCutMarginMm);
+                      if (updates.cutLineColor !== undefined) setCutLineColor(updates.cutLineColor);
+                      if (updates.cutLineThicknessPx !== undefined) {
+                        setCutLineThicknessPx(updates.cutLineThicknessPx);
+                      }
+                      if (updates.customSheetPresets) {
+                        setCustomSheetPresets(updates.customSheetPresets);
+                      }
+                      if (updates.manualSheetAspectLocked !== undefined) {
+                        setManualSheetAspectLocked(updates.manualSheetAspectLocked);
+                      }
                     }}
                   />
                 </Suspense>
