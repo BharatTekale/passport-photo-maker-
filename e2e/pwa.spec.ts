@@ -104,3 +104,15 @@ test("shows prominent update banner immediately when server has a newer build", 
   await expect(banner).toContainText("New App Update Available");
   await expect(banner.getByRole("button", { name: "Update Now" })).toBeVisible();
 });
+
+test("shows PWA install button and opens install guide when clicked", async ({ page }) => {
+  await page.goto("/");
+  const installBtn = page.getByTestId("pwa-install-button").first();
+  await expect(installBtn).toBeVisible({ timeout: 10_000 });
+  await installBtn.click();
+
+  const dialog = page.getByRole("dialog", { name: /Install Offline Studio App/i });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Got it" }).click();
+  await expect(dialog).toBeHidden();
+});
