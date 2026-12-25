@@ -179,7 +179,7 @@ export function StudioHeader({
     <>
       {activeApp === "home" ? (
         <header className="sticky top-0 z-40 shrink-0 border-b border-slate-200/85 bg-white/95 backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-900/95">
-          <div className="mx-auto flex h-[58px] max-w-[1440px] items-center justify-between gap-6 px-4 sm:px-6">
+          <div className="flex h-[58px] w-full items-center justify-between gap-6 px-4 sm:px-6 lg:px-8">
             {/* Zone 1: Clean single-line brand wordmark */}
             <button
               type="button"
@@ -344,7 +344,7 @@ export function StudioHeader({
             const ActiveIcon = meta.icon;
 
             return (
-              <div className="mx-auto flex h-[50px] max-w-[1440px] flex-nowrap items-center justify-between gap-1 px-2 sm:h-[48px] sm:gap-2 sm:px-4 lg:gap-2.5">
+              <div className="flex h-[50px] w-full flex-nowrap items-center justify-between gap-1 px-2 sm:h-[48px] sm:gap-2 sm:px-4 lg:gap-2.5 lg:px-6">
                 <h1 className="sr-only">{meta.title}</h1>
                 {/* Left: Breadcrumb Back + Tool Switcher + Contextual Undo/Redo */}
                 <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-1.5">

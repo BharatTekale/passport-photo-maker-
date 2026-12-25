@@ -1067,7 +1067,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
 
           {/* ==================== 2. SPLIT PDF ==================== */}
           {activeTool === "split" && (
-            <div className="max-w-5xl mx-auto space-y-4">
+            <div className="w-full max-w-[1680px] mx-auto space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-zinc-800 pb-3">
                 <div>
                   <h2 className="text-base font-bold text-slate-900 dark:text-zinc-100">
@@ -1475,7 +1475,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
 
           {/* ==================== 4. IMAGES <-> PDF ==================== */}
           {activeTool === "convert" && (
-            <div className="max-w-5xl mx-auto space-y-4">
+            <div className="w-full max-w-[1680px] mx-auto space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-zinc-800 pb-3">
                 <div>
                   <h2 className="text-base font-bold text-slate-900 dark:text-zinc-100">
@@ -1885,7 +1885,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
 
           {/* ==================== 5. ORGANIZE / ROTATE / DELETE ==================== */}
           {activeTool === "organize" && (
-            <div className="max-w-5xl mx-auto space-y-4">
+            <div className="w-full max-w-[1680px] mx-auto space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-zinc-800 pb-3">
                 <div>
                   <h2 className="text-base font-bold text-slate-900 dark:text-zinc-100">

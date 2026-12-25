@@ -372,7 +372,7 @@ export default function App() {
       {/* Footer shown only outside active full-viewport studio workbenches */}
       {!isCompactStudioActive && (
         <footer className="mt-7 block border-t border-slate-200/70 bg-white py-4 pb-24 text-center text-[11px] font-medium text-slate-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 md:pb-4">
-          <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
+          <div className="w-full px-4 sm:px-6 lg:px-8">
             <p className="leading-relaxed">
               Sunil Xerox Studio • 100% Offline Privacy • All facial editing,
               background masking, and PDF signing are processed locally on your

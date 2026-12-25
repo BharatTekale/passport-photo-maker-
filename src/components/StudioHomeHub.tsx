@@ -710,7 +710,7 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
   }, []);
 
   return (
-    <div className="studio-enter mx-auto w-full max-w-[1400px] space-y-6 pb-2 sm:space-y-7">
+    <div className="studio-enter w-full space-y-6 pb-2 sm:space-y-7">
       {/* HERO: Studio Identity + Universal Photo / PDF Intake */}
       <section className="relative overflow-hidden rounded-3xl border border-slate-200/90 bg-gradient-to-br from-amber-50/75 via-white to-slate-50/90 dark:border-zinc-800 dark:from-zinc-900 dark:via-zinc-900 dark:to-amber-950/20">
         <div
