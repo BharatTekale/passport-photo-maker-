@@ -549,7 +549,7 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
       <div
         className={`${
           mobileToolsOpen ? "flex" : "hidden md:flex"
-        } order-2 md:order-1 max-h-[44dvh] md:max-h-none md:w-[270px] lg:w-[330px] xl:w-[370px] shrink-0 md:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex-col overflow-hidden`}
+        } order-2 md:order-1 max-h-[45dvh] md:max-h-none md:w-[280px] lg:w-[316px] xl:w-[348px] shrink-0 md:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex-col overflow-hidden`}
       >
         <div className="flex md:hidden items-center justify-between px-3 py-1.5 border-b border-slate-100 dark:border-zinc-800 bg-slate-50/90 dark:bg-zinc-950/60 shrink-0">
           <span className="text-[11px] font-bold text-slate-800 dark:text-zinc-100">

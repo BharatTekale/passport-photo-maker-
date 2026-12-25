@@ -1642,7 +1642,7 @@ export function PdfStudio({
               <label className="inline-flex min-h-[44px] w-full sm:w-auto sm:min-h-0 justify-center cursor-pointer items-center gap-2 rounded-xl bg-amber-700 px-5 py-2.5 sm:px-4 sm:py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-amber-800 focus-within:ring-2 focus-within:ring-amber-500">
                 <Upload className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                 <span>Upload PDF</span>
-                <input type="file" accept=".pdf" onChange={handlePdfUpload} className="hidden" />
+                <input type="file" accept=".pdf,application/pdf" onChange={handlePdfUpload} className="hidden" />
               </label>
             </div>
           ) : (
@@ -1660,7 +1660,7 @@ export function PdfStudio({
                 </div>
                 <label className="text-[11px] bg-white hover:bg-slate-100 dark:bg-zinc-900 dark:hover:bg-zinc-800 border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 py-1 px-2.5 rounded-lg cursor-pointer font-semibold transition-colors shrink-0">
                   <span>Replace</span>
-                  <input type="file" accept=".pdf" onChange={handlePdfUpload} className="hidden" />
+                  <input type="file" accept=".pdf,application/pdf" onChange={handlePdfUpload} className="hidden" />
                 </label>
               </div>
 
@@ -2154,7 +2154,7 @@ export function PdfStudio({
             <label className="inline-flex items-center gap-1.5 py-2 px-4 bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold rounded-xl cursor-pointer shadow-xs transition-colors">
               <Upload className="w-4 h-4" />
               <span>Upload PDF Document</span>
-              <input type="file" accept=".pdf" onChange={handlePdfUpload} className="hidden" />
+              <input type="file" accept=".pdf,application/pdf" onChange={handlePdfUpload} className="hidden" />
             </label>
           </div>
         ) : (

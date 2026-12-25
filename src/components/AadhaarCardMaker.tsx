@@ -2819,7 +2819,7 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
         </section>
 
         {/* COMPACT, CONTEXT-AWARE RIGHT INSPECTOR (Zero Duplication · Side-by-Side Live Cards) */}
-        <aside className="w-full max-h-[42dvh] md:max-h-none md:w-[316px] lg:w-[352px] xl:w-[388px] shrink-0 bg-white dark:bg-zinc-900 flex flex-col overflow-y-auto pb-safe">
+        <aside className="w-full max-h-[45dvh] md:max-h-none md:w-[280px] lg:w-[316px] xl:w-[348px] shrink-0 bg-white dark:bg-zinc-900 flex flex-col overflow-y-auto pb-safe">
           <div className="p-4 space-y-4">
             {exportError && (
               <div className="rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 px-3 py-2 text-xs text-red-700 dark:text-red-300">

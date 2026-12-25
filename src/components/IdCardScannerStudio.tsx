@@ -4948,8 +4948,8 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
             className={`${
               docPages.length === 0 || mobileToolsOpen ? "flex" : "hidden md:flex"
             } order-2 md:order-1 ${
-              docPages.length > 0 ? "max-h-[42dvh] md:max-h-none" : "flex-1 md:flex-none"
-            } md:w-[280px] lg:w-[340px] xl:w-[395px] shrink-0 md:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex-col overflow-hidden`}
+              docPages.length > 0 ? "max-h-[45dvh] md:max-h-none" : "flex-1 md:flex-none"
+            } md:w-[280px] lg:w-[316px] xl:w-[348px] shrink-0 md:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex-col overflow-hidden`}
           >
             {docPages.length > 0 && (
               <div className="flex md:hidden items-center justify-between px-3 py-1.5 border-b border-slate-100 dark:border-zinc-800 bg-slate-50/90 dark:bg-zinc-950/60 shrink-0">

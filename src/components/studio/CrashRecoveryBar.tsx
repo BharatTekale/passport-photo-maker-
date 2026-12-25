@@ -24,7 +24,7 @@ export function CrashRecoveryBar({
     <>
       <div className="shrink-0 border-b border-amber-200/80 bg-amber-50/95 px-2.5 py-1.5 dark:border-amber-900/50 dark:bg-amber-950/35 sm:px-5">
         <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-2 text-xs">
-          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto no-scrollbar">
+          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-0.5 sm:pb-0">
             <span className="hidden shrink-0 items-center gap-1.5 font-bold text-amber-900 dark:text-amber-200 sm:inline-flex">
               <History className="h-3.5 w-3.5 text-amber-600" />
               <span>Saved Session:</span>

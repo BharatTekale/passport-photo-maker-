@@ -559,39 +559,7 @@ export function PassportCanvasStage({
                     </button>
                   </div>
 
-                  {/* UNDO / REDO */}
-                  <div className="hidden sm:flex items-center gap-1 border-r border-slate-200 dark:border-zinc-800 pr-2">
-                    <button
-                      type="button"
-                      onClick={handlePassportUndo}
-                      disabled={!canPassportUndo}
-                      className={`w-7 h-7 flex items-center justify-center rounded-lg border transition-colors ${
-                        canPassportUndo
-                          ? "bg-white hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-zinc-800 cursor-pointer"
-                          : "bg-slate-50 dark:bg-zinc-950/30 text-slate-300 dark:text-zinc-700 border-slate-100 dark:border-zinc-800/50 cursor-not-allowed"
-                      }`}
-                      data-tip="Undo (Ctrl+Z)"
-                      data-tip-pos="top"
-                      aria-label="Undo"
-                    >
-                      <Undo className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handlePassportRedo}
-                      disabled={!canPassportRedo}
-                      className={`w-7 h-7 flex items-center justify-center rounded-lg border transition-colors ${
-                        canPassportRedo
-                          ? "bg-white hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-zinc-800 cursor-pointer"
-                          : "bg-slate-50 dark:bg-zinc-950/30 text-slate-300 dark:text-zinc-700 border-slate-100 dark:border-zinc-800/50 cursor-not-allowed"
-                      }`}
-                      data-tip="Redo (Ctrl+Y)"
-                      data-tip-pos="top"
-                      aria-label="Redo"
-                    >
-                      <Redo className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                  {/* Compare & Guides controls (Undo/Redo lives cleanly in the top Studio Header bar) */}
 
                   {/* PREVIEW MATTE QUICK TOGGLE (Step 2) */}
                   {currentStep === "bg-clothes" && (
@@ -640,7 +608,7 @@ export function PassportCanvasStage({
                     type="button"
                     aria-pressed={showArGuides}
                     onClick={() => setShowArGuides((prev) => !prev)}
-                    className={`w-7 h-7 flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+                    className={`h-10 w-10 sm:h-7 sm:w-7 flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${
                       showArGuides
                         ? "bg-amber-700 border-amber-700 text-white"
                         : "bg-white hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-zinc-800"

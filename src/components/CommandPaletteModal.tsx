@@ -102,8 +102,8 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     for (const job of recentJobs) {
       list.push({
         id: `reprint-${job.id}`,
-        label: `Reprint: ${job.title}`,
-        subtitle: `${formatReprintAgo(job.createdAt)} · ${formatReprintBytes(job.sizeBytes)} · ${job.filename}`,
+        label: `Print Again: ${job.title}`,
+        subtitle: `Opens print preview · ${formatReprintAgo(job.createdAt)} · ${formatReprintBytes(job.sizeBytes)}`,
         group: "Recent Reprints",
         keywords: `reprint print recent ${job.title} ${job.filename} ${job.category}`,
         icon: History,

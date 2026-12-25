@@ -277,6 +277,11 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
     abortControllerRef.current?.abort();
     const controller = new AbortController();
     abortControllerRef.current = controller;
+    let timedOut = false;
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 50_000);
 
     setIsLoading(true);
     setError(null);
@@ -351,7 +356,13 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
         );
       }
     } catch (err: any) {
-      if (err?.name === "AbortError") return;
+      if (err?.name === "AbortError") {
+        if (timedOut) {
+          setIsRecoverableAiError(true);
+          setError("AI request timed out after 50s. Please tap Retry or use offline Passport Studio tools.");
+        }
+        return;
+      }
       const errMsg = err?.message || "Network error while contacting server.";
       const classification = classifyAiFailure({ message: errMsg });
       setIsRecoverableAiError(classification.shouldFallback);
@@ -366,6 +377,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
           : errMsg
       );
     } finally {
+      window.clearTimeout(timeoutId);
       if (abortControllerRef.current === controller) {
         setIsLoading(false);
       }
@@ -441,7 +453,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
           !resultImage || mobileToolsOpen ? "flex" : "hidden md:flex"
         } order-2 md:order-1 ${
           resultImage ? "max-h-[46dvh] md:max-h-none" : "max-h-full md:flex-none"
-        } md:w-[265px] lg:w-[310px] xl:w-[350px] shrink-0 md:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex-col overflow-hidden`}
+        } md:w-[280px] lg:w-[316px] xl:w-[348px] shrink-0 md:h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex-col overflow-hidden`}
       >
         {resultImage && (
           <div className="flex md:hidden items-center justify-between px-3 py-1.5 border-b border-slate-100 dark:border-zinc-800 bg-slate-50/90 dark:bg-zinc-950/60 shrink-0">
@@ -624,7 +636,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   if (f) loadFile(f);

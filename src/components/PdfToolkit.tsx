@@ -234,8 +234,13 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
     clearFeedback();
     setMergedResult(null);
     const added: MergePdfInput[] = [];
+    const MAX_PDF_UPLOAD_BYTES = 50 * 1024 * 1024;
     for (const file of Array.from(fileList)) {
       if (!file.name.toLowerCase().endsWith(".pdf") && file.type !== "application/pdf") continue;
+      if (file.size > MAX_PDF_UPLOAD_BYTES) {
+        setErrorMsg(`"${file.name}" exceeds the 50 MB browser memory safety limit. Split or compress it first.`);
+        continue;
+      }
       const bytes = new Uint8Array(await file.arrayBuffer());
       try {
         const info = await inspectPdfBytes(bytes);
