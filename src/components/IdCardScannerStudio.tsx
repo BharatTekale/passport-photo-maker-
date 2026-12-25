@@ -3847,11 +3847,11 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                       Auto-Correct {autoCorrectCards ? "ON" : "OFF"}
                     </span>
                   </div>
-                  <span className="font-mono text-[10px] tabular-nums text-slate-500 dark:text-zinc-400">
+                  <span className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-zinc-400">
                     300 DPI · 1011×638
                   </span>
                 </div>
-                <p className="text-[10px] leading-snug text-slate-500 dark:text-zinc-400">
+                <p className="text-[11px] leading-snug text-slate-500 dark:text-zinc-400">
                   Perspective crop · shadow &amp; white-balance cleanup · adaptive sharpening
                 </p>
 

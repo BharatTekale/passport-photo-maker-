@@ -2487,8 +2487,9 @@ export function PdfStudio({
                       {/* Control buttons */}
                       <div className={`absolute -top-8 left-1/2 -translate-x-1/2 ${
                         selectedTextId === annot.id ? "flex" : "hidden group-hover:flex"
-                      } items-center gap-1.5 bg-white dark:bg-zinc-950 px-2 py-1 rounded-lg border border-gray-200 dark:border-zinc-850 shadow-lg z-30`}>
+                      } items-center gap-1.5 bg-white dark:bg-zinc-950 px-2 py-1 rounded-lg border border-gray-200 dark:border-zinc-800 shadow-lg z-30`}>
                         <button
+                          type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             toggleTextEditing(annot.id, true);
@@ -2499,6 +2500,7 @@ export function PdfStudio({
                         </button>
                         <span className="text-gray-300 text-[11px]">|</span>
                         <button
+                          type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             deleteTextAnnotation(annot.id);

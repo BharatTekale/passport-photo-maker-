@@ -2229,7 +2229,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                   <span
                     data-testid="a6-compact-unsupported-reason"
                     role="status"
-                    className="max-w-[260px] rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-[10px] font-semibold leading-snug text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                    className="max-w-[260px] rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-semibold leading-snug text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
                   >
                     {a6CompactSupport.reason}
                   </span>
@@ -2554,7 +2554,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                       className="w-full accent-amber-700 cursor-pointer disabled:opacity-50"
                     />
                     <div className="space-y-0.5">
-                      <p className="text-[10px] leading-snug text-slate-500 dark:text-zinc-400">
+                      <p className="text-[11px] leading-snug text-slate-500 dark:text-zinc-400">
                         Cut lines sit {formatMm(effectiveSafeCutMarginMm, 2)} mm outside the image
                         border ·{" "}
                         <span
@@ -2570,7 +2570,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                           id="sheet-safe-cut-margin-error"
                           role="alert"
                           data-testid="safe-cut-margin-error"
-                          className="text-[10px] font-semibold leading-snug text-red-600 dark:text-red-400"
+                          className="text-[11px] font-semibold leading-snug text-red-600 dark:text-red-400"
                         >
                           {safeMarginError}
                         </p>
@@ -2579,7 +2579,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                         <p
                           data-testid="safe-cut-margin-unsupported"
                           role="alert"
-                          className="text-[10px] font-semibold leading-snug text-red-600 dark:text-red-400"
+                          className="text-[11px] font-semibold leading-snug text-red-600 dark:text-red-400"
                         >
                           {safeCutMarginLimits.reason}
                         </p>
@@ -2936,7 +2936,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
           </div>
 
           {/* Cutting guide + live geometry warnings (never silent) */}
-          <div className="shrink-0 px-4 pb-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] leading-snug">
+          <div className="shrink-0 px-4 pb-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-snug">
             {showCuttingLines ? (
               <span
                 data-testid="cut-line-guide"

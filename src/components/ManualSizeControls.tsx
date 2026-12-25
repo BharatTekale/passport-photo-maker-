@@ -224,7 +224,7 @@ export const ManualSizeControls: React.FC<ManualSizeControlsProps> = ({
           <span className="text-[11px] font-extrabold uppercase tracking-wide text-slate-700 dark:text-zinc-200">
             Manual Size
           </span>
-          <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500 dark:bg-zinc-800 dark:text-zinc-400">
+          <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-bold text-slate-500 dark:bg-zinc-800 dark:text-zinc-400">
             {kind === "photo" ? "Photo" : "Paper"} Width × Height mm
           </span>
         </div>
@@ -328,7 +328,7 @@ export const ManualSizeControls: React.FC<ManualSizeControlsProps> = ({
                   : "border-slate-200 focus:border-amber-500 focus:ring-amber-500 dark:border-zinc-700"
               }`}
             />
-            <span className="text-[10px] font-mono text-slate-400">mm</span>
+            <span className="text-[11px] font-mono text-slate-400">mm</span>
           </div>
         </div>
       </div>
