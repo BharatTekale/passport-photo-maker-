@@ -348,6 +348,8 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
                 <button
                   type="button"
                   onClick={() => setGuideMode("passport")}
+                  aria-label="Passport face guide"
+                  aria-pressed={guideMode === "passport"}
                   title="Passport Face Guide"
                   className={`px-2 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
                     guideMode === "passport"
@@ -361,6 +363,8 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
                 <button
                   type="button"
                   onClick={() => setGuideMode("id-card")}
+                  aria-label="CR80 ID card frame"
+                  aria-pressed={guideMode === "id-card"}
                   title="CR80 ID Card Frame"
                   className={`px-2 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
                     guideMode === "id-card"
@@ -374,6 +378,8 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
                 <button
                   type="button"
                   onClick={() => setGuideMode("none")}
+                  aria-label="Hide framing guide"
+                  aria-pressed={guideMode === "none"}
                   title="Hide framing guide"
                   className={`px-2 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
                     guideMode === "none"
@@ -521,6 +527,8 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsMirrored((prev) => !prev)}
+                  aria-label="Toggle horizontal mirror"
+                  aria-pressed={isMirrored}
                   title="Toggle horizontal mirror"
                   className={`p-2 sm:p-2.5 rounded-xl border transition-colors flex items-center gap-1 text-xs font-semibold cursor-pointer ${
                     isMirrored
@@ -535,6 +543,8 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
                   <button
                     type="button"
                     onClick={handleToggleTorch}
+                    aria-label="Toggle camera flash or torch"
+                    aria-pressed={torchOn}
                     title="Toggle camera flash/torch"
                     className={`p-2 sm:p-2.5 rounded-xl border transition-colors flex items-center gap-1 text-xs font-semibold cursor-pointer ${
                       torchOn
@@ -549,6 +559,7 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
                   <button
                     type="button"
                     onClick={handleSwitchCamera}
+                    aria-label="Switch front or rear camera"
                     title="Switch front/rear camera"
                     className="p-2 sm:p-2.5 rounded-xl border border-zinc-700 text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors flex items-center gap-1 text-xs font-semibold cursor-pointer"
                   >

@@ -103,6 +103,7 @@ export function AdjustControlsPanel({
                             type="button"
                             onClick={() => setAiError(null)}
                             className="absolute top-1.5 right-1.5 p-0.5 rounded hover:bg-red-100 dark:hover:bg-red-900/40 cursor-pointer"
+                            aria-label="Dismiss error"
                             title="Dismiss"
                           >
                             <X className="w-3 h-3" />
@@ -135,6 +136,7 @@ export function AdjustControlsPanel({
                           <div className="grid grid-cols-2 gap-1.5">
                             <input
                               type="text"
+                              aria-label="Candidate name"
                               placeholder="CANDIDATE NAME"
                               value={nameDateStrip.name}
                               onChange={(e) =>
@@ -144,6 +146,7 @@ export function AdjustControlsPanel({
                             />
                             <input
                               type="text"
+                              aria-label="Date of photo (DD-MM-YYYY)"
                               placeholder="DD-MM-YYYY"
                               value={nameDateStrip.date}
                               onChange={(e) =>

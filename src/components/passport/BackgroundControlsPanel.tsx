@@ -290,6 +290,7 @@ export function BackgroundControlsPanel({
                               </span>
                               <button
                                 type="button"
+                                aria-label="Close color palette"
                                 onClick={() => setBgColorDropdownOpen(false)}
                                 className="p-0.5 rounded hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 cursor-pointer"
                               >
@@ -784,6 +785,7 @@ export function BackgroundControlsPanel({
                             type="button"
                             onClick={() => setAiError(null)}
                             className="absolute top-1.5 right-1.5 p-0.5 rounded hover:bg-red-100 dark:hover:bg-red-900/40 cursor-pointer"
+                            aria-label="Dismiss error"
                             title="Dismiss"
                           >
                             <X className="w-3 h-3" />

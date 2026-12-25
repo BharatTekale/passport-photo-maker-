@@ -208,6 +208,7 @@ export function PassportCanvasStage({
                       <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800">
                         <button
                           type="button"
+                          aria-pressed={cropViewMode === "mouse-crop"}
                           onClick={() => setCropViewMode("mouse-crop")}
                           className={`px-2 py-0.5 rounded-md text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
                             cropViewMode === "mouse-crop"
@@ -220,6 +221,7 @@ export function PassportCanvasStage({
                         </button>
                         <button
                           type="button"
+                          aria-pressed={cropViewMode === "passport-frame"}
                           onClick={() => setCropViewMode("passport-frame")}
                           className={`px-2 py-0.5 rounded-md text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
                             cropViewMode === "passport-frame"
@@ -614,6 +616,7 @@ export function PassportCanvasStage({
                   {originalUploadedImage && (
                     <button
                       type="button"
+                      aria-pressed={showBeforeAfter}
                       onClick={() => {
                         const next = !showBeforeAfter;
                         setShowBeforeAfter(next);
@@ -635,6 +638,7 @@ export function PassportCanvasStage({
                   {/* GUIDELINES TOGGLE */}
                   <button
                     type="button"
+                    aria-pressed={showArGuides}
                     onClick={() => setShowArGuides((prev) => !prev)}
                     className={`w-7 h-7 flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${
                       showArGuides

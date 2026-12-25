@@ -872,11 +872,47 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
     };
   }, []);
 
-  // Keyboard: Enter adds, Escape cancels.
+  // Focus trap + focus restore on close + capture-phase Escape/Enter handling.
+  useEffect(() => {
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    dialogRef.current?.focus({ preventScroll: true });
+    return () => {
+      try {
+        previouslyFocused?.focus({ preventScroll: true });
+      } catch {
+        // ignore if trigger unmounted
+      }
+    };
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Tab" && dialogRef.current) {
+        const focusables = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(
+            'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+        if (focusables.length === 0) {
+          e.preventDefault();
+          dialogRef.current.focus();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        if (e.shiftKey && (active === first || !dialogRef.current.contains(active))) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && (active === last || !dialogRef.current.contains(active))) {
+          e.preventDefault();
+          first.focus();
+        }
+        return;
+      }
       if (e.key === "Escape") {
         e.preventDefault();
+        e.stopPropagation();
         onCancel();
       } else if (e.key === "Enter" && !e.repeat) {
         // Let any focused form control inside the dialog keep its own Enter
@@ -893,8 +929,8 @@ export const AddPhotoQuickCropModal: React.FC<AddPhotoQuickCropModalProps> = ({
         void handleAdd();
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [handleAdd, onCancel]);
 
   const canvasCursor = preparing

@@ -414,7 +414,7 @@ export function QuickReadySidebar({
           type="button"
           onClick={onOneClickPrintPreview}
           disabled={isAiLoading}
-          className="flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-amber-700 px-3 py-2.5 text-[13px] font-bold text-white shadow-xs transition-all hover:bg-amber-800 active:scale-[0.99] disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:focus-within:ring-offset-zinc-900"
+          className="flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-amber-700 px-3 py-2.5 text-[13px] font-bold text-white shadow-xs transition-all hover:bg-amber-800 active:scale-[0.99] disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-900"
         >
           {isAiLoading && <Loader2 className="h-4 w-4 animate-spin" />}
           <span>

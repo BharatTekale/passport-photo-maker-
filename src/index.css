@@ -255,7 +255,7 @@
   filter: drop-shadow(0 0 6px rgba(0, 255, 102, 0.6))
     drop-shadow(0 0 14px rgba(74, 222, 128, 0.35));
   mix-blend-mode: screen;
-  animation: xerox-text-exposure 4.4s linear infinite;
+  animation: xerox-text-exposure 4.4s linear 1 forwards;
   will-change: background-position, opacity;
 }
 
@@ -305,7 +305,7 @@
   inset: 0;
   width: 100%;
   height: 100%;
-  animation: xerox-scan-beam 4.4s linear infinite;
+  animation: xerox-scan-beam 4.4s linear 1 forwards;
   will-change: transform, opacity;
 }
 
@@ -411,7 +411,7 @@
   width: 100%;
   height: 100%;
   pointer-events: none;
-  animation: xerox-scan-beam 4.4s linear infinite;
+  animation: xerox-scan-beam 4.4s linear 1 forwards;
   will-change: transform, opacity;
 }
 
@@ -456,6 +456,14 @@
   .xerox-beam-track,
   .xerox-rail-head {
     display: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }
 
@@ -529,15 +537,7 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
-}
+/* Merged into single prefers-reduced-motion block above */
 
 @media print {
   @page {

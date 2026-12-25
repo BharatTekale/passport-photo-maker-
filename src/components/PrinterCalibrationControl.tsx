@@ -36,8 +36,17 @@ export const PrinterCalibrationControl: React.FC<PrinterCalibrationControlProps>
         setOpen(false);
       }
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+      }
+    };
     document.addEventListener("pointerdown", onOutside);
-    return () => document.removeEventListener("pointerdown", onOutside);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onOutside);
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [open]);
 
   const hasOffset =
@@ -52,6 +61,8 @@ export const PrinterCalibrationControl: React.FC<PrinterCalibrationControlProps>
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-haspopup="dialog"
         title="Printer X/Y Millimeter Calibration Offset (fixes tray & margin shift)"
         className={`rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
           compact ? "px-2 py-1" : "px-2.5 py-1.5"
@@ -128,6 +139,7 @@ export const PrinterCalibrationControl: React.FC<PrinterCalibrationControlProps>
               </button>
               <input
                 type="range"
+                aria-label="X shift in millimeters"
                 min={-5}
                 max={5}
                 step={0.2}
@@ -165,6 +177,7 @@ export const PrinterCalibrationControl: React.FC<PrinterCalibrationControlProps>
               </button>
               <input
                 type="range"
+                aria-label="Y shift in millimeters"
                 min={-5}
                 max={5}
                 step={0.2}
@@ -202,6 +215,7 @@ export const PrinterCalibrationControl: React.FC<PrinterCalibrationControlProps>
               </button>
               <input
                 type="range"
+                aria-label="Fine print scale percentage"
                 min={96}
                 max={104}
                 step={0.2}

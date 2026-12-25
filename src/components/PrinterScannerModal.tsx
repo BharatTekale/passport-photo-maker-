@@ -460,11 +460,15 @@ export const PrinterScannerModal: React.FC<PrinterScannerModalProps> = ({
                 <div className="space-y-3">
                   {/* Scanner Device Selector */}
                   <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-slate-700 dark:text-zinc-300 block">
+                    <label
+                      htmlFor="printer-scanner-device-select"
+                      className="text-[11px] font-bold text-slate-700 dark:text-zinc-300 block"
+                    >
                       Connected Printer Scanner
                     </label>
                     {scanners.length > 0 ? (
                       <select
+                        id="printer-scanner-device-select"
                         value={selectedDeviceId}
                         onChange={(e) => setSelectedDeviceId(e.target.value)}
                         className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-semibold text-slate-900 dark:text-zinc-100"
@@ -632,8 +636,14 @@ export const PrinterScannerModal: React.FC<PrinterScannerModalProps> = ({
 
                   {/* Custom Bridge URL */}
                   <div className="pt-2 border-t border-slate-200/80 dark:border-zinc-800 flex items-center gap-2 text-[11px]">
-                    <span className="text-slate-500 dark:text-zinc-400 shrink-0">Bridge URL:</span>
+                    <label
+                      htmlFor="printer-scanner-bridge-url"
+                      className="text-slate-500 dark:text-zinc-400 shrink-0"
+                    >
+                      Bridge URL:
+                    </label>
                     <input
+                      id="printer-scanner-bridge-url"
                       type="text"
                       value={bridgeUrl}
                       onChange={(e) => setBridgeUrl(e.target.value)}
@@ -735,10 +745,14 @@ export const PrinterScannerModal: React.FC<PrinterScannerModalProps> = ({
               </div>
 
               <div className="space-y-1">
-                <label className="text-[11px] font-bold text-slate-700 dark:text-zinc-300 block">
+                <label
+                  htmlFor="printer-scanner-wifi-ip"
+                  className="text-[11px] font-bold text-slate-700 dark:text-zinc-300 block"
+                >
                   Wi-Fi Printer IP Address
                 </label>
                 <input
+                  id="printer-scanner-wifi-ip"
                   type="text"
                   value={wifiPrinterIp}
                   onChange={(e) => setWifiPrinterIp(e.target.value)}

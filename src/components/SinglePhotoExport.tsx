@@ -679,42 +679,47 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
 
                 <div className="grid grid-cols-3 gap-1.5">
                   <div>
-                    <label className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 block mb-0.5">
+                    <label htmlFor="single-export-width" className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 block mb-0.5">
                       Width (px)
                     </label>
                     <input
+                      id="single-export-width"
                       type="number"
                       min={100}
                       max={2000}
                       value={customWidth}
                       onChange={(e) => {
                         setSelectedPresetId("custom");
-                        setCustomWidth(Number(e.target.value));
+                        const parsed = parseInt(e.target.value, 10);
+                        if (Number.isFinite(parsed) && parsed > 0) setCustomWidth(parsed);
                       }}
                       className="w-full px-2 py-1.5 text-xs font-mono tabular-nums rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 text-slate-900 dark:text-zinc-100"
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 block mb-0.5">
+                    <label htmlFor="single-export-height" className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 block mb-0.5">
                       Height (px)
                     </label>
                     <input
+                      id="single-export-height"
                       type="number"
                       min={100}
                       max={2000}
                       value={customHeight}
                       onChange={(e) => {
                         setSelectedPresetId("custom");
-                        setCustomHeight(Number(e.target.value));
+                        const parsed = parseInt(e.target.value, 10);
+                        if (Number.isFinite(parsed) && parsed > 0) setCustomHeight(parsed);
                       }}
                       className="w-full px-2 py-1.5 text-xs font-mono tabular-nums rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 text-slate-900 dark:text-zinc-100"
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 block mb-0.5">
+                    <label htmlFor="single-export-format" className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 block mb-0.5">
                       Format
                     </label>
                     <select
+                      id="single-export-format"
                       value={format}
                       onChange={(e) => setFormat(e.target.value as "image/jpeg" | "image/png")}
                       className="w-full px-2 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 text-slate-900 dark:text-zinc-100"
@@ -735,6 +740,7 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
                     </div>
                     <input
                       type="range"
+                      aria-label="Maximum file size in KB"
                       min={15}
                       max={300}
                       step={5}
@@ -805,24 +811,32 @@ export const SinglePhotoExport: React.FC<SinglePhotoExportProps> = ({
 
                 <div className="grid grid-cols-3 gap-1.5">
                   <div>
-                    <label className="text-[11px] text-slate-500 block mb-0.5">Width (px)</label>
+                    <label htmlFor="single-export-sig-width" className="text-[11px] text-slate-500 block mb-0.5">Width (px)</label>
                     <input
+                      id="single-export-sig-width"
                       type="number"
                       min={80}
                       max={1200}
                       value={sigWidth}
-                      onChange={(e) => setSigWidth(Number(e.target.value))}
+                      onChange={(e) => {
+                        const parsed = parseInt(e.target.value, 10);
+                        if (Number.isFinite(parsed) && parsed > 0) setSigWidth(parsed);
+                      }}
                       className="w-full px-2 py-1.5 text-xs font-mono tabular-nums rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950"
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] text-slate-500 block mb-0.5">Height (px)</label>
+                    <label htmlFor="single-export-sig-height" className="text-[11px] text-slate-500 block mb-0.5">Height (px)</label>
                     <input
+                      id="single-export-sig-height"
                       type="number"
                       min={40}
                       max={600}
                       value={sigHeight}
-                      onChange={(e) => setSigHeight(Number(e.target.value))}
+                      onChange={(e) => {
+                        const parsed = parseInt(e.target.value, 10);
+                        if (Number.isFinite(parsed) && parsed > 0) setSigHeight(parsed);
+                      }}
                       className="w-full px-2 py-1.5 text-xs font-mono tabular-nums rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950"
                     />
                   </div>

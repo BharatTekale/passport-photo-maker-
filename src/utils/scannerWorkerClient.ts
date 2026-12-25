@@ -108,6 +108,18 @@ export async function warpDocumentAsync(
     const outBuffer = await new Promise<ArrayBuffer>((resolve, reject) => {
       const timer = globalThis.setTimeout(() => {
         if (pending.delete(id)) {
+          if (sharedWorker === worker) {
+            try {
+              sharedWorker.terminate();
+            } catch {
+              // ignore termination errors
+            }
+            sharedWorker = null;
+          }
+          for (const [, p] of pending) {
+            p.reject(new Error("Scanner worker reset after timeout"));
+          }
+          pending.clear();
           reject(new Error("Scanner worker timed out"));
         }
       }, 15_000);

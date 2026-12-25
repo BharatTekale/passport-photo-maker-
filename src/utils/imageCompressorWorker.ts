@@ -264,11 +264,28 @@ self.onmessage = async (event: MessageEvent<WorkerCompressRequest>) => {
     } | null = null;
 
     const considerBest = (candidate: NonNullable<typeof bestResult>) => {
-      if (
-        !bestResult ||
-        (candidate.fits && !bestResult.fits) ||
-        (candidate.fits === bestResult.fits && candidate.blob.size < bestResult.blob.size)
-      ) {
+      if (!bestResult || (candidate.fits && !bestResult.fits)) {
+        bestResult = candidate;
+        return;
+      }
+      if (candidate.fits && bestResult.fits) {
+        // Both fit under the target KB budget: maximize visual fidelity
+        // (quality / palette richness first, then pixel area, then size closer to ceiling).
+        const candRichness = candidate.colors ?? candidate.quality;
+        const bestRichness = bestResult.colors ?? bestResult.quality;
+        const candArea = candidate.width * candidate.height;
+        const bestArea = bestResult.width * bestResult.height;
+        if (
+          candRichness > bestRichness ||
+          (candRichness === bestRichness && candArea > bestArea) ||
+          (candRichness === bestRichness && candArea === bestArea && candidate.blob.size > bestResult.blob.size)
+        ) {
+          bestResult = candidate;
+        }
+        return;
+      }
+      // Neither fits yet: keep whichever gets closest to the target ceiling.
+      if (!candidate.fits && !bestResult.fits && candidate.blob.size < bestResult.blob.size) {
         bestResult = candidate;
       }
     };

@@ -188,7 +188,7 @@ export const QuickReprintPopover: React.FC<QuickReprintPopoverProps> = ({
           role="dialog"
           aria-label="Quick Reprint Queue"
           tabIndex={-1}
-          className="absolute right-0 top-full mt-2 z-50 w-80 sm:w-96 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 rounded-xl shadow-2xl overflow-hidden text-xs outline-none"
+          className="fixed inset-x-3 top-14 z-50 w-auto max-w-[calc(100vw-24px)] sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 rounded-xl shadow-2xl overflow-hidden text-xs outline-none"
         >
           <div className="px-3.5 py-2.5 border-b border-slate-100 dark:border-zinc-800 flex items-center justify-between gap-2 bg-slate-50/70 dark:bg-zinc-950/60">
             <div>
@@ -257,7 +257,15 @@ export const QuickReprintPopover: React.FC<QuickReprintPopoverProps> = ({
                       title={`Download ${job.filename}`}
                     >
                       <Download className="w-3 h-3" aria-hidden="true" />
-                      <span>PDF</span>
+                      <span>
+                        {job.mimeType === "application/pdf" || /\.pdf$/i.test(job.filename)
+                          ? "PDF"
+                          : job.mimeType === "image/png" || /\.png$/i.test(job.filename)
+                          ? "PNG"
+                          : job.mimeType === "image/jpeg" || /\.jpe?g$/i.test(job.filename)
+                          ? "JPG"
+                          : "Save"}
+                      </span>
                     </button>
                     <button
                       type="button"

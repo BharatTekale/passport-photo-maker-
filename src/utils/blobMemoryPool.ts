@@ -64,7 +64,13 @@ export async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
   const mime = meta.split(";")[0]?.trim() || "image/jpeg";
 
   if (!isBase64) {
-    const decoded = decodeURIComponent(body);
+    let decoded = body;
+    try {
+      decoded = decodeURIComponent(body);
+    } catch {
+      // Fallback for unescaped '%' sequences (e.g. inline SVG width="100%")
+      decoded = body;
+    }
     return new Blob([decoded], { type: mime });
   }
 

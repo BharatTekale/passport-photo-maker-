@@ -134,12 +134,14 @@ export const FilterControls: React.FC<FilterControlsProps> = ({ filters, onChang
               type="button"
               onClick={() => handleSliderChange("brightness", Math.max(50, filters.brightness - 5))}
               className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
+              aria-label="Decrease Brightness"
               title="Decrease Brightness"
             >
               <Minus className="w-3 h-3" />
             </button>
             <input
               type="range"
+              aria-label="Brightness"
               min="50"
               max="180"
               value={filters.brightness}
@@ -150,6 +152,7 @@ export const FilterControls: React.FC<FilterControlsProps> = ({ filters, onChang
               type="button"
               onClick={() => handleSliderChange("brightness", Math.min(180, filters.brightness + 5))}
               className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
+              aria-label="Increase Brightness"
               title="Increase Brightness"
             >
               <Plus className="w-3 h-3" />
@@ -172,12 +175,14 @@ export const FilterControls: React.FC<FilterControlsProps> = ({ filters, onChang
               type="button"
               onClick={() => handleSliderChange("contrast", Math.max(50, filters.contrast - 5))}
               className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
+              aria-label="Decrease Contrast"
               title="Decrease Contrast"
             >
               <Minus className="w-3 h-3" />
             </button>
             <input
               type="range"
+              aria-label="Contrast"
               min="50"
               max="180"
               value={filters.contrast}
@@ -188,6 +193,7 @@ export const FilterControls: React.FC<FilterControlsProps> = ({ filters, onChang
               type="button"
               onClick={() => handleSliderChange("contrast", Math.min(180, filters.contrast + 5))}
               className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
+              aria-label="Increase Contrast"
               title="Increase Contrast"
             >
               <Plus className="w-3 h-3" />
@@ -210,12 +216,14 @@ export const FilterControls: React.FC<FilterControlsProps> = ({ filters, onChang
               type="button"
               onClick={() => handleSliderChange("saturation", Math.max(0, filters.saturation - 5))}
               className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
+              aria-label="Decrease Saturation"
               title="Decrease Saturation"
             >
               <Minus className="w-3 h-3" />
             </button>
             <input
               type="range"
+              aria-label="Saturation"
               min="0"
               max="200"
               value={filters.saturation}
@@ -226,6 +234,7 @@ export const FilterControls: React.FC<FilterControlsProps> = ({ filters, onChang
               type="button"
               onClick={() => handleSliderChange("saturation", Math.min(200, filters.saturation + 5))}
               className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
+              aria-label="Increase Saturation"
               title="Increase Saturation"
             >
               <Plus className="w-3 h-3" />
@@ -248,12 +257,14 @@ export const FilterControls: React.FC<FilterControlsProps> = ({ filters, onChang
               type="button"
               onClick={() => handleSliderChange("warmth", Math.max(-50, filters.warmth - 2))}
               className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
+              aria-label="Decrease Warmth"
               title="Decrease Warmth"
             >
               <Minus className="w-3 h-3" />
             </button>
             <input
               type="range"
+              aria-label="Warmth"
               min="-50"
               max="50"
               value={filters.warmth}
@@ -264,6 +275,7 @@ export const FilterControls: React.FC<FilterControlsProps> = ({ filters, onChang
               type="button"
               onClick={() => handleSliderChange("warmth", Math.min(50, filters.warmth + 2))}
               className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
+              aria-label="Increase Warmth"
               title="Increase Warmth"
             >
               <Plus className="w-3 h-3" />

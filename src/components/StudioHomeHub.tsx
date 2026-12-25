@@ -44,6 +44,7 @@ import {
   printReprintJob,
 } from "../utils/reprintActions";
 import { renderPdfFirstPageThumbnail } from "../utils/pdfThumbnail";
+import { triggerFileDownload } from "../utils/shareOutput";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 
 import passportCardImg from "../assets/images/card_passport_photo_1795577076785.webp";
@@ -304,12 +305,7 @@ function recentJobCategoryLabel(job: LocalReprintJob): string {
 }
 
 function downloadReprintJob(job: LocalReprintJob): void {
-  const url = URL.createObjectURL(job.blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = job.filename;
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+  triggerFileDownload(job.blob, job.filename);
 }
 
 const RecentJobCard: React.FC<{
@@ -730,13 +726,13 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
 
             <h1 className="mt-2 sm:mt-2.5 w-full max-w-[700px]">
               <span className="xerox-brand-stage">
-                <span className="xerox-brand-base block text-[32px] font-black uppercase leading-[1.06] tracking-[0.04em] sm:whitespace-nowrap sm:text-[26px] sm:tracking-[0.02em] md:text-[31px] lg:text-[26px] xl:text-[32px] 2xl:text-[34px]">
+                <span className="xerox-brand-base block text-[clamp(1.55rem,1.4vw+1rem,2.15rem)] font-black uppercase leading-[1.06] tracking-[0.03em] sm:whitespace-nowrap">
                   SUNIL XEROX
                   <span className="hidden sm:inline"> &amp; STATIONERY</span>
                 </span>
                 <span
                   aria-hidden="true"
-                  className="xerox-brand-exposure block text-[32px] font-black uppercase leading-[1.06] tracking-[0.04em] sm:whitespace-nowrap sm:text-[26px] sm:tracking-[0.02em] md:text-[31px] lg:text-[26px] xl:text-[32px] 2xl:text-[34px]"
+                  className="xerox-brand-exposure block text-[clamp(1.55rem,1.4vw+1rem,2.15rem)] font-black uppercase leading-[1.06] tracking-[0.03em] sm:whitespace-nowrap"
                 >
                   SUNIL XEROX
                   <span className="hidden sm:inline"> &amp; STATIONERY</span>

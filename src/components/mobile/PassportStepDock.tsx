@@ -45,7 +45,7 @@ export function PassportStepDock({
               }
               onSelectStep("crop");
             }}
-            className={`flex flex-col items-center justify-center py-1.5 rounded-lg transition-colors cursor-pointer ${
+            className={`flex min-h-[44px] flex-col items-center justify-center py-2 rounded-lg transition-colors cursor-pointer ${
               step.active
                 ? "text-amber-700 dark:text-amber-400 bg-amber-50/90 dark:bg-amber-950/40"
                 : "text-slate-500 dark:text-zinc-400"
@@ -61,7 +61,7 @@ export function PassportStepDock({
         type="button"
         aria-expanded={mobileToolsOpen}
         onClick={onToggleTools}
-        className={`flex flex-col items-center justify-center py-1.5 rounded-lg transition-colors cursor-pointer ${
+        className={`flex min-h-[44px] flex-col items-center justify-center py-2 rounded-lg transition-colors cursor-pointer ${
           mobileToolsOpen
             ? "bg-amber-700 text-white"
             : "text-slate-600 dark:text-zinc-300 bg-slate-100/80 dark:bg-zinc-800/80"

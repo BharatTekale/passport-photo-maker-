@@ -139,7 +139,11 @@ export function usePrinterCalibration() {
     const trimmed = name.trim();
     if (!trimmed) return;
     const cur = loadCalibrationState();
-    const id = `printer-${Date.now().toString(36)}`;
+    const randSuffix =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID().slice(0, 8)
+        : Math.random().toString(36).slice(2, 10);
+    const id = `printer-${Date.now().toString(36)}-${randSuffix}`;
     const nextProfiles = [
       ...cur.profiles,
       { id, name: trimmed.slice(0, 36), offsetXmm: 0, offsetYmm: 0, scalePct: 100 },

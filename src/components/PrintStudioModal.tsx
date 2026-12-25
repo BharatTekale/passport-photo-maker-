@@ -107,6 +107,7 @@ export interface PrintBrowserFallbackOptions {
   orientation: "portrait" | "landscape";
   paperTypePreset: PaperTypePresetKey;
   driverMediaType: string;
+  paperSource?: string;
   printerProfileId: ShopPrinterProfileId;
   printerName: string;
   printQuality: PrintQualityPresetKey;
@@ -926,6 +927,7 @@ export const PrintStudioModal: React.FC<PrintStudioModalProps> = ({
     orientation: localOrientation,
     paperTypePreset,
     driverMediaType,
+    paperSource,
     printerProfileId: activePrinterProfile.id,
     printerName: bridgeConnected && selectedPrinter ? selectedPrinter.name : activePrinterProfile.name,
     printQuality,

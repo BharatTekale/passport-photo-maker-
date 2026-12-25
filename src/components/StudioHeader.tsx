@@ -1,4 +1,4 @@
-import { useState, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import {
   ArrowLeft,
   Check,
@@ -115,6 +115,30 @@ export function StudioHeader({
   setShowToolSwitcherMenu,
 }: StudioHeaderProps) {
   const [showManualPhotoSize, setShowManualPhotoSize] = useState(false);
+  const manualSizePopoverRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!showManualPhotoSize) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (
+        manualSizePopoverRef.current &&
+        !manualSizePopoverRef.current.contains(e.target as Node)
+      ) {
+        setShowManualPhotoSize(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShowManualPhotoSize(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [showManualPhotoSize]);
   const customPhotoSizeEntry = PASSPORT_SIZES.find((sz) => sz.id === "custom");
   const photoManualWidthMm =
     selectedSize.id === "custom" ? customSize.widthMm : selectedSize.widthMm;
@@ -179,7 +203,7 @@ export function StudioHeader({
     <>
       {activeApp === "home" ? (
         <header className="sticky top-0 z-40 shrink-0 border-b border-slate-200/85 bg-white/95 backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-900/95">
-          <div className="flex h-[58px] w-full items-center justify-between gap-6 px-4 sm:px-6 lg:px-8">
+          <div className="flex h-[52px] w-full items-center justify-between gap-6 px-4 sm:px-6 lg:px-8">
             {/* Zone 1: Clean single-line brand wordmark */}
             <button
               type="button"
@@ -344,7 +368,7 @@ export function StudioHeader({
             const ActiveIcon = meta.icon;
 
             return (
-              <div className="flex h-[50px] w-full flex-nowrap items-center justify-between gap-1 px-2 sm:h-[48px] sm:gap-2 sm:px-4 lg:gap-2.5 lg:px-6">
+              <div className="flex h-[52px] w-full flex-nowrap items-center justify-between gap-1 px-2 sm:gap-2 sm:px-4 lg:gap-2.5 lg:px-6">
                 <h1 className="sr-only">{meta.title}</h1>
                 {/* Left: Breadcrumb Back + Tool Switcher + Contextual Undo/Redo */}
                 <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-1.5">
@@ -550,7 +574,7 @@ export function StudioHeader({
                 <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
                   {isPassportEditorActive && (
                     <>
-                      <div className="relative flex items-center gap-1">
+                      <div ref={manualSizePopoverRef} className="relative flex items-center gap-1">
                         <select
                           aria-label="Target Passport Size"
                           value={selectedSize.id}
@@ -564,7 +588,7 @@ export function StudioHeader({
                               }
                             }
                           }}
-                          className="h-9 max-w-[106px] cursor-pointer truncate rounded-lg border border-slate-200 bg-slate-50 px-1.5 text-[11px] font-semibold text-slate-800 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 sm:h-8 sm:max-w-[145px] sm:px-2 sm:text-[11.5px] lg:max-w-[160px] xl:max-w-[180px] 2xl:max-w-[210px]"
+                          className="h-9 max-w-[140px] cursor-pointer truncate rounded-lg border border-slate-200 bg-slate-50 px-1.5 text-[11px] font-semibold text-slate-800 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 sm:h-8 sm:max-w-[155px] sm:px-2 sm:text-[11.5px] lg:max-w-[170px] xl:max-w-[190px] 2xl:max-w-[215px]"
                         >
                           {PASSPORT_SIZES.map((sz) => (
                             <option key={sz.id} value={sz.id}>
@@ -583,7 +607,7 @@ export function StudioHeader({
                               : "border-slate-200 bg-slate-50 text-slate-600 hover:border-amber-400 hover:bg-white dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-800"
                           }`}
                         >
-                          <span>Manual Size</span>
+                          <span>Photo Size</span>
                         </button>
 
                         {showManualPhotoSize && (

@@ -2249,7 +2249,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
               }`}
             >
               <SlidersHorizontal className="h-3 w-3" />
-              <span>Manual Size</span>
+              <span>Paper Size</span>
             </button>
 
             {/* Primary Counter Controls: Copies / Even Split + Add Photo */}

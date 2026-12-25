@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { LocalReprintJob } from "../../utils/draftStorage";
 import { printReprintJob } from "../../utils/reprintActions";
+import { triggerFileDownload } from "../../utils/shareOutput";
 import type { ThemeMode } from "../../hooks/useTheme";
 import type { StudioAppId } from "./MobileAppDock";
 import { Modal } from "../ui/Modal";
@@ -79,9 +80,9 @@ export function MobileMoreSheet({
         <button
           type="button"
           onClick={() => onOpenApp("image-studio")}
-          className="flex min-h-[68px] cursor-pointer items-center gap-2.5 rounded-2xl border border-amber-200/80 bg-amber-50/70 p-3 text-left transition-transform active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-amber-900/50 dark:bg-amber-950/30"
+          className="flex min-h-[68px] cursor-pointer items-center gap-2.5 rounded-2xl border border-indigo-200/80 bg-indigo-50/70 p-3 text-left transition-transform active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:border-indigo-900/50 dark:bg-indigo-950/30"
         >
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-700 text-white shadow-xs">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-700 text-white shadow-xs">
             <Wand2 className="h-5 w-5" />
           </div>
           <div className="min-w-0">
@@ -178,14 +179,7 @@ export function MobileMoreSheet({
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        const url = URL.createObjectURL(job.blob);
-                        const link = document.createElement("a");
-                        link.href = url;
-                        link.download = job.filename;
-                        link.click();
-                        setTimeout(() => URL.revokeObjectURL(url), 5000);
-                      }}
+                      onClick={() => triggerFileDownload(job.blob, job.filename)}
                       aria-label={`Save ${job.title}`}
                       className="flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white px-2 text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
                     >

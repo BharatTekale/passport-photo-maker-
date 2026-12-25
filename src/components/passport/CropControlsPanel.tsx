@@ -325,6 +325,7 @@ export function CropControlsPanel({
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
+                          aria-label="Decrease zoom"
                           onClick={() => setCropScale((prev) => Math.max(30, prev - 5))}
                           className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
                         >
@@ -332,6 +333,7 @@ export function CropControlsPanel({
                         </button>
                         <input
                           type="range"
+                          aria-label="Zoom"
                           min="30"
                           max="500"
                           value={cropScale}
@@ -340,6 +342,7 @@ export function CropControlsPanel({
                         />
                         <button
                           type="button"
+                          aria-label="Increase zoom"
                           onClick={() => setCropScale((prev) => Math.min(500, prev + 5))}
                           className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
                         >
@@ -363,6 +366,7 @@ export function CropControlsPanel({
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
+                            aria-label="Shift left"
                             onClick={() => setCropX((prev) => Math.max(-500, prev - 4))}
                             className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
                           >
@@ -370,6 +374,7 @@ export function CropControlsPanel({
                           </button>
                           <input
                             type="range"
+                            aria-label="Horizontal position"
                             min="-500"
                             max="500"
                             value={cropX}
@@ -378,6 +383,7 @@ export function CropControlsPanel({
                           />
                           <button
                             type="button"
+                            aria-label="Shift right"
                             onClick={() => setCropX((prev) => Math.min(500, prev + 4))}
                             className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
                           >
@@ -396,6 +402,7 @@ export function CropControlsPanel({
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
+                            aria-label="Shift up"
                             onClick={() => setCropY((prev) => Math.max(-500, prev - 4))}
                             className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
                           >
@@ -403,6 +410,7 @@ export function CropControlsPanel({
                           </button>
                           <input
                             type="range"
+                            aria-label="Vertical position"
                             min="-500"
                             max="500"
                             value={cropY}
@@ -411,6 +419,7 @@ export function CropControlsPanel({
                           />
                           <button
                             type="button"
+                            aria-label="Shift down"
                             onClick={() => setCropY((prev) => Math.min(500, prev + 4))}
                             className="w-6 h-6 flex items-center justify-center bg-slate-50 hover:bg-slate-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 rounded-md text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 cursor-pointer shrink-0"
                           >
@@ -592,6 +601,7 @@ export function CropControlsPanel({
                             type="button"
                             onClick={() => setAiError(null)}
                             className="absolute top-1.5 right-1.5 p-0.5 rounded hover:bg-red-100 dark:hover:bg-red-900/40 cursor-pointer"
+                            aria-label="Dismiss error"
                             title="Dismiss"
                           >
                             <X className="w-3 h-3" />

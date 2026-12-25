@@ -182,12 +182,22 @@ export async function inspectPdfBytes(
   password?: string
 ): Promise<{ pageCount: number; isEncrypted: boolean }> {
   let doc: any = null;
+  let requiredPassword = false;
   try {
-    doc = await pdfjsLib.getDocument({
+    const loadingTask = pdfjsLib.getDocument({
       data: bytes.slice(0),
       password: password || undefined,
-    }).promise;
-    return { pageCount: doc.numPages, isEncrypted: Boolean(password) };
+    });
+    loadingTask.onPassword = (updatePassword: (pw: string) => void, reason: number) => {
+      requiredPassword = true;
+      if (password && reason === 1) {
+        updatePassword(password);
+      } else {
+        throw Object.assign(new Error("Password required"), { name: "PasswordException" });
+      }
+    };
+    doc = await loadingTask.promise;
+    return { pageCount: doc.numPages, isEncrypted: requiredPassword };
   } catch (err: any) {
     if (err?.name === "PasswordException") {
       return { pageCount: 0, isEncrypted: true };
@@ -782,13 +792,24 @@ export async function pdfToImages(
         );
       });
 
+      const outW = canvas.width;
+      const outH = canvas.height;
+      // Free backing GPU/RAM buffer immediately to prevent OOM on large multi-page PDFs
+      canvas.width = 0;
+      canvas.height = 0;
+      try {
+        page.cleanup?.();
+      } catch {
+        // ignore
+      }
+
       results.push({
         pageNumber: pNum,
         filename: `page_${String(pNum).padStart(3, "0")}.${ext}`,
         blob,
         previewUrl: URL.createObjectURL(blob),
-        width: canvas.width,
-        height: canvas.height,
+        width: outW,
+        height: outH,
         sizeBytes: blob.size,
       });
     }
@@ -849,15 +870,23 @@ export async function protectPdfDocument(
   bytes: Uint8Array,
   options: ProtectPdfOptions
 ): Promise<Uint8Array> {
-  if (!options.userPassword.trim()) {
+  const userPassword = options.userPassword.trim();
+  if (!userPassword) {
     throw new Error("Please enter a password to lock this PDF.");
   }
 
   const doc = await loadPdfDocumentSafe(bytes, options.currentPassword);
+  const generatedOwnerBytes = new Uint8Array(16);
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(generatedOwnerBytes);
+  }
+  const randomOwnerPassword = Array.from(generatedOwnerBytes, (b) =>
+    b.toString(16).padStart(2, "0")
+  ).join("");
 
   doc.encrypt({
-    userPassword: options.userPassword,
-    ownerPassword: options.ownerPassword?.trim() || `${options.userPassword}#owner`,
+    userPassword,
+    ownerPassword: options.ownerPassword?.trim() || randomOwnerPassword,
     algorithm: options.algorithm,
     permissions: {
       printing: options.allowPrint ? "highResolution" : false,

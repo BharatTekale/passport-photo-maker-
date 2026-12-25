@@ -585,13 +585,36 @@ export async function openWindowsPrinterProperties(
   return { ok: true, printerName: matched.name };
 }
 
+const MAX_PRINT_PAGE_BYTES = 25 * 1024 * 1024; // 25 MB ceiling per rendered page
+
+function detectPrintImageExt(buf: Buffer): "png" | "jpg" | "webp" | null {
+  if (buf.length < 12) return null;
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "jpg";
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return "png";
+  if (
+    buf[0] === 0x52 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x46 &&
+    buf[8] === 0x57 &&
+    buf[9] === 0x45 &&
+    buf[10] === 0x42 &&
+    buf[11] === 0x50
+  ) {
+    return "webp";
+  }
+  return null;
+}
+
 function decodeDataUrlToBuffer(dataUrl: string): { buffer: Buffer; ext: string } | null {
   const match = dataUrl.trim().match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=\s]+)$/i);
   if (!match) return null;
-  const mime = match[1].toLowerCase();
-  const ext = mime.includes("png") ? "png" : mime.includes("webp") ? "webp" : "jpg";
-  const buf = Buffer.from(match[2].replace(/\s+/g, ""), "base64");
-  if (buf.length < 64) return null;
+  const cleanB64 = match[2].replace(/\s+/g, "");
+  if (cleanB64.length > Math.ceil((MAX_PRINT_PAGE_BYTES * 4) / 3) + 16) return null;
+  const buf = Buffer.from(cleanB64, "base64");
+  if (buf.length < 64 || buf.length > MAX_PRINT_PAGE_BYTES) return null;
+  const ext = detectPrintImageExt(buf);
+  if (!ext) return null;
   return { buffer: buf, ext };
 }
 

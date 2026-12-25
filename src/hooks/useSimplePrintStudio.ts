@@ -335,6 +335,7 @@ export function useSimplePrintStudio() {
           printerProfileId: options.printerProfileId,
           paperTypePreset: options.paperTypePreset,
           driverMediaType: options.driverMediaType,
+          paperSource: options.paperSource,
           printQuality: options.printQuality,
           colorMode: effectiveColorMode,
           paperSizeId: options.paperSizeId,
