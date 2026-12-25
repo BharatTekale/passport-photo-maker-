@@ -68,6 +68,14 @@
           if (meta) meta.setAttribute("content", "#fbbf24");
         } catch (e) {}
       })();
+      // Capture Chromium's beforeinstallprompt before React mounts so the
+      // one-click PWA install button never misses an early event.
+      window.__deferredPwaInstallPrompt = null;
+      window.addEventListener("beforeinstallprompt", function (e) {
+        e.preventDefault();
+        window.__deferredPwaInstallPrompt = e;
+        window.dispatchEvent(new CustomEvent("studio:pwa-prompt-ready"));
+      });
     </script>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />

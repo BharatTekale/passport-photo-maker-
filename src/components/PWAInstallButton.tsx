@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Download, Monitor, RefreshCw, WifiOff, X } from "lucide-react";
+import { Download, RefreshCw, WifiOff, X } from "lucide-react";
 import { registerSW } from "virtual:pwa-register";
 import { usePWAInstall } from "../hooks/usePWAInstall";
 import { useOnlineStatus } from "../hooks/useOnlineStatus";
@@ -15,7 +15,10 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
 
   const handleClick = async () => {
     if (isInstallable) {
-      await install();
+      const accepted = await install();
+      if (!accepted) {
+        setShowGuide(false);
+      }
     } else {
       setShowGuide(true);
     }
@@ -26,16 +29,17 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
       <button
         type="button"
         onClick={handleClick}
-        aria-label={isInstallable ? "Install offline studio app" : "How to install offline studio app"}
-        className={`inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 font-semibold transition-colors ${
+        data-testid="pwa-install-button"
+        aria-label={isInstallable ? "Install offline studio app" : "Install or download offline studio app"}
+        className={`inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
           compact
-            ? "h-9 w-9 rounded-full border border-slate-200 bg-slate-50 text-slate-600 hover:border-orange-300 hover:bg-white hover:text-orange-700 dark:border-zinc-800 dark:bg-zinc-950/80 dark:text-zinc-300 dark:hover:border-orange-700 dark:hover:text-orange-300"
-            : "rounded-lg bg-amber-700 px-3 py-1.5 text-xs text-white hover:bg-amber-800"
+            ? "h-9 w-9 rounded-xl border border-amber-300/80 bg-amber-50 text-amber-800 hover:border-amber-500 hover:bg-amber-100 dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:bg-amber-900/50"
+            : "h-9 rounded-xl bg-amber-700 px-3 text-xs text-white hover:bg-amber-800 shadow-xs whitespace-nowrap"
         }`}
-        data-tip={isInstallable ? "Install Offline App" : "How to Install Offline App"}
+        data-tip={isInstallable ? "Install Offline App" : "Install / Download App"}
         data-tip-align="right"
       >
-        {isInstallable ? <Download className="w-4 h-4" /> : <Monitor className="w-4 h-4" />}
+        <Download className="w-4 h-4 shrink-0" />
         {!compact && (
           <span>{isInstallable ? "Install App" : isIOS ? "Install iOS" : "Install App"}</span>
         )}
@@ -84,9 +88,10 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
                   This studio includes a real offline Service Worker and bundled PDF engine so you can edit photos, generate 300 DPI print sheets, and verify e-Aadhaar PDFs without internet.
                 </p>
                 <ol className="list-decimal pl-5 space-y-1 bg-slate-50 dark:bg-zinc-950 p-3 rounded-xl border border-slate-200 dark:border-zinc-800">
-                  <li>Open in Google Chrome or Microsoft Edge.</li>
-                  <li>Click the <strong>Install App</strong> icon in the browser address bar (or menu → <em>Save and Share → Install</em>).</li>
-                  <li>Launch directly from your Desktop or Home Screen.</li>
+                  <li>Open in Google Chrome or Microsoft Edge (HTTPS required for one-click install).</li>
+                  <li><strong>Desktop:</strong> Click the <strong>Install</strong> icon in the address bar (or menu → <em>Save and Share → Install</em>).</li>
+                  <li><strong>Android:</strong> Tap the browser <strong>⋮ menu</strong> → <em>Install app</em> or <em>Add to Home screen</em>.</li>
+                  <li>Launch directly from your Desktop or Home Screen offline anytime.</li>
                 </ol>
               </div>
             )}

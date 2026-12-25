@@ -220,7 +220,10 @@ export function StudioHeader({
 
             {/* Zone 3: Quick command search + compact utility actions */}
             <div className="hidden shrink-0 items-center gap-1.5 md:flex">
-              <div className="hidden xl:block">
+              <div className="hidden lg:block">
+                <PWAInstallButton />
+              </div>
+              <div className="lg:hidden">
                 <PWAInstallButton compact />
               </div>
 
@@ -299,9 +302,7 @@ export function StudioHeader({
                   <Moon className="h-4 w-4 text-slate-600" />
                 )}
               </button>
-              <div className="hidden sm:block">
-                <PWAInstallButton compact />
-              </div>
+              <PWAInstallButton compact />
             </div>
           </div>
         </header>
@@ -683,6 +684,7 @@ export function StudioHeader({
                   </button>
 
                   <div className="hidden items-center gap-1.5 xl:flex">
+                    <PWAInstallButton compact />
                     <QuickReprintPopover
                       onWipedAllData={() => {
                         setSavedDrafts([]);
