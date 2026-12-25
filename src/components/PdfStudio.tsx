@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useId } from "react";
+import React, { useState, useRef, useEffect, useCallback, useId } from "react";
 import { PDFDocument, rgb, StandardFonts } from "@cantoo/pdf-lib";
 import * as pdfjsLib from "pdfjs-dist";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
@@ -15,6 +15,8 @@ import {
 import { PdfToolkit, PdfToolkitTool } from "./PdfToolkit";
 import { embedAnyDataUrlInPdf } from "../utils/pdfToolkitEngine";
 import { useRegisterStudioHistory } from "../utils/studioUndoBus";
+import { useZoomGestures } from "../hooks/useZoomGestures";
+import { computeRenderPixelRatio } from "../utils/zoomMath";
 import { Modal } from "./ui/Modal";
 import {
   FileText,
@@ -272,6 +274,20 @@ export function PdfStudio({
   const isSigDrawingRef = useRef<boolean>(false);
   const hasSigInkRef = useRef<boolean>(false);
   const baseRenderWidthRef = useRef<number>(600);
+
+  const attachStageZoomGestures = useZoomGestures({
+    min: 0.5,
+    max: 3.0,
+    getZoom: () => zoomScale,
+    onChange: (next) => setZoomScale(Math.round(next * 100) / 100),
+  });
+  const setStageScrollRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      stageScrollRef.current = node;
+      attachStageZoomGestures(node);
+    },
+    [attachStageZoomGestures]
+  );
 
   // Destroy active PDF.js worker document cleanly on unmount
   useEffect(() => {
@@ -764,14 +780,31 @@ export function PdfStudio({
       const baseScale = containerWidth / unscaledViewport.width;
       baseRenderWidthRef.current = containerWidth;
       const scale = baseScale * zoomScale;
-      const viewport = page.getViewport({ scale });
+      const logicalViewport = page.getViewport({ scale });
+      const logicalWidth = Math.max(1, Math.round(logicalViewport.width));
+      const logicalHeight = Math.max(1, Math.round(logicalViewport.height));
 
-      canvas.width = viewport.width;
-      canvas.height = viewport.height;
+      // Render PDF.js at device-pixel resolution for crisp HiDPI output while
+      // keeping CSS dimensions (and all pointer/annotation coordinates) logical.
+      const preferredDpr = Math.min(window.devicePixelRatio || 1, 2);
+      const pixelRatio = computeRenderPixelRatio(
+        logicalWidth,
+        logicalHeight,
+        preferredDpr
+      );
+      const renderViewport =
+        Math.abs(pixelRatio - 1) < 0.001
+          ? logicalViewport
+          : page.getViewport({ scale: scale * pixelRatio });
+
+      canvas.width = Math.max(1, Math.round(renderViewport.width));
+      canvas.height = Math.max(1, Math.round(renderViewport.height));
+      canvas.style.width = `${logicalWidth}px`;
+      canvas.style.height = `${logicalHeight}px`;
 
       const renderContext = {
         canvasContext: context,
-        viewport: viewport,
+        viewport: renderViewport,
       };
 
       const renderTask = page.render(renderContext);
@@ -779,14 +812,14 @@ export function PdfStudio({
       await renderTask.promise;
       if (seq !== renderSeqRef.current) return;
 
-      // Set overlay canvas sizes to perfectly match the PDF background canvas
+      // Overlay canvases keep logical dimensions and stretch over the CSS box.
       if (overlayCanvasRef.current) {
-        overlayCanvasRef.current.width = viewport.width;
-        overlayCanvasRef.current.height = viewport.height;
+        overlayCanvasRef.current.width = logicalWidth;
+        overlayCanvasRef.current.height = logicalHeight;
       }
       if (drawCanvasRef.current) {
-        drawCanvasRef.current.width = viewport.width;
-        drawCanvasRef.current.height = viewport.height;
+        drawCanvasRef.current.width = logicalWidth;
+        drawCanvasRef.current.height = logicalHeight;
         redrawDrawStrokes();
       }
     } catch (err: any) {
@@ -2126,7 +2159,7 @@ export function PdfStudio({
           </div>
         ) : (
           <div
-            ref={stageScrollRef}
+            ref={setStageScrollRef}
             className="w-full h-full overflow-auto select-none"
           >
             {/* w-max + min-w-full guarantees centered fit at 100% AND full left-to-right scrollability at any zoom without clipping the left side */}

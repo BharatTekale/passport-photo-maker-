@@ -56,6 +56,7 @@ import {
   type ScanRepairPageDetail,
 } from "../utils/pdfScanRepair";
 import { useRegisterStudioHistory } from "../utils/studioUndoBus";
+import { useZoomGestures } from "../hooks/useZoomGestures";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -628,6 +629,12 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
     height: 842,
   });
   const [zoom, setZoom] = useState<number>(1.0);
+  const attachStageZoomGestures = useZoomGestures({
+    min: 0.6,
+    max: 2.0,
+    getZoom: () => zoom,
+    onChange: (next) => setZoom(Math.round(next * 100) / 100),
+  });
   const [viewportWidth, setViewportWidth] = useState<number>(() =>
     typeof window !== "undefined" ? window.innerWidth : 1280
   );
@@ -951,6 +958,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
       setLockedFilePending(null);
       setPasswordInput("");
       setActiveTool("edit-text");
+      setZoom(1.0);
       setScanAnalyses([]);
       setScanChecking(false);
       setLastScanRepair(null);
@@ -2926,15 +2934,17 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
             <button
               type="button"
               onClick={() => setZoom((z) => Math.max(0.6, Math.round((z - 0.15) * 100) / 100))}
+              disabled={zoom <= 0.6}
               aria-label="Zoom out"
               data-tip="Zoom Out"
-              className="p-1 text-slate-600 dark:text-zinc-300 cursor-pointer"
+              className="p-1 text-slate-600 dark:text-zinc-300 cursor-pointer disabled:opacity-35"
             >
               <ZoomOut className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
               onClick={() => setZoom(1.0)}
+              aria-label="Reset zoom to 100%"
               data-tip="Reset Zoom (100%)"
               className="px-1.5 py-0.5 text-[11px] font-mono tabular-nums text-slate-700 dark:text-zinc-200 hover:text-amber-600 dark:hover:text-amber-400 cursor-pointer whitespace-nowrap"
             >
@@ -2943,9 +2953,10 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
             <button
               type="button"
               onClick={() => setZoom((z) => Math.min(2.0, Math.round((z + 0.15) * 100) / 100))}
+              disabled={zoom >= 2.0}
               aria-label="Zoom in"
               data-tip="Zoom In"
-              className="p-1 text-slate-600 dark:text-zinc-300 cursor-pointer"
+              className="p-1 text-slate-600 dark:text-zinc-300 cursor-pointer disabled:opacity-35"
             >
               <ZoomIn className="w-3.5 h-3.5" />
             </button>
@@ -3622,6 +3633,7 @@ export const PdfEditorTool: React.FC<PdfEditorToolProps> = ({ onSendToSignStudio
 
       {/* 3. INTERACTIVE PDF EDITING CANVAS STAGE */}
       <div
+        ref={attachStageZoomGestures}
         onPointerDown={(e) => {
           if (e.target === e.currentTarget) {
             cleanupUnmodifiedOverlays(null);

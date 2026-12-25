@@ -9,6 +9,7 @@ import * as pdfjsLib from "pdfjs-dist";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import JSZip from "jszip";
 import { useRegisterStudioHistory } from "../utils/studioUndoBus";
+import { useZoomGestures } from "../hooks/useZoomGestures";
 import { Modal } from "./ui/Modal";
 import {
   CreditCard,
@@ -679,6 +680,12 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
   const [printZoom, setPrintZoom] = useState<PreviewZoomMode>("fit");
   const [printSheetIdx, setPrintSheetIdx] = useState<number>(0);
   const [idSheetZoom, setIdSheetZoom] = useState<"fit" | number>("fit");
+  const attachIdSheetZoomGestures = useZoomGestures({
+    min: 0.5,
+    max: 3.0,
+    getZoom: () => (idSheetZoom === "fit" ? 1 : idSheetZoom),
+    onChange: (next) => setIdSheetZoom(Math.round(next * 100) / 100),
+  });
   const [docEditorZoom, setDocEditorZoom] = useState<"fit" | number>("fit");
   const idCardZoomTitleId = useId();
   const [idCardInspectorSide, setIdCardInspectorSide] = useState<"front" | "back" | "both" | null>(
@@ -4509,7 +4516,8 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                         return Math.max(0.5, Math.round((cur - 0.25) * 100) / 100);
                       })
                     }
-                    className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 cursor-pointer"
+                    disabled={idSheetZoom !== "fit" && idSheetZoom <= 0.5}
+                    className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-35"
                     aria-label={`Zoom out ${activeIdSheetDims.menuLabel} ID sheet`}
                     title={`Zoom Out ${activeIdSheetDims.menuLabel} Sheet`}
                   >
@@ -4531,7 +4539,8 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                         return Math.min(3.0, Math.round((cur + 0.25) * 100) / 100);
                       })
                     }
-                    className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 cursor-pointer"
+                    disabled={idSheetZoom !== "fit" && idSheetZoom >= 3.0}
+                    className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-35"
                     aria-label={`Zoom in ${activeIdSheetDims.menuLabel} ID sheet`}
                     title={`Zoom In ${activeIdSheetDims.menuLabel} Sheet`}
                   >
@@ -4577,6 +4586,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
             </div>
 
             <div
+              ref={attachIdSheetZoomGestures}
               className={`flex-1 min-h-0 md:min-h-[360px] p-3 sm:p-6 bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] overflow-auto transition-shadow ${
                 isPreviewDragActive ? "ring-2 ring-inset ring-amber-500/80" : ""
               }`}
@@ -4596,16 +4606,6 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                 e.preventDefault();
                 setIsPreviewDragActive(false);
                 void handleAutoCaptureFrontBack(e.dataTransfer.files);
-              }}
-              onWheel={(e) => {
-                if (e.ctrlKey || e.metaKey) {
-                  e.preventDefault();
-                  const delta = e.deltaY < 0 ? 0.2 : -0.2;
-                  setIdSheetZoom((z) => {
-                    const cur = z === "fit" ? 1.0 : z;
-                    return Math.max(0.5, Math.min(3.0, Math.round((cur + delta) * 100) / 100));
-                  });
-                }
               }}
             >
               {isPreviewDragActive && (

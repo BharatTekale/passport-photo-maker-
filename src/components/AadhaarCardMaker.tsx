@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState, useId } from 
 import { PDFDocument, degrees, rgb } from "@cantoo/pdf-lib";
 import { PdfSignature } from "../utils/pdfSignatureParser";
 import { useRegisterStudioHistory } from "../utils/studioUndoBus";
+import { useZoomGestures } from "../hooks/useZoomGestures";
 import { Modal } from "./ui/Modal";
 import {
   ArrowLeft,
@@ -916,6 +917,12 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
   const [cardsVersion, setCardsVersion] = useState<number>(0);
   const [showAdvancedPrint, setShowAdvancedPrint] = useState<boolean>(false);
   const [previewZoom, setPreviewZoom] = useState<"fit" | number>("fit");
+  const attachPreviewZoomGestures = useZoomGestures({
+    min: 0.5,
+    max: 3.0,
+    getZoom: () => (previewZoom === "fit" ? 1 : previewZoom),
+    onChange: (next) => setPreviewZoom(Math.round(next * 100) / 100),
+  });
   const cardZoomTitleId = useId();
   const [cardInspectorSide, setCardInspectorSide] = useState<"front" | "back" | "both" | null>(null);
   const [cardInspectorZoom, setCardInspectorZoom] = useState<number>(1.5);
@@ -2618,15 +2625,22 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                         return Math.max(0.5, Math.round((cur - 0.25) * 100) / 100);
                       })
                     }
+                    disabled={previewZoom !== "fit" && previewZoom <= 0.5}
                     aria-label="Zoom preview out"
                     data-tip="Zoom Out Preview"
-                    className="p-1 text-slate-600 dark:text-zinc-300 hover:text-amber-500 cursor-pointer"
+                    className="p-1 text-slate-600 dark:text-zinc-300 hover:text-amber-500 cursor-pointer disabled:opacity-35"
                   >
                     <ZoomOut className="w-3.5 h-3.5" />
                   </button>
-                  <span className="px-1.5 text-[11px] font-mono tabular-nums text-slate-700 dark:text-zinc-200 min-w-[44px] text-center">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewZoom("fit")}
+                    aria-label="Reset preview zoom to fit"
+                    data-tip="Reset to Fit"
+                    className="px-1.5 text-[11px] font-mono tabular-nums text-slate-700 dark:text-zinc-200 min-w-[44px] text-center cursor-pointer"
+                  >
                     {previewZoom === "fit" ? "Fit" : `${Math.round(previewZoom * 100)}%`}
-                  </span>
+                  </button>
                   <button
                     type="button"
                     onClick={() =>
@@ -2635,10 +2649,11 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
                         return Math.min(3.0, Math.round((cur + 0.25) * 100) / 100);
                       })
                     }
+                    disabled={previewZoom !== "fit" && previewZoom >= 3.0}
                     aria-label="Zoom preview in"
                     data-tip="Zoom In Preview"
                     data-tip-align="right"
-                    className="p-1 text-slate-600 dark:text-zinc-300 hover:text-amber-500 cursor-pointer"
+                    className="p-1 text-slate-600 dark:text-zinc-300 hover:text-amber-500 cursor-pointer disabled:opacity-35"
                   >
                     <ZoomIn className="w-3.5 h-3.5" />
                   </button>
@@ -2732,17 +2747,8 @@ export const AadhaarCardMaker: React.FC<AadhaarCardMakerProps> = ({
           {/* CLEAN, UNOBSTRUCTED LIVE REAL-SCALE PRINT SHEET PREVIEW STAGE (WITH ZOOM FOR CLARITY CHECK) */}
           {stageMode === "preview" && (
             <div
+              ref={attachPreviewZoomGestures}
               className="flex-1 min-h-0 overflow-auto p-5 sm:p-7"
-              onWheel={(e) => {
-                if (e.ctrlKey || e.metaKey) {
-                  e.preventDefault();
-                  const delta = e.deltaY < 0 ? 0.2 : -0.2;
-                  setPreviewZoom((z) => {
-                    const cur = z === "fit" ? 1.0 : z;
-                    return Math.max(0.5, Math.min(3.0, Math.round((cur + delta) * 100) / 100));
-                  });
-                }
-              }}
             >
               <div className="w-max min-w-full min-h-full flex flex-wrap items-start justify-center gap-6 pb-4">
                 {printPlan.pages.map((pagePlan, idx) => {

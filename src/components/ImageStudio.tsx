@@ -28,6 +28,7 @@ import {
 import { useRegisterStudioHistory } from "../utils/studioUndoBus";
 import { shareOrDownloadDataUrl } from "../utils/shareOutput";
 import { useOnlineStatus } from "../hooks/useOnlineStatus";
+import { useZoomGestures } from "../hooks/useZoomGestures";
 import { buildAiFallbackNotice, classifyAiFailure } from "../utils/aiFallback";
 import {
   AI_IMAGE_TOO_LARGE_MESSAGE,
@@ -144,6 +145,12 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
   const dragDepthRef = useRef<number>(0);
   const moreOutputActionsRef = useRef<HTMLDivElement | null>(null);
   const sentNoticeTimerRef = useRef<number | null>(null);
+  const attachPreviewZoomGestures = useZoomGestures({
+    min: 0.5,
+    max: 3.0,
+    getZoom: () => (previewZoom === "fit" ? 1 : previewZoom),
+    onChange: (next) => setPreviewZoom(Math.round(next * 100) / 100),
+  });
 
   useEffect(() => {
     if (!showMoreOutputActions) return;
@@ -411,6 +418,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
         setHistoryIdx(nextIdx);
         setResultImage(history[nextIdx].image);
         setShowCompare(false);
+        setPreviewZoom("fit");
       }
     },
     redo: () => {
@@ -419,6 +427,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
         setHistoryIdx(nextIdx);
         setResultImage(history[nextIdx].image);
         setShowCompare(false);
+        setPreviewZoom("fit");
       }
     },
     label: "AI Generation",
@@ -1051,17 +1060,8 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
 
         {/* Center Drafting-Mat Viewport */}
         <div
+          ref={attachPreviewZoomGestures}
           className="flex-1 min-h-0 md:min-h-[340px] p-5 bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] relative overflow-auto"
-          onWheel={(e) => {
-            if (resultImage && (e.ctrlKey || e.metaKey)) {
-              e.preventDefault();
-              const delta = e.deltaY < 0 ? 0.2 : -0.2;
-              setPreviewZoom((z) => {
-                const cur = z === "fit" ? 1.0 : z;
-                return Math.max(0.5, Math.min(3.0, Math.round((cur + delta) * 100) / 100));
-              });
-            }
-          }}
         >
           <div
             className={
