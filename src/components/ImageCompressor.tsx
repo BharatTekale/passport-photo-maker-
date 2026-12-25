@@ -2056,7 +2056,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
                 updateSplitFromClientX(e.clientX);
               }}
               style={{ left: `${splitPct}%` }}
-              className="absolute top-0 bottom-0 z-20 -translate-x-1/2 w-8 flex items-center justify-center cursor-ew-resize group focus:outline-none"
+              className="absolute top-0 bottom-0 z-20 -translate-x-1/2 w-8 flex items-center justify-center cursor-ew-resize group rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
             >
               <div className="w-0.5 h-full bg-white shadow-[0_0_8px_rgba(0,0,0,0.65)]" />
               <div className="absolute top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-white dark:bg-zinc-900 border-2 border-amber-500 shadow-lg flex items-center justify-center text-amber-600 dark:text-amber-400 group-hover:scale-110 transition-transform">

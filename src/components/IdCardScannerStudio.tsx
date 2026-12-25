@@ -158,7 +158,7 @@ interface BatchCardPair {
 type DocPageSizeId = "a4" | "legal" | "letter" | "a5" | "receipt" | "id-card" | "auto" | "custom";
 type PageOrientation = "portrait" | "landscape";
 type PrintPaperTarget = "match" | "a6" | "4x6" | "a4" | "legal" | "letter" | "a5";
-type PreviewZoomMode = "fit" | 75 | 100 | 125 | 150 | 200;
+type PreviewZoomMode = "fit" | number;
 type IdSheetPaperId = "a6" | "4x6" | "a4";
 
 interface IdSheetPaperMeta {
@@ -678,6 +678,12 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
   const [printForceBw, setPrintForceBw] = useState<boolean>(false);
   const [printCutMarks, setPrintCutMarks] = useState<boolean>(false);
   const [printZoom, setPrintZoom] = useState<PreviewZoomMode>("fit");
+  const attachPrintZoomGestures = useZoomGestures({
+    min: 0.5,
+    max: 3.0,
+    getZoom: () => (printZoom === "fit" ? 1 : printZoom / 100),
+    onChange: (next) => setPrintZoom(Math.round(next * 100)),
+  });
   const [printSheetIdx, setPrintSheetIdx] = useState<number>(0);
   const [idSheetZoom, setIdSheetZoom] = useState<"fit" | number>("fit");
   const attachIdSheetZoomGestures = useZoomGestures({
@@ -3492,9 +3498,18 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
   };
 
   const cyclePrintZoom = (dir: -1 | 1) => {
-    const steps: PreviewZoomMode[] = ["fit", 75, 100, 125, 150, 200];
-    const idx = steps.indexOf(printZoom);
-    setPrintZoom(steps[Math.max(0, Math.min(steps.length - 1, idx + dir))]);
+    const steps: number[] = [75, 100, 125, 150, 200];
+    if (printZoom === "fit") {
+      setPrintZoom(dir > 0 ? 100 : 75);
+      return;
+    }
+    if (dir > 0) {
+      const next = steps.find((s) => s > printZoom);
+      setPrintZoom(next ?? 200);
+    } else {
+      const prev = [...steps].reverse().find((s) => s < printZoom);
+      setPrintZoom(prev ?? "fit");
+    }
   };
 
   const activeSideData = editingSide === "front" ? frontCard : backCard;
@@ -4620,7 +4635,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                     : "w-max min-w-full min-h-full flex items-center justify-center"
                 }
               >
-                <div className="bg-white shadow-[0_18px_45px_-12px_rgba(15,23,42,0.28)] border border-slate-200 rounded-sm overflow-hidden max-w-full">
+                <div className="bg-white shadow-[0_18px_45px_-12px_rgba(15,23,42,0.28)] border border-slate-200 dark:border-zinc-700 rounded-sm overflow-hidden max-w-full">
                   <canvas
                     ref={sheetPreviewCanvasRef}
                     data-testid="id-sheet-preview-canvas"
@@ -4754,9 +4769,10 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                   type="number"
                   min={1}
                   max={10}
+                  aria-label="Print copies"
                   value={printCopies}
                   onChange={(e) => setPrintCopies(Math.max(1, Math.min(10, Number(e.target.value) || 1)))}
-                  className="w-9 text-center font-bold bg-transparent focus:outline-none text-slate-900 dark:text-zinc-100"
+                  className="w-9 rounded text-center font-bold bg-transparent focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 text-slate-900 dark:text-zinc-100"
                 />
               </div>
 
@@ -4840,7 +4856,10 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
           </div>
 
           {/* Paper Stage */}
-          <div className="flex-1 min-h-0 md:min-h-[380px] overflow-auto bg-slate-200/80 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] p-4 sm:p-6 flex flex-col items-center">
+          <div
+            ref={attachPrintZoomGestures}
+            className="flex-1 min-h-0 md:min-h-[380px] overflow-auto bg-slate-200/80 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] p-4 sm:p-6 flex flex-col items-center"
+          >
             <div className="w-full max-w-4xl flex flex-wrap items-center justify-between gap-2 mb-2 text-[11px] font-mono tabular-nums text-slate-600 dark:text-zinc-400">
               <span className="font-sans font-semibold text-slate-700 dark:text-zinc-200">
                 {activePrintSheetMeta.label} · {activePrintSheetMeta.wMm.toFixed(0)} × {activePrintSheetMeta.hMm.toFixed(0)} mm
@@ -4851,7 +4870,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
             </div>
 
             <div className="flex-1 w-full flex items-center justify-center min-h-0">
-              <div className="bg-white rounded-sm shadow-[0_24px_64px_-16px_rgba(15,23,42,0.38)] dark:shadow-[0_28px_72px_-16px_rgba(0,0,0,0.95)] ring-1 ring-slate-900/15 dark:ring-white/15 overflow-hidden">
+              <div className="bg-white rounded-sm shadow-[0_24px_64px_-16px_rgba(15,23,42,0.38)] dark:shadow-[0_28px_72px_-16px_rgba(0,0,0,0.95)] ring-1 ring-slate-900/15 dark:border dark:border-zinc-700 dark:ring-white/10 overflow-hidden">
                 <canvas
                   ref={docPrintCanvasRef}
                   style={
@@ -5245,7 +5264,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                                 customMm: { ...activeDocPage.customMm, w: Number(e.target.value) || 210 },
                               })
                             }
-                            className="w-full bg-transparent text-xs font-bold focus:outline-none"
+                            className="w-full rounded bg-transparent text-xs font-bold focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                           />
                           <span className="text-[11px] text-slate-400">mm</span>
                         </label>
@@ -5261,7 +5280,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                                 customMm: { ...activeDocPage.customMm, h: Number(e.target.value) || 297 },
                               })
                             }
-                            className="w-full bg-transparent text-xs font-bold focus:outline-none"
+                            className="w-full rounded bg-transparent text-xs font-bold focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                           />
                           <span className="text-[11px] text-slate-400">mm</span>
                         </label>
@@ -5339,9 +5358,10 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                       <div className="flex items-center justify-between px-2 py-1 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950">
                         <span className="text-slate-500">Margin</span>
                         <select
+                          aria-label="PDF page margin"
                           value={docPdfMarginMm}
                           onChange={(e) => setDocPdfMarginMm(Number(e.target.value))}
-                          className="bg-transparent font-mono font-bold text-slate-800 dark:text-zinc-100 focus:outline-none cursor-pointer"
+                          className="rounded bg-transparent font-mono font-bold text-slate-800 dark:text-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 cursor-pointer"
                         >
                           <option value={0}>0 mm</option>
                           <option value={4}>4 mm</option>

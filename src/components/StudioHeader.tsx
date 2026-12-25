@@ -683,8 +683,11 @@ export function StudioHeader({
                     <Search className="h-3.5 w-3.5" />
                   </button>
 
-                  <div className="hidden items-center gap-1.5 xl:flex">
+                  <div className="hidden sm:flex">
                     <PWAInstallButton compact />
+                  </div>
+
+                  <div className="hidden items-center gap-1.5 xl:flex">
                     <QuickReprintPopover
                       onWipedAllData={() => {
                         setSavedDrafts([]);
