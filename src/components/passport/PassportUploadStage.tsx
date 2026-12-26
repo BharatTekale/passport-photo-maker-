@@ -75,15 +75,15 @@ export function PassportUploadStage({
 
   return (
     <div className="studio-enter flex w-full max-w-full min-w-0 flex-1 flex-col justify-center py-1 sm:py-2">
-      <div className="mx-auto flex w-full max-w-3xl min-w-0 flex-col items-center">
+      <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-col items-center">
         <div className="mb-3.5 space-y-1.5 px-2 text-center sm:mb-6 sm:space-y-2.5">
           <p className="text-[11.5px] font-semibold text-amber-700 dark:text-amber-400 sm:text-xs">
             100% Private &amp; Offline · 300 DPI Print &amp; Govt KB Ready
           </p>
-          <h2 className="mx-auto max-w-2xl text-xl font-extrabold leading-[1.15] tracking-tight text-slate-900 dark:text-white sm:text-4xl">
+          <h2 className="mx-auto max-w-3xl text-xl font-extrabold leading-[1.15] tracking-tight text-slate-900 dark:text-white sm:text-4xl">
             Create Studio-Quality Passport Photos Instantly
           </h2>
-          <p className="mx-auto max-w-xl text-xs leading-relaxed text-slate-500 dark:text-zinc-400 sm:text-sm">
+          <p className="mx-auto max-w-2xl text-xs leading-relaxed text-slate-500 dark:text-zinc-400 sm:text-sm">
             Auto HD deblur, clean studio backdrop replacement, exact-mm A6/A4 print sheets, and Govt form KB compression.
           </p>
         </div>

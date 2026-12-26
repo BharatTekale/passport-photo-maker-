@@ -1435,7 +1435,8 @@ async function startServer() {
   const listenHost =
     process.env.HOST?.trim() || (process.env.NODE_ENV === "production" ? "0.0.0.0" : "127.0.0.1");
   httpServer.listen(PORT, listenHost, () => {
-    console.log(`Server running on port ${PORT}`);
+    const displayHost = listenHost === "0.0.0.0" ? "127.0.0.1" : listenHost;
+    console.log(`Server running at http://${displayHost}:${PORT}`);
   });
 
   const gracefulShutdown = () => {

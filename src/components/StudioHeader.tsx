@@ -203,7 +203,7 @@ export function StudioHeader({
     <>
       {activeApp === "home" ? (
         <header className="sticky top-0 z-40 shrink-0 border-b border-slate-200/85 bg-white/95 backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-900/95">
-          <div className="flex h-[52px] w-full items-center justify-between gap-6 px-4 sm:px-6 lg:px-8">
+          <div className="flex h-[52px] w-full items-center justify-between gap-3 px-4 sm:px-6 lg:gap-4 lg:px-8 xl:gap-6">
             {/* Zone 1: Clean single-line brand wordmark */}
             <button
               type="button"
@@ -228,7 +228,7 @@ export function StudioHeader({
             {/* Zone 2: Clean typographic workspace links */}
             <nav
               aria-label="Primary studio workspaces"
-              className="hidden min-w-0 items-center gap-5 overflow-x-auto no-scrollbar md:flex lg:gap-6"
+              className="hidden min-w-0 items-center gap-3.5 overflow-x-auto no-scrollbar md:flex lg:gap-4 xl:gap-6"
             >
               {HOME_NAV_ITEMS.map((navItem) => (
                 <button
@@ -259,7 +259,7 @@ export function StudioHeader({
                 className="flex h-9 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/90 px-3 text-left text-xs font-medium text-slate-600 transition-colors hover:border-amber-400 hover:bg-white hover:text-slate-900 dark:border-zinc-800 dark:bg-zinc-950/80 dark:text-zinc-400 dark:hover:border-amber-600/70 dark:hover:bg-zinc-900 dark:hover:text-zinc-100 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
               >
                 <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                <span className="hidden lg:inline">Quick jump</span>{" "}
+                <span className="hidden xl:inline">Quick jump</span>{" "}
                 <kbd className="hidden shrink-0 rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400 xl:inline-block">
                   Ctrl+K
                 </kbd>

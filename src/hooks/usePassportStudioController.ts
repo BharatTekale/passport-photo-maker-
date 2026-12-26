@@ -24,6 +24,8 @@ import {
   DEFAULT_SHEET_GAP_MM,
   DEFAULT_CUT_LINE_COLOR,
   DEFAULT_CUT_LINE_THICKNESS_PX,
+  DEFAULT_CUT_LINE_STYLE,
+  type CutLineStyle,
   getTodayDDMMYYYY,
   type PassportDraftPayload,
   type SerializedSheetPhotoDraft,
@@ -84,6 +86,29 @@ import {
   useRegisterStudioHistory,
   useStudioHistoryState,
 } from "../utils/studioUndoBus";
+
+/**
+ * Cover-fit base draw dimensions for the target passport frame so changing
+ * to a narrower or wider custom size (e.g., 27×40 mm) always fills the border
+ * edge-to-edge without white letterbox bars at default 100% zoom.
+ */
+function computeCoverBaseDimensions(
+  imgW: number,
+  imgH: number,
+  boxW: number,
+  boxH: number
+): { baseWidth: number; baseHeight: number } {
+  const safeImgW = Math.max(1, imgW);
+  const safeImgH = Math.max(1, imgH);
+  const safeBoxW = Math.max(1, boxW);
+  const safeBoxH = Math.max(1, boxH);
+  const imgRatio = safeImgW / safeImgH;
+  const boxRatio = safeBoxW / safeBoxH;
+  if (imgRatio > boxRatio) {
+    return { baseWidth: safeBoxH * imgRatio, baseHeight: safeBoxH };
+  }
+  return { baseWidth: safeBoxW, baseHeight: safeBoxW / imgRatio };
+}
 
 export function usePassportStudioController() {
   const { theme, toggleTheme } = useTheme();
@@ -476,6 +501,7 @@ export function usePassportStudioController() {
   const [safeCutMarginMm, setSafeCutMarginMm] = useState(DEFAULT_SAFE_CUT_MARGIN_MM);
   const [cutLineColor, setCutLineColor] = useState(DEFAULT_CUT_LINE_COLOR);
   const [cutLineThicknessPx, setCutLineThicknessPx] = useState(DEFAULT_CUT_LINE_THICKNESS_PX);
+  const [cutLineStyle, setCutLineStyle] = useState<CutLineStyle>(DEFAULT_CUT_LINE_STYLE);
   // Manual Size state: saved custom presets + aspect-ratio locks for photo and paper
   const [customPhotoPresets, setCustomPhotoPresets] = useState<ManualSizePreset[]>([]);
   const [customSheetPresets, setCustomSheetPresets] = useState<ManualSizePreset[]>([]);
@@ -641,6 +667,7 @@ export function usePassportStudioController() {
     setSafeCutMarginMm(DEFAULT_SAFE_CUT_MARGIN_MM);
     setCutLineColor(DEFAULT_CUT_LINE_COLOR);
     setCutLineThicknessPx(DEFAULT_CUT_LINE_THICKNESS_PX);
+    setCutLineStyle(DEFAULT_CUT_LINE_STYLE);
     setCustomPhotoPresets([]);
     setCustomSheetPresets([]);
     setManualPhotoAspectLocked(false);
@@ -1018,6 +1045,7 @@ export function usePassportStudioController() {
           safeCutMarginMm,
           cutLineColor,
           cutLineThicknessPx,
+          cutLineStyle,
           customPhotoPresets,
           customSheetPresets,
           manualPhotoAspectLocked,
@@ -1071,6 +1099,7 @@ export function usePassportStudioController() {
     safeCutMarginMm,
     cutLineColor,
     cutLineThicknessPx,
+    cutLineStyle,
     customPhotoPresets,
     customSheetPresets,
     manualPhotoAspectLocked,
@@ -1832,8 +1861,12 @@ export function usePassportStudioController() {
     tempCtx.scale(scaleFactor, scaleFactor);
     tempCtx.translate(cropX, cropY);
 
-    const baseWidth = renderWidth;
-    const baseHeight = (img.height / img.width) * baseWidth;
+    const { baseWidth, baseHeight } = computeCoverBaseDimensions(
+      img.width,
+      img.height,
+      renderWidth,
+      renderHeight
+    );
     tempCtx.drawImage(img, -baseWidth / 2, -baseHeight / 2, baseWidth, baseHeight);
     tempCtx.restore();
 
@@ -2215,8 +2248,12 @@ export function usePassportStudioController() {
     tempCtx.scale(scaleFactor, scaleFactor);
     tempCtx.translate(cropX, cropY);
 
-    const baseWidth = renderWidth;
-    const baseHeight = (img.height / img.width) * baseWidth;
+    const { baseWidth, baseHeight } = computeCoverBaseDimensions(
+      img.width,
+      img.height,
+      renderWidth,
+      renderHeight
+    );
     tempCtx.drawImage(img, -baseWidth / 2, -baseHeight / 2, baseWidth, baseHeight);
     tempCtx.restore();
 
@@ -2292,8 +2329,12 @@ export function usePassportStudioController() {
     tempCtx.scale(scaleFactor, scaleFactor);
     tempCtx.translate(cropX, cropY);
 
-    const baseWidth = renderWidth;
-    const baseHeight = (img.height / img.width) * baseWidth;
+    const { baseWidth, baseHeight } = computeCoverBaseDimensions(
+      img.width,
+      img.height,
+      renderWidth,
+      renderHeight
+    );
     tempCtx.drawImage(img, -baseWidth / 2, -baseHeight / 2, baseWidth, baseHeight);
     tempCtx.restore();
 
@@ -2865,8 +2906,12 @@ export function usePassportStudioController() {
     tempCtx.scale(scaleFactor, scaleFactor);
     tempCtx.translate(cropX * scaleRatio, cropY * scaleRatio);
 
-    const baseWidth = safeWidth;
-    const baseHeight = (img.height / img.width) * baseWidth;
+    const { baseWidth, baseHeight } = computeCoverBaseDimensions(
+      img.width,
+      img.height,
+      safeWidth,
+      renderHeight
+    );
     tempCtx.drawImage(img, -baseWidth / 2, -baseHeight / 2, baseWidth, baseHeight);
     tempCtx.restore();
 
@@ -3261,8 +3306,12 @@ export function usePassportStudioController() {
     sCtx.scale(scaleFactor, scaleFactor);
     sCtx.translate(cropX * ratioScale, cropY * ratioScale);
 
-    const baseWidth = outW;
-    const baseHeight = (img.height / img.width) * baseWidth;
+    const { baseWidth, baseHeight } = computeCoverBaseDimensions(
+      img.width,
+      img.height,
+      outW,
+      outH
+    );
     sCtx.drawImage(img, -baseWidth / 2, -baseHeight / 2, baseWidth, baseHeight);
     sCtx.restore();
 
@@ -3711,6 +3760,7 @@ export function usePassportStudioController() {
     activeToolHint,
     cutLineColor,
     cutLineThicknessPx,
+    cutLineStyle,
     customPhotoPresets,
     customSheetPresets,
     editingSheetPhotoId,
@@ -3851,6 +3901,7 @@ export function usePassportStudioController() {
     setCustomSize,
     setCutLineColor,
     setCutLineThicknessPx,
+    setCutLineStyle,
     setDismissedRecoveryBar,
     setEdgeDefringe,
     setEdgeTrimPx,

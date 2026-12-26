@@ -75,6 +75,7 @@ export function PassportStudioWorkspace(props: Controller) {
     customSize,
     cutLineColor,
     cutLineThicknessPx,
+    cutLineStyle,
     edgeDefringe,
     edgeTrimPx,
     editingSheetPhotoId,
@@ -177,6 +178,7 @@ export function PassportStudioWorkspace(props: Controller) {
     setCustomSheetSize,
     setCutLineColor,
     setCutLineThicknessPx,
+    setCutLineStyle,
     setEdgeDefringe,
     setEdgeTrimPx,
     setEnhanceMode,
@@ -230,12 +232,12 @@ export function PassportStudioWorkspace(props: Controller) {
       <main
         id="studio-main-content"
         tabIndex={-1}
-        className={`flex-1 w-full mx-auto flex flex-col outline-none ${
+        className={`flex-1 w-full flex flex-col outline-none ${
           isCompactStudioActive
-            ? "max-w-[1440px] px-1.5 sm:px-4 py-1.5 md:py-2 min-h-0 overflow-hidden"
+            ? "px-1.5 sm:px-4 lg:px-5 py-1.5 md:py-2 min-h-0 overflow-hidden"
             : activeApp === "home"
-            ? "max-w-[1440px] px-4 sm:px-6 py-3 pb-24 md:pb-3"
-            : "max-w-7xl px-4 sm:px-6 lg:px-8 py-6 pb-24 md:pb-6"
+            ? "px-4 sm:px-6 lg:px-8 py-3 pb-24 md:pb-3"
+            : "px-4 sm:px-6 lg:px-8 py-6 pb-24 md:pb-6"
         }`}
       >
         <ErrorBoundary
@@ -601,6 +603,7 @@ export function PassportStudioWorkspace(props: Controller) {
                     safeCutMarginMm={safeCutMarginMm}
                     cutLineColor={cutLineColor}
                     cutLineThicknessPx={cutLineThicknessPx}
+                    cutLineStyle={cutLineStyle}
                     customSheetPresets={customSheetPresets}
                     manualSheetAspectLocked={manualSheetAspectLocked}
                     backgroundColor={backgroundColor}
@@ -650,6 +653,9 @@ export function PassportStudioWorkspace(props: Controller) {
                       if (updates.cutLineColor !== undefined) setCutLineColor(updates.cutLineColor);
                       if (updates.cutLineThicknessPx !== undefined) {
                         setCutLineThicknessPx(updates.cutLineThicknessPx);
+                      }
+                      if (updates.cutLineStyle !== undefined) {
+                        setCutLineStyle(updates.cutLineStyle);
                       }
                       if (updates.customSheetPresets) {
                         setCustomSheetPresets(updates.customSheetPresets);

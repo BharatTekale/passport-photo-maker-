@@ -1063,7 +1063,7 @@ export const ImageCompressor: React.FC<ImageCompressorProps> = ({
           }}
         />
 
-        <div className="w-full max-w-2xl space-y-4 sm:space-y-5">
+        <div className="w-full max-w-4xl space-y-4 sm:space-y-5">
           <div className="space-y-1 sm:space-y-1.5 text-center">
             <p className="text-[11px] sm:text-xs font-semibold text-amber-700 dark:text-amber-400">
               Exact KB Target · Batch ZIP · 100% Offline

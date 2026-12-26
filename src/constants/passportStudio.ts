@@ -57,11 +57,14 @@ export interface PassportDraftPayload {
   safeCutMarginMm?: number;
   cutLineColor?: string;
   cutLineThicknessPx?: number;
+  cutLineStyle?: CutLineStyle;
   customPhotoPresets?: ManualSizePreset[];
   customSheetPresets?: ManualSizePreset[];
   manualPhotoAspectLocked?: boolean;
   manualSheetAspectLocked?: boolean;
 }
+
+export type CutLineStyle = "dotted" | "dashed" | "solid";
 
 export const QUICK_BG_COLORS = [
   { val: "#ffffff", label: "White", swatch: "#ffffff" },
@@ -82,6 +85,7 @@ export const DEFAULT_BORDER_WIDTH_PX = 2;
 export const DEFAULT_BORDER_COLOR = "#000000";
 export const DEFAULT_CUT_LINE_COLOR = "#475569";
 export const DEFAULT_CUT_LINE_THICKNESS_PX = 2;
+export const DEFAULT_CUT_LINE_STYLE: CutLineStyle = "dotted";
 
 /** Common manual paper presets surfaced in the Manual Size dropdown. */
 export const SHEET_MANUAL_PRESETS: ManualSizePreset[] = [

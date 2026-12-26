@@ -52,6 +52,8 @@ import pdfSuiteCardImg from "../assets/images/card_pdf_suite_1795577075873.webp"
 import idScannerCardImg from "../assets/images/card_id_scanner_1795577079155.webp";
 import imageCompressCardImg from "../assets/images/card_image_compress_1795577081065.webp";
 import aiStudioCardImg from "../assets/images/card_ai_studio_1795577079963.webp";
+import heroDemoRawImg from "../assets/images/hero_demo_raw.jpg";
+import heroDemoRedBgImg from "../assets/images/hero_demo_red_bg.jpg";
 
 export type StudioLaunchTarget =
   | { app: "passport" }
@@ -547,6 +549,7 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
   const [isShowcasePaused, setIsShowcasePaused] = useState(false);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const dragDepthRef = useRef(0);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined" || !window.matchMedia) return;
@@ -714,25 +717,25 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
           className="pointer-events-none absolute -right-24 -top-28 h-80 w-80 rounded-full bg-amber-300/20 blur-3xl dark:bg-amber-600/10"
         />
 
-        <div className="relative grid items-stretch gap-4 px-4 py-5 sm:gap-6 sm:px-8 sm:py-8 lg:grid-cols-[minmax(0,1.08fr)_minmax(340px,0.92fr)] lg:gap-10 lg:px-10 lg:py-9">
-          <div className="flex min-w-0 flex-col items-center justify-center text-center sm:items-start sm:text-left">
-            <p className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400 sm:justify-start">
-              <ShieldCheck className="h-4 w-4 shrink-0" />
+        <div className="relative grid items-stretch gap-4 px-4 py-5 sm:gap-6 sm:px-8 sm:py-8 lg:grid-cols-[minmax(0,1.22fr)_minmax(320px,0.78fr)] lg:gap-8 lg:px-9 lg:py-9 xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,0.85fr)] xl:gap-12 xl:px-12 xl:py-10">
+          <div className="flex min-w-0 flex-col items-center justify-center text-center">
+            <p className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400 xl:text-[13px]">
+              <ShieldCheck className="h-4 w-4 shrink-0 xl:h-4.5 xl:w-4.5" />
               <span className="sm:hidden">Private Offline Studio</span>
               <span className="hidden sm:inline">
                 On-Device Private Studio · 300 DPI Print &amp; Govt KB Ready
               </span>
             </p>
 
-            <h1 className="mt-2 sm:mt-2.5 w-full max-w-[700px]">
+            <h1 className="mt-2 sm:mt-2.5 w-full">
               <span className="xerox-brand-stage">
-                <span className="xerox-brand-base block text-[clamp(1.55rem,1.4vw+1rem,2.15rem)] font-black uppercase leading-[1.06] tracking-[0.03em] sm:whitespace-nowrap">
+                <span className="xerox-brand-base block text-[clamp(1.42rem,1.9vw+0.35rem,2.85rem)] font-black uppercase leading-[1.06] tracking-[0.03em] sm:whitespace-nowrap">
                   SUNIL XEROX
                   <span className="hidden sm:inline"> &amp; STATIONERY</span>
                 </span>
                 <span
                   aria-hidden="true"
-                  className="xerox-brand-exposure block text-[clamp(1.55rem,1.4vw+1rem,2.15rem)] font-black uppercase leading-[1.06] tracking-[0.03em] sm:whitespace-nowrap"
+                  className="xerox-brand-exposure block text-[clamp(1.42rem,1.9vw+0.35rem,2.85rem)] font-black uppercase leading-[1.06] tracking-[0.03em] sm:whitespace-nowrap"
                 >
                   SUNIL XEROX
                   <span className="hidden sm:inline"> &amp; STATIONERY</span>
@@ -752,14 +755,14 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
                   </span>
                 </span>
               </span>
-              <span className="mt-1.5 block text-[14.5px] font-extrabold tracking-tight text-slate-700 sm:text-[20px] xl:text-[23px] dark:text-zinc-200">
+              <span className="mt-1.5 block text-[14.5px] font-extrabold tracking-tight text-slate-700 sm:text-[20px] xl:text-[24px] 2xl:text-[26px] dark:text-zinc-200">
                 Photo, PDF &amp; ID Print Studio
               </span>
             </h1>
 
             {/* Interactive Auto-Cycling Studio Service Showcase */}
             <div
-              className="mt-3.5 sm:mt-4 w-full max-w-xl text-left"
+              className="mt-3.5 sm:mt-5 w-full text-left"
               onMouseEnter={() => setIsShowcasePaused(true)}
               onMouseLeave={() => setIsShowcasePaused(false)}
               onFocusCapture={() => setIsShowcasePaused(true)}
@@ -770,7 +773,7 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
               }}
               aria-label="Studio services quick showcase"
             >
-              <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
+              <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5 xl:gap-3">
                 {HERO_SERVICE_SPOTLIGHTS.map((service, idx) => {
                   const Icon = service.icon;
                   const isActive = idx === activeServiceIdx;
@@ -783,20 +786,20 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
                       onClick={() => onLaunch(service.target)}
                       title={service.title}
                       aria-current={isActive ? "true" : undefined}
-                      className={`group relative flex min-h-[60px] sm:min-h-[66px] cursor-pointer flex-col items-center justify-center gap-1 overflow-hidden rounded-xl border px-1 py-2 text-center transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                      className={`group relative flex min-h-[62px] sm:min-h-[76px] lg:min-h-[86px] xl:min-h-[98px] 2xl:min-h-[108px] cursor-pointer flex-col items-center justify-center gap-1.5 sm:gap-2 overflow-hidden rounded-xl border px-1.5 py-2 sm:px-2 sm:py-2.5 xl:py-3.5 text-center transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                         isActive
                           ? `-translate-y-0.5 ${service.activeTileClass}`
                           : "border-slate-200/85 bg-white/80 text-slate-700 hover:-translate-y-0.5 hover:border-amber-400/70 hover:bg-white hover:text-slate-950 dark:border-zinc-800 dark:bg-zinc-900/65 dark:text-zinc-300 dark:hover:border-amber-500/50 dark:hover:text-white"
                       }`}
                     >
                       <span
-                        className={`flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center transition-transform duration-200 group-hover:scale-105 ${
+                        className={`flex h-7 w-7 sm:h-9 sm:w-9 lg:h-10 lg:w-10 xl:h-11 xl:w-11 2xl:h-12 2xl:w-12 items-center justify-center transition-transform duration-200 group-hover:scale-105 ${
                           isActive ? "hero-icon-pop" : ""
                         }`}
                       >
-                        <Icon className="h-7 w-7 sm:h-8 sm:w-8 shrink-0 drop-shadow-[0_2px_3px_rgba(15,23,42,0.12)]" />
+                        <Icon className="h-7 w-7 sm:h-9 sm:w-9 lg:h-10 lg:w-10 xl:h-11 xl:w-11 2xl:h-12 2xl:w-12 shrink-0 drop-shadow-[0_2px_3px_rgba(15,23,42,0.12)]" />
                       </span>
-                      <span className="w-full truncate text-[11px] font-bold leading-none tracking-tight sm:text-[11px]">
+                      <span className="w-full truncate text-[11px] xl:text-[13px] font-bold leading-none tracking-tight">
                         {service.mobileShortLabel ? (
                           <>
                             <span className="sm:hidden">{service.mobileShortLabel}</span>
@@ -825,46 +828,46 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
                 type="button"
                 onClick={() => onLaunch(activeService.target)}
                 data-active-service={activeService.id}
-                className="group mt-2 flex min-h-[50px] w-full cursor-pointer items-center justify-between gap-2.5 rounded-xl border border-slate-200/90 bg-white/95 px-3 py-2 text-left transition-colors hover:border-amber-400 hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-zinc-800 dark:bg-zinc-950/70 dark:hover:border-amber-500/60 dark:hover:bg-zinc-900"
+                className="group mt-2.5 flex min-h-[54px] xl:min-h-[68px] w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-white/95 px-3.5 py-2.5 xl:px-4 xl:py-3 text-left transition-colors hover:border-amber-400 hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-zinc-800 dark:bg-zinc-950/70 dark:hover:border-amber-500/60 dark:hover:bg-zinc-900"
               >
                 <div
                   key={activeService.id}
-                  className="hero-service-enter flex min-w-0 flex-1 items-center gap-2.5"
+                  className="hero-service-enter flex min-w-0 flex-1 items-center gap-3 xl:gap-3.5"
                 >
                   <span
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${activeService.spotlightBadgeClass}`}
+                    className={`flex h-9 w-9 xl:h-12 xl:w-12 shrink-0 items-center justify-center rounded-xl ${activeService.spotlightBadgeClass}`}
                   >
-                    <ActiveServiceIcon className="h-7 w-7 drop-shadow-[0_1px_2px_rgba(15,23,42,0.12)]" />
+                    <ActiveServiceIcon className="h-7 w-7 xl:h-9 xl:w-9 drop-shadow-[0_1px_2px_rgba(15,23,42,0.12)]" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-extrabold text-slate-900 sm:text-[13px] dark:text-zinc-100">
+                    <p className="truncate text-xs font-extrabold text-slate-900 sm:text-[13px] xl:text-[15px] dark:text-zinc-100">
                       {activeService.title}
                     </p>
-                    <p className="truncate text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                    <p className="truncate text-[11px] xl:text-xs font-medium text-slate-500 dark:text-zinc-400">
                       {activeService.detail}
                     </p>
                   </div>
                 </div>
                 <span
-                  className={`inline-flex shrink-0 items-center gap-1 text-[11px] font-bold transition-transform group-hover:translate-x-0.5 ${activeService.spotlightActionClass}`}
+                  className={`inline-flex shrink-0 items-center gap-1 text-[11px] xl:text-xs font-bold transition-transform group-hover:translate-x-0.5 ${activeService.spotlightActionClass}`}
                 >
                   <span>Open</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
+                  <ArrowRight className="h-3.5 w-3.5 xl:h-4 xl:w-4" />
                 </span>
               </button>
             </div>
 
-            <p className="mt-4 hidden max-w-xl text-[13.5px] leading-relaxed text-slate-600 sm:block dark:text-zinc-400">
+            <p className="mt-4 hidden w-full max-w-2xl text-center text-[13.5px] xl:text-[14.5px] leading-relaxed text-slate-600 sm:block dark:text-zinc-400">
               Finished 300 DPI passport sheets, verified e-Aadhaar PDFs, and
               print-ready CR80 PVC cards — processed locally without uploading a
               single customer file.
             </p>
 
-            <div className="mt-4 hidden flex-wrap items-center gap-x-5 gap-y-2 border-t border-slate-200/70 pt-3.5 sm:flex dark:border-zinc-800/80">
+            <div className="mt-4 hidden w-full flex-wrap items-center justify-center gap-x-6 gap-y-2 border-t border-slate-200/70 pt-3.5 sm:flex dark:border-zinc-800/80">
               {QUICK_STATS.map((stat) => (
                 <span
                   key={stat}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-zinc-400"
+                  className="inline-flex items-center gap-1.5 text-xs xl:text-[13px] font-semibold text-slate-600 dark:text-zinc-400"
                 >
                   <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                   {stat}
@@ -894,35 +897,137 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
               setIsDraggingQuick(false);
               handleUniversalFile(e.dataTransfer.files?.[0]);
             }}
-            className={`relative flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-5 text-center transition-all sm:p-6 ${
+            onClick={() => photoInputRef.current?.click()}
+            role="button"
+            tabIndex={0}
+            aria-label="Click to upload photo for 1-click passport photo maker, or drop a photo or PDF"
+            onKeyDown={(e) => {
+              if (e.target !== e.currentTarget) return;
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                photoInputRef.current?.click();
+              }
+            }}
+            className={`group relative flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-4 text-center transition-all sm:p-5 xl:p-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
               isDraggingQuick
                 ? "border-amber-500 bg-amber-100/70 ring-4 ring-amber-500/15 dark:border-amber-400 dark:bg-amber-950/35"
-                : "border-amber-300/90 bg-white/80 hover:border-amber-500 hover:bg-white dark:border-zinc-700 dark:bg-zinc-950/50 dark:hover:border-amber-500/80 dark:hover:bg-zinc-950/75"
+                : "border-amber-300/90 bg-white/85 hover:border-amber-500 hover:bg-white dark:border-zinc-700 dark:bg-zinc-950/55 dark:hover:border-amber-500/80 dark:hover:bg-zinc-950/75"
             }`}
           >
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-100/90 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300">
-              <Upload className="h-5 w-5" />
+            {/* Looping 1-Click Passport Upload -> Scan Wipe -> 8-Up A6 Print Sheet Preview */}
+            <div className="relative w-full max-w-[440px] xl:max-w-[520px] 2xl:max-w-[620px] aspect-[16/10] overflow-hidden rounded-xl border border-slate-200/90 bg-gradient-to-br from-slate-100 via-white to-amber-50/60 shadow-inner dark:border-zinc-800 dark:from-zinc-900 dark:via-zinc-950 dark:to-amber-950/20">
+              {/* Stage 1 & 2: Single Raw Photo + Classic Xerox Scan Wipe to Studio Red */}
+              <div className="demo-single-stage pointer-events-none absolute inset-0 flex items-center justify-center p-2.5">
+                <div className="relative h-full aspect-[3/4] overflow-hidden rounded-md border border-slate-800/80 bg-white shadow-lg">
+                  <img
+                    src={heroDemoRawImg}
+                    alt="Sample raw portrait photo before 1-click passport studio background cleanup"
+                    draggable={false}
+                    className="h-full w-full object-cover object-top"
+                  />
+                  {/* Pixel-matched studio red passport layer revealed by copier scan lamp */}
+                  <img
+                    src={heroDemoRedBgImg}
+                    alt=""
+                    aria-hidden="true"
+                    draggable={false}
+                    className="demo-red-wipe absolute inset-0 h-full w-full object-cover object-top"
+                  />
+                  {/* Horizontal classic Xerox flatbed scan bar */}
+                  <div
+                    aria-hidden="true"
+                    className="demo-scan-lamp pointer-events-none absolute inset-x-0 h-[3px] xl:h-[4px] -translate-y-1/2 bg-white shadow-[0_0_8px_2px_rgba(16,185,129,0.9),0_0_18px_5px_rgba(110,231,183,0.55)]"
+                  />
+                </div>
+              </div>
+
+              {/* Stage 3: Finished 4×2 A6 Passport Print Sheet (8 Photos + Fine Centered Dotted Cut Lines) */}
+              <div className="demo-sheet-stage pointer-events-none absolute inset-0 flex items-center justify-center p-2.5 sm:p-3">
+                <div className="relative flex h-full w-full max-w-[94%] items-center justify-center rounded-[4px] border border-slate-200 bg-white p-1.5 shadow-[0_12px_28px_-10px_rgba(15,23,42,0.28)]">
+                  <div className="relative grid h-full w-full grid-cols-4 grid-rows-2">
+                    {Array.from({ length: 8 }).map((_, i) => {
+                      const col = i % 4;
+                      const row = Math.floor(i / 4);
+                      return (
+                        <div
+                          key={i}
+                          className={`flex items-center justify-center p-[3px] sm:p-1 ${
+                            col > 0 ? "border-l border-dotted border-slate-500/80" : ""
+                          } ${
+                            row > 0 ? "border-t border-dotted border-slate-500/80" : ""
+                          }`}
+                        >
+                          <div className="h-full w-full overflow-hidden border border-slate-900 bg-[#D32F2F]">
+                            <img
+                              src={heroDemoRedBgImg}
+                              alt=""
+                              aria-hidden="true"
+                              draggable={false}
+                              className="h-full w-full object-cover object-top"
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {/* Subtle outer dotted sheet frame */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 border border-dotted border-slate-500/75"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Subtle click-to-upload badge on hover/focus */}
+              <div className="pointer-events-none absolute inset-0 flex items-end justify-center p-2 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100">
+                <span className="inline-flex items-center gap-1 rounded-full bg-slate-950/85 px-2.5 py-1 text-[11px] font-bold text-white shadow-md backdrop-blur-xs">
+                  <Upload className="h-3 w-3 text-amber-300" />
+                  <span>Click to Upload Photo</span>
+                </span>
+              </div>
             </div>
 
-            <p className="mt-3 text-sm font-extrabold text-slate-900 dark:text-zinc-100">
+            {/* Synced 3-Step Loop Indicator */}
+            <div className="mt-2.5 flex items-center justify-center gap-1 sm:gap-1.5 text-[11px] font-semibold whitespace-nowrap">
+              <span className="demo-step-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-slate-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
+                <span className="sm:hidden">1. Upload</span>
+                <span className="hidden sm:inline">1. Upload Photo</span>
+              </span>
+              <span className="text-slate-300 dark:text-zinc-700" aria-hidden="true">→</span>
+              <span className="demo-step-2 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-slate-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
+                <span className="sm:hidden">2. 1-Click</span>
+                <span className="hidden sm:inline">2. 1-Click Auto</span>
+              </span>
+              <span className="text-slate-300 dark:text-zinc-700" aria-hidden="true">→</span>
+              <span className="demo-step-3 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-slate-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
+                <span className="sm:hidden">3. 8-Up</span>
+                <span className="hidden sm:inline">3. 8-Up Sheet</span>
+              </span>
+            </div>
+
+            <p className="mt-2.5 text-sm font-extrabold text-slate-900 dark:text-zinc-100">
               {isDraggingQuick ? (
                 "Release to Open Automatically"
               ) : (
                 <>
-                  <span className="sm:hidden">Upload Photo or PDF</span>
-                  <span className="hidden sm:inline">Drop Photo / PDF or Paste (Ctrl+V)</span>
+                  <span className="sm:hidden">Tap to Upload Photo or PDF</span>
+                  <span className="hidden sm:inline">Click to Upload · Drop or Paste (Ctrl+V)</span>
                 </>
               )}
             </p>
-            <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
               JPG, PNG, WebP or PDF · auto-routes to the right workspace
             </p>
 
-            <div className="mt-4 flex w-full sm:w-auto flex-wrap items-center justify-center gap-2 sm:gap-2.5">
-              <label className="inline-flex min-h-[44px] flex-1 sm:flex-none sm:min-h-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-amber-700 px-3 sm:px-4 py-2.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-amber-800 focus-within:ring-2 focus-within:ring-amber-500 focus-within:ring-offset-2 dark:focus-within:ring-offset-zinc-900">
+            <div
+              className="mt-3 flex w-full sm:w-auto flex-wrap items-center justify-center gap-2 sm:gap-2.5"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <label className="inline-flex min-h-[42px] flex-1 sm:flex-none sm:min-h-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-amber-700 px-3 sm:px-4 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-amber-800 focus-within:ring-2 focus-within:ring-amber-500 focus-within:ring-offset-2 dark:focus-within:ring-offset-zinc-900">
                 <Plus className="h-4 w-4 sm:h-3.5 sm:w-3.5 shrink-0" />
                 <span>Open Photo</span>
                 <input
+                  ref={photoInputRef}
                   type="file"
                   accept="image/*"
                   onChange={(e) => {
@@ -933,7 +1038,7 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
                 />
               </label>
 
-              <label className="inline-flex min-h-[44px] flex-1 sm:flex-none sm:min-h-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-slate-900 px-3 sm:px-4 py-2.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-slate-800 focus-within:ring-2 focus-within:ring-slate-500 focus-within:ring-offset-2 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:focus-within:ring-offset-zinc-900">
+              <label className="inline-flex min-h-[42px] flex-1 sm:flex-none sm:min-h-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-slate-900 px-3 sm:px-4 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-slate-800 focus-within:ring-2 focus-within:ring-slate-500 focus-within:ring-offset-2 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:focus-within:ring-offset-zinc-900">
                 <FileText className="h-4 w-4 sm:h-3.5 sm:w-3.5 shrink-0 text-amber-300" />
                 <span>Open PDF</span>
                 <input
@@ -1044,17 +1149,17 @@ export const StudioHomeHub: React.FC<StudioHomeHubProps> = ({
                 }`}
               >
                 <span
-                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                  className={`flex h-9 w-9 xl:h-10 xl:w-10 shrink-0 items-center justify-center rounded-lg transition-colors ${
                     task.fast
                       ? "bg-amber-700 text-white"
                       : "bg-slate-100 text-amber-700 group-hover:bg-amber-800 group-hover:text-white dark:bg-zinc-800 dark:text-amber-300 dark:group-hover:bg-amber-800"
                   }`}
                 >
-                  <Icon className="h-4 w-4" />
+                  <Icon className="h-4 w-4 xl:h-5 xl:w-5" />
                 </span>
 
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-xs font-bold leading-tight text-slate-900 dark:text-zinc-100">
+                  <span className="block truncate text-xs xl:text-[13px] font-bold leading-tight text-slate-900 dark:text-zinc-100">
                     {task.label}
                   </span>
                   <span className="mt-0.5 block truncate text-[11px] leading-tight text-slate-500 dark:text-zinc-400">

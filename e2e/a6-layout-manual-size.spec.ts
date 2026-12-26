@@ -174,15 +174,28 @@ function buildGeometryProbes(geom: GridGeometry) {
       const center = cellPoint(geom, c, r);
       points.push({ kind: `image-${c}-${r}`, ...center });
       // Horizontal gap between cut cells (when the cut gap is positive).
+      // Regular gaps (< 2.5 mm) draw ONE single centered dotted cut line in the middle;
+      // wide gaps (>= 2.5 mm) draw two separate cut lines leaving white paper in the center.
       if (c > 0) {
         const prevCutRight = geom.cutX0 + (c - 1) * geom.pitchX + geom.cutW;
         const curCutLeft = geom.cutX0 + c * geom.pitchX;
-        if (curCutLeft - prevCutRight > 0.2) {
+        const cutGap = curCutLeft - prevCutRight;
+        if (cutGap >= 2.5 - 1e-6) {
           points.push({
             kind: `hgap-${c}-${r}`,
             x: (prevCutRight + curCutLeft) / 2,
             y: geom.cutY0 + r * geom.pitchY + geom.cutH * 0.5,
           });
+        } else if (cutGap > 0.2) {
+          const midX = (prevCutRight + curCutLeft) / 2;
+          const curImageLeft = geom.imageX0 + c * geom.pitchX;
+          if (curImageLeft - midX >= 0.7) {
+            points.push({
+              kind: `hstrip-${c}-${r}`,
+              x: (midX + curImageLeft) / 2,
+              y: geom.imageY0 + r * geom.pitchY + geom.imageH * 0.5,
+            });
+          }
         }
       }
       // White safe-cut gutter between the cut line and the image border when
@@ -200,17 +213,40 @@ function buildGeometryProbes(geom: GridGeometry) {
   points.push({ kind: "margin-br", x: A6.w - 0.2, y: A6.h - 0.2 });
   points.push({ kind: "margin-top-center", x: A6.w / 2, y: 2 });
 
-  // Scan each cell's top cut-line dash (first 3.5 mm of stroke is ON).
+  // Scan each cell's top dotted cut line across a short stretch (inner rows share one centered line).
   const scans: Array<{ kind: string; points: Array<{ x: number; y: number }> }> = [];
   for (let r = 0; r < geom.rows; r++) {
     for (let c = 0; c < geom.cols; c++) {
-      const cx = geom.cutX0 + c * geom.pitchX + Math.min(1, geom.cutW * 0.2);
-      const cy = geom.cutY0 + r * geom.pitchY;
+      const xStart = geom.cutX0 + c * geom.pitchX + 0.5;
+      const xEnd = xStart + Math.min(2.5, geom.cutW * 0.4);
+      const cy =
+        r > 0
+          ? geom.cutY0 + (r - 1) * geom.pitchY + geom.cutH + (geom.pitchY - geom.cutH) / 2
+          : geom.cutY0;
       const scan: Array<{ x: number; y: number }> = [];
-      for (let d = -0.18; d <= 0.181; d += 0.03) {
-        scan.push({ x: cx, y: cy + d });
+      for (let x = xStart; x <= xEnd + 0.001; x += 0.2) {
+        for (let d = -0.18; d <= 0.181; d += 0.06) {
+          scan.push({ x, y: cy + d });
+        }
       }
       scans.push({ kind: `cut-${c}-${r}`, points: scan });
+      if (c > 0) {
+        const prevCutRight = geom.cutX0 + (c - 1) * geom.pitchX + geom.cutW;
+        const curCutLeft = geom.cutX0 + c * geom.pitchX;
+        const cutGap = curCutLeft - prevCutRight;
+        if (cutGap > 0.2 && cutGap < 2.5 - 1e-6) {
+          const cx = (prevCutRight + curCutLeft) / 2;
+          const yStart = geom.cutY0 + r * geom.pitchY + 0.5;
+          const yEnd = yStart + Math.min(2.5, geom.cutH * 0.4);
+          const vscan: Array<{ x: number; y: number }> = [];
+          for (let y = yStart; y <= yEnd + 0.001; y += 0.2) {
+            for (let d = -0.18; d <= 0.181; d += 0.06) {
+              vscan.push({ x: cx + d, y });
+            }
+          }
+          scans.push({ kind: `cut-v-${c}-${r}`, points: vscan });
+        }
+      }
     }
   }
   return { points, scans };
@@ -401,8 +437,9 @@ test("A6 8-up / compact 10-up geometry, safe-cut controls, undo/redo, draft pers
   await expect(page.getByTestId("sheet-cut-size")).toHaveText("Final Scissors Cut Size 36×46 mm");
   await expect(page.getByTestId("sheet-grid")).toHaveText("Grid Capacity 4×2 (8 photos)");
   await expect(page.getByTestId("sheet-safe-cut-margin")).toHaveText("Safe Cut Margin 0.5 mm");
-  await expect(page.getByTestId("cut-line-guide")).toContainText("0.5 mm outside the visible image");
-  await expect(page.getByTestId("cut-line-guide")).toContainText("1 mm spare strip");
+  await expect(page.getByTestId("cut-line-guide")).toContainText("single centered dotted line");
+  await expect(page.getByTestId("cut-line-guide")).toContainText("1 mm outside each adjacent image");
+  await expect(page.getByTestId("cut-line-guide")).toContainText("0.5 mm outside edge photos");
   await expect(page.getByText(/8 Photos · 300 DPI/i)).toBeVisible();
   const toggle = page.getByTestId("a6-layout-toggle");
 
@@ -515,7 +552,7 @@ test("A6 8-up / compact 10-up geometry, safe-cut controls, undo/redo, draft pers
   await expectProofGeometry(page, COMPACT_10_MARGIN_1_5, { cutColor: [255, 0, 0] });
 
   // --- Save a custom sheet preset (controller + history + draft) ---
-  await preview.getByRole("button", { name: "Manual Size" }).click();
+  await preview.getByRole("button", { name: "Paper Size" }).click();
   const sheetPanel = preview.getByTestId("sheet-manual-size");
   await expect(sheetPanel).toBeVisible();
   await sheetPanel.getByLabel("Custom preset name").fill("A6 Compact Saved");
@@ -564,7 +601,7 @@ test("A6 8-up / compact 10-up geometry, safe-cut controls, undo/redo, draft pers
   );
   await expect(restoredDialog.getByLabel("Cut line color")).toHaveValue("#ff0000");
   await expect(restoredDialog.getByLabel("Cut line thickness px")).toHaveValue("3");
-  await preview.getByRole("button", { name: "Manual Size" }).click();
+  await preview.getByRole("button", { name: "Paper Size" }).click();
   await expect(
     preview
       .getByTestId("sheet-manual-size")
@@ -593,7 +630,7 @@ test("A6 8-up / compact 10-up geometry, safe-cut controls, undo/redo, draft pers
   });
   await expect(resetDialog.getByLabel("Cut line color")).toHaveValue("#475569");
   await expect(resetDialog.getByLabel("Cut line thickness px")).toHaveValue("2");
-  await preview.getByRole("button", { name: "Manual Size" }).click();
+  await preview.getByRole("button", { name: "Paper Size" }).click();
   await expect(
     preview
       .getByTestId("sheet-manual-size")
@@ -618,7 +655,7 @@ test("Manual Size sheet paper: validation, aspect lock, presets, live preview, r
 
   await openPassportPreview(page);
   const preview = page.locator("#print-layout-component");
-  await preview.getByRole("button", { name: "Manual Size" }).click();
+  await preview.getByRole("button", { name: "Paper Size" }).click();
   const panel = preview.getByTestId("sheet-manual-size");
   await expect(panel).toBeVisible();
   const widthInput = panel.getByRole("spinbutton", { name: "Custom paper width mm" });
@@ -703,7 +740,7 @@ test("Manual Size sheet paper: validation, aspect lock, presets, live preview, r
   await expect(page.getByText(/30 Photos · 300 DPI/i)).toBeVisible();
 
   // Reset returns to A6 standard paper.
-  await preview.getByRole("button", { name: "Manual Size" }).click();
+  await preview.getByRole("button", { name: "Paper Size" }).click();
   await expect(panel).toBeVisible();
   await panel.getByRole("button", { name: "Reset", exact: true }).click();
   await expect(panel).toBeHidden();
@@ -729,7 +766,7 @@ test("Manual Size photo: validation, aspect lock, saved preset apply & reset", a
     timeout: 20_000,
   });
 
-  await page.getByRole("button", { name: "Manual Size" }).click();
+  await page.getByRole("button", { name: "Photo Size" }).click();
   const panel = page.getByTestId("photo-manual-size");
   await expect(panel).toBeVisible();
   const widthInput = panel.getByRole("spinbutton", { name: "Custom width mm" });
@@ -942,7 +979,7 @@ test("Manual Photo Size across A6 Standard/Compact transitions: capacity, copies
   const headerManualBtn = page
     .locator("header:visible")
     .first()
-    .getByRole("button", { name: "Manual Size", exact: true });
+    .getByRole("button", { name: "Photo Size", exact: true });
   await headerManualBtn.click();
   const panel = page.getByTestId("photo-manual-size");
   await expect(panel).toBeVisible();

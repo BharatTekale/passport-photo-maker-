@@ -52,6 +52,7 @@ export default function App() {
     customSize,
     cutLineColor,
     cutLineThicknessPx,
+    cutLineStyle,
     dismissedRecoveryBar,
     extractMetadataForDataUrl,
     handleApplyOptimalPrintSize,
@@ -88,6 +89,7 @@ export default function App() {
     setCustomSize,
     setCutLineColor,
     setCutLineThicknessPx,
+    setCutLineStyle,
     setDismissedRecoveryBar,
     setFilters,
     setGapMm,
@@ -262,6 +264,13 @@ export default function App() {
                 }
                 if (typeof rec.payload.cutLineThicknessPx === "number") {
                   setCutLineThicknessPx(rec.payload.cutLineThicknessPx);
+                }
+                if (
+                  rec.payload.cutLineStyle === "dotted" ||
+                  rec.payload.cutLineStyle === "dashed" ||
+                  rec.payload.cutLineStyle === "solid"
+                ) {
+                  setCutLineStyle(rec.payload.cutLineStyle);
                 }
                 if (Array.isArray(rec.payload.customPhotoPresets)) {
                   setCustomPhotoPresets(rec.payload.customPhotoPresets);

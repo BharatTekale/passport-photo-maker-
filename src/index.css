@@ -120,55 +120,208 @@
 
 @keyframes xerox-scan-beam {
   0% {
-    transform: translateX(-4%);
+    transform: translateX(-2%);
     opacity: 0;
   }
-  2.5% {
-    transform: translateX(-2%);
+  4% {
+    transform: translateX(-1%);
     opacity: 1;
   }
-  80% {
+  42% {
     transform: translateX(101%);
     opacity: 1;
   }
-  84% {
-    transform: translateX(103%);
-    opacity: 0.85;
+  46% {
+    transform: translateX(102%);
+    opacity: 0;
   }
-  90% {
-    transform: translateX(103%);
+  56% {
+    transform: translateX(102%);
+    opacity: 0;
+  }
+  60% {
+    transform: translateX(100%);
+    opacity: 0.42;
+  }
+  80% {
+    transform: translateX(-1%);
+    opacity: 0.35;
+  }
+  84% {
+    transform: translateX(-2%);
     opacity: 0;
   }
   100% {
-    transform: translateX(103%);
+    transform: translateX(-2%);
     opacity: 0;
   }
 }
 
 @keyframes xerox-text-exposure {
   0% {
-    background-position: 104% 0;
+    background-position: 102% 0;
     opacity: 0;
   }
-  2.5% {
-    background-position: 102% 0;
+  4% {
+    background-position: 101% 0;
     opacity: 1;
+  }
+  42% {
+    background-position: -1% 0;
+    opacity: 1;
+  }
+  46% {
+    background-position: -2% 0;
+    opacity: 0;
+  }
+  56% {
+    background-position: -2% 0;
+    opacity: 0;
+  }
+  60% {
+    background-position: 0% 0;
+    opacity: 0.35;
   }
   80% {
-    background-position: -2% 0;
-    opacity: 1;
+    background-position: 101% 0;
+    opacity: 0.3;
   }
   84% {
-    background-position: -4% 0;
-    opacity: 0.85;
-  }
-  90% {
-    background-position: -4% 0;
+    background-position: 102% 0;
     opacity: 0;
   }
   100% {
-    background-position: -4% 0;
+    background-position: 102% 0;
     opacity: 0;
+  }
+}
+
+/* Looping 1-Click Passport Upload -> Scan Wipe -> 8-Up A6 Sheet Demo (6.6s cycle) */
+@keyframes demo-single-stage {
+  0% {
+    opacity: 0;
+    transform: scale(0.9) translateY(8px);
+  }
+  6%,
+  49% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  57%,
+  96% {
+    opacity: 0;
+    transform: scale(0.93) translateY(-4px);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.9) translateY(8px);
+  }
+}
+
+@keyframes demo-red-wipe {
+  0%,
+  20% {
+    clip-path: inset(0 0 100% 0);
+  }
+  45%,
+  96% {
+    clip-path: inset(0 0 0% 0);
+  }
+  100% {
+    clip-path: inset(0 0 100% 0);
+  }
+}
+
+@keyframes demo-scan-lamp {
+  0%,
+  18% {
+    top: -2%;
+    opacity: 0;
+  }
+  21% {
+    top: 0%;
+    opacity: 1;
+  }
+  45% {
+    top: 100%;
+    opacity: 1;
+  }
+  49%,
+  100% {
+    top: 102%;
+    opacity: 0;
+  }
+}
+
+@keyframes demo-sheet-stage {
+  0%,
+  50% {
+    opacity: 0;
+    transform: scale(0.92) translateY(6px);
+  }
+  58%,
+  89% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  96%,
+  100% {
+    opacity: 0;
+    transform: scale(0.96) translateY(-2px);
+  }
+}
+
+@keyframes demo-step-1 {
+  0%,
+  20% {
+    color: #9a3412;
+    background-color: rgba(254, 243, 199, 0.95);
+    border-color: rgba(217, 119, 6, 0.55);
+  }
+  23%,
+  96% {
+    color: #64748b;
+    background-color: rgba(248, 250, 252, 0.9);
+    border-color: rgba(226, 232, 240, 0.9);
+  }
+  100% {
+    color: #9a3412;
+    background-color: rgba(254, 243, 199, 0.95);
+    border-color: rgba(217, 119, 6, 0.55);
+  }
+}
+
+@keyframes demo-step-2 {
+  0%,
+  20%,
+  52%,
+  100% {
+    color: #64748b;
+    background-color: rgba(248, 250, 252, 0.9);
+    border-color: rgba(226, 232, 240, 0.9);
+  }
+  24%,
+  49% {
+    color: #065f46;
+    background-color: rgba(209, 250, 229, 0.95);
+    border-color: rgba(16, 185, 129, 0.55);
+  }
+}
+
+@keyframes demo-step-3 {
+  0%,
+  52%,
+  95%,
+  100% {
+    color: #64748b;
+    background-color: rgba(248, 250, 252, 0.9);
+    border-color: rgba(226, 232, 240, 0.9);
+  }
+  56%,
+  89% {
+    color: #1e3a8a;
+    background-color: rgba(219, 234, 254, 0.95);
+    border-color: rgba(59, 130, 246, 0.55);
   }
 }
 
@@ -197,11 +350,12 @@
   animation-play-state: paused;
 }
 
-/* Real Xerox Photocopier Optical Scanner Light Sweep on SUNIL XEROX */
+/* Classic Old Xerox / Canon Flatbed Copier Fluorescent Scan Lamp */
 .xerox-brand-stage {
   position: relative;
   display: inline-block;
   max-width: 100%;
+  padding-inline: 2px;
 }
 
 .xerox-brand-base {
@@ -232,30 +386,28 @@
 .xerox-brand-exposure {
   position: absolute;
   inset: 0;
+  padding-inline: 2px;
   pointer-events: none;
   user-select: none;
   background-image: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(74, 222, 128, 0) 40%,
-    rgba(74, 222, 128, 0.16) 43.5%,
-    rgba(0, 255, 102, 0.5) 47%,
-    rgba(255, 255, 255, 0.92) 49.3%,
+    transparent 44%,
+    rgba(16, 185, 129, 0.22) 47%,
+    rgba(167, 243, 208, 0.72) 48.8%,
     #ffffff 50%,
-    rgba(255, 255, 255, 0.92) 50.7%,
-    rgba(0, 255, 102, 0.54) 53%,
-    rgba(74, 222, 128, 0.18) 56.5%,
-    transparent 60%,
+    rgba(209, 250, 229, 0.72) 51.2%,
+    rgba(16, 185, 129, 0.22) 53%,
+    transparent 56%,
     transparent 100%
   );
   background-size: 200% 100%;
   background-clip: text;
   -webkit-background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 0 6px rgba(0, 255, 102, 0.6))
-    drop-shadow(0 0 14px rgba(74, 222, 128, 0.35));
+  filter: drop-shadow(0 0 3px rgba(16, 185, 129, 0.42));
   mix-blend-mode: screen;
-  animation: xerox-text-exposure 4.4s linear 1 forwards;
+  animation: xerox-text-exposure 5.6s cubic-bezier(0.37, 0, 0.63, 1) infinite;
   will-change: background-position, opacity;
 }
 
@@ -263,39 +415,36 @@
   background-image: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(74, 222, 128, 0) 38%,
-    rgba(74, 222, 128, 0.2) 42%,
-    rgba(0, 255, 102, 0.65) 46%,
-    rgba(255, 255, 255, 0.96) 49%,
+    transparent 43%,
+    rgba(16, 185, 129, 0.28) 46.5%,
+    rgba(167, 243, 208, 0.8) 48.5%,
     #ffffff 50%,
-    rgba(255, 255, 255, 0.96) 51%,
-    rgba(0, 255, 102, 0.7) 54%,
-    rgba(74, 222, 128, 0.22) 58%,
-    transparent 62%,
+    rgba(209, 250, 229, 0.8) 51.5%,
+    rgba(16, 185, 129, 0.28) 53.5%,
+    transparent 57%,
     transparent 100%
   );
-  filter: drop-shadow(0 0 7px rgba(255, 255, 255, 0.95))
-    drop-shadow(0 0 18px rgba(0, 255, 102, 0.8))
-    drop-shadow(0 0 32px rgba(74, 222, 128, 0.5));
+  filter: drop-shadow(0 0 6px rgba(209, 250, 229, 0.8))
+    drop-shadow(0 0 14px rgba(16, 185, 129, 0.55));
 }
 
 .xerox-beam-track {
   position: absolute;
-  inset: -16px -14px -10px -14px;
+  inset: -6px -8px -4px -8px;
   pointer-events: none;
   overflow: hidden;
   -webkit-mask-image: linear-gradient(
     90deg,
     transparent 0%,
-    #000 6%,
-    #000 94%,
+    #000 5%,
+    #000 95%,
     transparent 100%
   );
   mask-image: linear-gradient(
     90deg,
     transparent 0%,
-    #000 6%,
-    #000 94%,
+    #000 5%,
+    #000 95%,
     transparent 100%
   );
 }
@@ -305,104 +454,74 @@
   inset: 0;
   width: 100%;
   height: 100%;
-  animation: xerox-scan-beam 4.4s linear 1 forwards;
+  animation: xerox-scan-beam 5.6s cubic-bezier(0.37, 0, 0.63, 1) infinite;
   will-change: transform, opacity;
 }
 
-/* Soft emerald optical bloom around the moving photocopier laser slit */
+/* Flatbed copier fluorescent platen wash trailing gently behind the glass lamp */
 .xerox-beam-halo {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 68px;
+  transform: translateX(-62%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(16, 185, 129, 0.08) 28%,
+    rgba(110, 231, 183, 0.28) 58%,
+    rgba(255, 255, 255, 0.72) 64%,
+    rgba(167, 243, 208, 0.24) 76%,
+    transparent 100%
+  );
+  filter: blur(2px);
+}
+
+.dark .xerox-beam-halo {
+  width: 84px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(16, 185, 129, 0.14) 26%,
+    rgba(110, 231, 183, 0.42) 56%,
+    rgba(255, 255, 255, 0.85) 64%,
+    rgba(167, 243, 208, 0.34) 76%,
+    transparent 100%
+  );
+  filter: blur(2.5px);
+}
+
+/* Crisp straight white-mint fluorescent tube core (old Xerox/Canon copier bar) */
+.xerox-beam-core {
   position: absolute;
   top: 2px;
   bottom: 2px;
   left: 0;
-  width: 104px;
-  transform: translateX(-50%);
-  background:
-    radial-gradient(
-      ellipse 46% 48% at 50% 50%,
-      rgba(255, 255, 255, 0.95) 0%,
-      rgba(0, 255, 102, 0.62) 18%,
-      rgba(74, 222, 128, 0.34) 45%,
-      rgba(0, 255, 102, 0.09) 68%,
-      transparent 84%
-    ),
-    radial-gradient(
-      ellipse 88% 88% at 50% 50%,
-      rgba(74, 222, 128, 0.24) 0%,
-      transparent 72%
-    );
-  filter: blur(3px) saturate(1.15);
-  mix-blend-mode: screen;
-}
-
-.dark .xerox-beam-halo {
-  width: 132px;
-  background:
-    radial-gradient(
-      ellipse 46% 48% at 50% 50%,
-      rgba(255, 255, 255, 1) 0%,
-      rgba(0, 255, 102, 0.78) 17%,
-      rgba(74, 222, 128, 0.42) 43%,
-      rgba(0, 255, 102, 0.13) 66%,
-      transparent 84%
-    ),
-    radial-gradient(
-      ellipse 92% 92% at 50% 50%,
-      rgba(74, 222, 128, 0.34) 0%,
-      transparent 74%
-    );
-  filter: blur(4px) saturate(1.25);
-}
-
-/* Razor-sharp pure-white Xerox laser slit with emerald optical spill */
-.xerox-beam-core {
-  position: absolute;
-  top: 8px;
-  bottom: 6px;
-  left: 0;
-  width: 2.5px;
+  width: 3px;
   border-radius: 9999px;
   transform: translateX(-50%);
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0.9) 12%,
-    #ffffff 46%,
-    #ffffff 54%,
-    rgba(255, 255, 255, 0.9) 88%,
-    rgba(255, 255, 255, 0) 100%
+    rgba(209, 250, 229, 0) 0%,
+    rgba(236, 253, 245, 0.95) 8%,
+    #ffffff 20%,
+    #ffffff 80%,
+    rgba(236, 253, 245, 0.95) 92%,
+    rgba(209, 250, 229, 0) 100%
   );
   box-shadow:
-    0 0 4px 0 rgba(255, 255, 255, 0.98),
-    0 0 9px 1px rgba(0, 255, 102, 0.92),
-    0 0 18px 4px rgba(0, 255, 102, 0.68),
-    0 0 34px 8px rgba(74, 222, 128, 0.4),
-    0 0 58px 16px rgba(74, 222, 128, 0.2);
-  -webkit-mask-image: linear-gradient(
-    180deg,
-    transparent 0%,
-    #000 10%,
-    #000 90%,
-    transparent 100%
-  );
-  mask-image: linear-gradient(
-    180deg,
-    transparent 0%,
-    #000 10%,
-    #000 90%,
-    transparent 100%
-  );
-  mix-blend-mode: screen;
+    0 0 3px 0 rgba(255, 255, 255, 0.98),
+    0 0 8px 1px rgba(16, 185, 129, 0.72),
+    0 0 18px 3px rgba(52, 211, 153, 0.32);
 }
 
 .dark .xerox-beam-core {
-  width: 3px;
+  width: 3.5px;
   box-shadow:
-    0 0 5px 1px #ffffff,
-    0 0 12px 2px rgba(255, 255, 255, 0.95),
-    0 0 24px 5px rgba(0, 255, 102, 0.9),
-    0 0 44px 10px rgba(74, 222, 128, 0.62),
-    0 0 72px 18px rgba(0, 255, 102, 0.3);
+    0 0 4px 1px #ffffff,
+    0 0 12px 2px rgba(110, 231, 183, 0.85),
+    0 0 26px 5px rgba(16, 185, 129, 0.45);
 }
 
 .xerox-rail-head {
@@ -411,36 +530,123 @@
   width: 100%;
   height: 100%;
   pointer-events: none;
-  animation: xerox-scan-beam 4.4s linear 1 forwards;
+  animation: xerox-scan-beam 5.6s cubic-bezier(0.37, 0, 0.63, 1) infinite;
   will-change: transform, opacity;
 }
 
-/* Synced green-white specular streak along the divider under the heading */
+/* Synced specular glint along the optical carriage guide rail under the brand name */
 .xerox-rail-glow {
   position: absolute;
   top: 50%;
   left: 0;
-  width: 112px;
+  width: 96px;
   height: 3px;
   border-radius: 9999px;
   transform: translate(-50%, -50%);
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(74, 222, 128, 0.16) 18%,
-    rgba(0, 255, 102, 0.82) 40%,
-    rgba(255, 255, 255, 0.98) 48%,
+    rgba(16, 185, 129, 0.2) 18%,
+    rgba(110, 231, 183, 0.8) 40%,
     #ffffff 50%,
-    rgba(255, 255, 255, 0.98) 52%,
-    rgba(0, 255, 102, 0.82) 60%,
-    rgba(74, 222, 128, 0.16) 82%,
+    rgba(110, 231, 183, 0.8) 60%,
+    rgba(16, 185, 129, 0.2) 82%,
     transparent 100%
   );
   box-shadow:
-    0 0 6px 1px rgba(0, 255, 102, 0.9),
-    0 0 14px 3px rgba(74, 222, 128, 0.55),
-    0 0 26px 6px rgba(74, 222, 128, 0.22);
-  mix-blend-mode: screen;
+    0 0 6px 1px rgba(16, 185, 129, 0.72),
+    0 0 14px 2px rgba(110, 231, 183, 0.42);
+}
+
+/* Right Hero Dropzone: 1-Click Passport Magic Loop Classes */
+.demo-single-stage {
+  animation: demo-single-stage 6.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.demo-red-wipe {
+  animation: demo-red-wipe 6.6s linear infinite;
+}
+
+.demo-scan-lamp {
+  animation: demo-scan-lamp 6.6s linear infinite;
+}
+
+.demo-sheet-stage {
+  animation: demo-sheet-stage 6.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.demo-step-1 {
+  animation: demo-step-1 6.6s ease infinite;
+}
+
+.demo-step-2 {
+  animation: demo-step-2 6.6s ease infinite;
+}
+
+.demo-step-3 {
+  animation: demo-step-3 6.6s ease infinite;
+}
+
+@keyframes demo-step-1-dark {
+  0%,
+  20%,
+  100% {
+    color: #fde68a;
+    background-color: rgba(120, 53, 15, 0.55);
+    border-color: rgba(245, 158, 11, 0.65);
+  }
+  23%,
+  96% {
+    color: #a1a1aa;
+    background-color: rgba(24, 24, 27, 0.85);
+    border-color: rgba(63, 63, 70, 0.9);
+  }
+}
+
+@keyframes demo-step-2-dark {
+  0%,
+  20%,
+  52%,
+  100% {
+    color: #a1a1aa;
+    background-color: rgba(24, 24, 27, 0.85);
+    border-color: rgba(63, 63, 70, 0.9);
+  }
+  24%,
+  49% {
+    color: #6ee7b7;
+    background-color: rgba(6, 78, 59, 0.6);
+    border-color: rgba(16, 185, 129, 0.65);
+  }
+}
+
+@keyframes demo-step-3-dark {
+  0%,
+  52%,
+  95%,
+  100% {
+    color: #a1a1aa;
+    background-color: rgba(24, 24, 27, 0.85);
+    border-color: rgba(63, 63, 70, 0.9);
+  }
+  56%,
+  89% {
+    color: #93c5fd;
+    background-color: rgba(30, 58, 138, 0.6);
+    border-color: rgba(59, 130, 246, 0.65);
+  }
+}
+
+.dark .demo-step-1 {
+  animation: demo-step-1-dark 6.6s ease infinite;
+}
+
+.dark .demo-step-2 {
+  animation: demo-step-2-dark 6.6s ease infinite;
+}
+
+.dark .demo-step-3 {
+  animation: demo-step-3-dark 6.6s ease infinite;
 }
 
 @supports (mix-blend-mode: plus-lighter) {
@@ -454,8 +660,26 @@
 @media (prefers-reduced-motion: reduce) {
   .xerox-brand-exposure,
   .xerox-beam-track,
-  .xerox-rail-head {
+  .xerox-rail-head,
+  .demo-scan-lamp {
     display: none !important;
+  }
+
+  .demo-single-stage {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+
+  .demo-sheet-stage {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .demo-step-1,
+  .demo-step-2,
+  .demo-step-3 {
+    animation: none !important;
   }
 
   *,

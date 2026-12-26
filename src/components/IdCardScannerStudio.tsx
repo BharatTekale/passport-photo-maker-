@@ -417,6 +417,7 @@ interface QuadEditorProps {
   rotation: number;
   corners: QuadCorners;
   onChange: (next: QuadCorners) => void;
+  size?: "compact" | "large";
 }
 
 const InteractiveQuadEditor: React.FC<QuadEditorProps> = ({
@@ -424,10 +425,35 @@ const InteractiveQuadEditor: React.FC<QuadEditorProps> = ({
   rotation,
   corners,
   onChange,
+  size = "compact",
 }) => {
+  const isLarge = size === "large";
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
   const [rotatedPreviewUrl, setRotatedPreviewUrl] = useState<string>(imageSrc);
+  const [naturalDims, setNaturalDims] = useState<{ w: number; h: number } | null>(null);
+  const [stageDims, setStageDims] = useState<{ w: number; h: number } | null>(null);
+
+  useEffect(() => {
+    if (!isLarge) return;
+    const el = stageRef.current;
+    if (!el) return;
+    const update = () => {
+      const cs = window.getComputedStyle(el);
+      const padX = parseFloat(cs.paddingLeft || "0") + parseFloat(cs.paddingRight || "0");
+      const padY = parseFloat(cs.paddingTop || "0") + parseFloat(cs.paddingBottom || "0");
+      // Reserve 36px so the 32px corner handles overhanging image edges never clip.
+      setStageDims({
+        w: Math.max(0, el.clientWidth - padX - 36),
+        h: Math.max(0, el.clientHeight - padY - 36),
+      });
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [isLarge]);
 
   useEffect(() => {
     let active = true;
@@ -494,14 +520,50 @@ const InteractiveQuadEditor: React.FC<QuadEditorProps> = ({
 
   const polyPoints = corners.map((p) => `${(p.x * 100).toFixed(2)},${(p.y * 100).toFixed(2)}`).join(" ");
 
+  const fittedLargeStyle: React.CSSProperties | undefined = useMemo(() => {
+    if (!isLarge || !naturalDims || !stageDims || stageDims.w <= 0 || stageDims.h <= 0) {
+      return undefined;
+    }
+    const scale = Math.min(stageDims.w / naturalDims.w, stageDims.h / naturalDims.h);
+    return {
+      width: `${Math.max(1, Math.floor(naturalDims.w * scale))}px`,
+      height: `${Math.max(1, Math.floor(naturalDims.h * scale))}px`,
+    };
+  }, [isLarge, naturalDims, stageDims]);
+
   return (
-    <div className="flex items-center justify-center bg-slate-900/95 rounded-xl p-2.5 overflow-hidden select-none">
-      <div ref={containerRef} className="relative inline-block max-w-full max-h-[290px] touch-none">
+    <div
+      ref={stageRef}
+      className={
+        isLarge
+          ? "flex h-full w-full min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl bg-slate-900/95 p-3 sm:p-5 select-none"
+          : "flex items-center justify-center overflow-hidden rounded-xl bg-slate-900/95 p-2.5 select-none"
+      }
+    >
+      <div
+        ref={containerRef}
+        className={`relative inline-block max-w-full touch-none ${
+          isLarge ? "max-h-full" : "max-h-[290px]"
+        }`}
+      >
         <img
           src={rotatedPreviewUrl}
           alt="Crop and perspective corner alignment"
           draggable={false}
-          className="block max-w-full max-h-[272px] w-auto h-auto rounded-md pointer-events-none select-none"
+          style={fittedLargeStyle}
+          onLoad={(e) => {
+            const imgEl = e.currentTarget;
+            if (imgEl.naturalWidth > 0 && imgEl.naturalHeight > 0) {
+              setNaturalDims({ w: imgEl.naturalWidth, h: imgEl.naturalHeight });
+            }
+          }}
+          className={`block rounded-md pointer-events-none select-none ${
+            isLarge
+              ? fittedLargeStyle
+                ? "shadow-2xl"
+                : "w-auto h-auto max-w-full max-h-[calc(100dvh-285px)] shadow-2xl"
+              : "w-auto h-auto max-w-full max-h-[272px]"
+          }`}
         />
 
         <svg
@@ -513,7 +575,7 @@ const InteractiveQuadEditor: React.FC<QuadEditorProps> = ({
             points={polyPoints}
             fill="rgba(245, 158, 11, 0.14)"
             stroke="#f59e0b"
-            strokeWidth="0.9"
+            strokeWidth={isLarge ? "1.1" : "0.9"}
             vectorEffect="non-scaling-stroke"
           />
         </svg>
@@ -529,7 +591,9 @@ const InteractiveQuadEditor: React.FC<QuadEditorProps> = ({
             }}
             aria-label={`Drag ${CORNER_LABELS[idx]} corner`}
             style={{ left: `${pt.x * 100}%`, top: `${pt.y * 100}%` }}
-            className={`absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full border-2 border-white shadow-md flex items-center justify-center text-[11px] font-mono font-bold cursor-grab active:cursor-grabbing transition-transform ${
+            className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white flex items-center justify-center font-mono font-bold cursor-grab active:cursor-grabbing transition-transform ${
+              isLarge ? "w-8 h-8 text-xs shadow-lg" : "w-6 h-6 text-[11px] shadow-md"
+            } ${
               draggingIdx === idx ? "bg-amber-500 text-white scale-115" : "bg-amber-700 text-white hover:scale-110"
             }`}
           >
@@ -564,6 +628,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
   const [frontCard, setFrontCard] = useState<CardSideData | null>(null);
   const [backCard, setBackCard] = useState<CardSideData | null>(null);
   const [editingSide, setEditingSide] = useState<"front" | "back">("front");
+  const [idBoardView, setIdBoardView] = useState<"sheet" | "editor">("sheet");
   const [cameraTarget, setCameraTarget] = useState<"front" | "back" | "doc" | null>(null);
   const [printerScanTarget, setPrinterScanTarget] = useState<"front" | "back" | "doc" | null>(null);
 
@@ -3512,6 +3577,12 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
     }
   };
 
+  useEffect(() => {
+    if (!frontCard && !backCard && idBoardView === "editor") {
+      setIdBoardView("sheet");
+    }
+  }, [frontCard, backCard, idBoardView]);
+
   const activeSideData = editingSide === "front" ? frontCard : backCard;
   const activePrintGroup = printSheetGroups[safePrintSheetIdx] || [];
   const activePrintSheetMeta = resolvePrintSheetDimsMm(activePrintGroup);
@@ -3733,8 +3804,16 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                       <div
                         key={side}
                         data-testid={`id-card-${side}-slot`}
-                        onClick={() => setEditingSide(side)}
-                        className={`cursor-pointer space-y-2 rounded-xl border p-2.5 transition-colors ${
+                        onClick={() => {
+                          setEditingSide(side);
+                          if (card) setIdBoardView("editor");
+                        }}
+                        title={
+                          card
+                            ? `Click to open ${side} image on the big canvas`
+                            : `Select ${side} side`
+                        }
+                        className={`cursor-pointer overflow-hidden space-y-2 rounded-xl border p-2.5 transition-colors ${
                           isSelected
                             ? "border-amber-600 bg-amber-50/50 dark:bg-amber-950/25"
                             : "border-slate-200 bg-slate-50/50 hover:border-slate-300 dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-zinc-700"
@@ -3784,10 +3863,10 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                             </div>
                           )}
                         </div>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1">
                           <label
                             onClick={(e) => e.stopPropagation()}
-                            className="flex-1 min-h-[38px] sm:min-h-0 py-1.5 px-2 rounded-lg bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 text-xs sm:text-[11px] font-semibold text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 flex items-center justify-center gap-1 cursor-pointer"
+                            className="flex-1 min-w-[68px] min-h-[38px] sm:min-h-0 py-1.5 px-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 text-xs sm:text-[11px] font-semibold text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 flex items-center justify-center gap-1 cursor-pointer"
                           >
                             <Upload className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-amber-600 shrink-0" />
                             <span>{card ? "Replace" : "Upload"}</span>
@@ -3832,7 +3911,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                 </div>
 
                 {autoMatchedBadge && (
-                  <div className="flex items-start gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[10.5px] font-semibold leading-snug text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300">
+                  <div className="flex items-start gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold leading-snug text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300">
                     <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
                     <span>Auto-matched Front &amp; Back • Click ⇄ Swap if needed</span>
                   </div>
@@ -3886,11 +3965,33 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
               {/* 2. Interactive 4-Corner Auto-Crop & Perspective Flatten */}
               {activeSideData ? (
                 <div className="space-y-2.5 pt-3 border-t border-slate-100 dark:border-zinc-800">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span className="text-[11px] font-bold text-slate-700 dark:text-zinc-300 capitalize">
                       2. {editingSide} Edit / Manual Adjust
                     </span>
                     <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setIdBoardView((v) => (v === "editor" ? "sheet" : "editor"))}
+                        className="px-2 py-0.5 rounded-md border border-amber-500/50 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 text-[11px] font-semibold hover:bg-amber-100 dark:hover:bg-amber-950/60 flex items-center gap-1 cursor-pointer"
+                        title={
+                          idBoardView === "editor"
+                            ? "Show live A4 print sheet on the big canvas"
+                            : "Open selected card on the big canvas for easy corner adjustment"
+                        }
+                      >
+                        {idBoardView === "editor" ? (
+                          <>
+                            <Minimize2 className="w-3 h-3" />
+                            <span>Sheet</span>
+                          </>
+                        ) : (
+                          <>
+                            <Maximize2 className="w-3 h-3" />
+                            <span>Big View</span>
+                          </>
+                        )}
+                      </button>
                       <button
                         type="button"
                         onClick={() =>
@@ -3936,20 +4037,35 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                     </div>
                   </div>
 
-                  <InteractiveQuadEditor
-                    imageSrc={activeSideData.dataUrl}
-                    rotation={activeSideData.rotation}
-                    corners={activeSideData.corners}
-                    onChange={(corners) => updateActiveCard({ corners })}
-                  />
+                  {idBoardView === "editor" ? (
+                    <div className="rounded-xl border border-amber-500/40 bg-amber-50/70 dark:bg-amber-950/25 px-3 py-2.5 flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-semibold text-amber-900 dark:text-amber-200 capitalize leading-snug">
+                        {editingSide} image is open on the big canvas →
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setIdBoardView("sheet")}
+                        className="shrink-0 rounded-lg bg-white dark:bg-zinc-900 border border-amber-400/70 px-2 py-1 text-[11px] font-bold text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-950/60 cursor-pointer"
+                      >
+                        A4 Sheet
+                      </button>
+                    </div>
+                  ) : (
+                    <InteractiveQuadEditor
+                      imageSrc={activeSideData.dataUrl}
+                      rotation={activeSideData.rotation}
+                      corners={activeSideData.corners}
+                      onChange={(corners) => updateActiveCard({ corners })}
+                    />
+                  )}
 
-                  <div className="grid grid-cols-5 gap-1">
+                  <div className="flex flex-wrap gap-1.5">
                     {FILTER_PRESETS.map((f) => (
                       <button
                         key={f.id}
                         type="button"
                         onClick={() => updateActiveCard({ filter: f.id })}
-                        className={`py-1.5 px-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors truncate ${
+                        className={`flex-1 min-w-[74px] py-1.5 px-2 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap ${
                           activeSideData.filter === f.id
                             ? "bg-amber-700 border-amber-700 text-white"
                             : "border-slate-200 dark:border-zinc-800 text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800"
@@ -4496,85 +4612,204 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
             </div>
           </div>
 
-          {/* RIGHT LIVE A4 PRINT SHEET PREVIEW (Pinned on top on mobile once card is loaded) */}
+          {/* RIGHT BIG BOARD: SELECTED CARD EDITOR OR LIVE A4 PRINT SHEET */}
           <div
             className={`${
               hasAnyIdSheetContent ? "flex" : "hidden md:flex"
             } order-1 md:order-2 flex-1 min-w-0 min-h-0 h-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl flex-col overflow-hidden`}
           >
             <div className="px-3 sm:px-4 py-1.5 sm:py-2 border-b border-slate-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
-              <span className="font-bold text-slate-900 dark:text-zinc-100 truncate">
-                Live {activeIdSheetDims.menuLabel} Print Sheet (
-                {`${activeIdSheetDims.widthMm.toFixed(0)}×${activeIdSheetDims.heightMm.toFixed(0)}mm`})
-              </span>
-              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                <span className="hidden sm:inline font-mono tabular-nums text-[11px] text-slate-500 dark:text-zinc-400">
-                  Card: {activeCardDims.wMm.toFixed(1)} × {activeCardDims.hMm.toFixed(1)} mm · 300 DPI export
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <span className="font-bold text-slate-900 dark:text-zinc-100 truncate capitalize">
+                  {idBoardView === "editor"
+                    ? `${editingSide} Card Editor`
+                    : `Live ${activeIdSheetDims.menuLabel} Print Sheet (${activeIdSheetDims.widthMm.toFixed(0)}×${activeIdSheetDims.heightMm.toFixed(0)}mm)`}
                 </span>
                 {(frontCard || backCard) && (
-                  <button
-                    type="button"
-                    onClick={() => openIdCardClarityZoom("both")}
-                    title="Zoom Front & Back ID cards (300 DPI)"
-                    className="px-2 py-1 rounded-lg border border-amber-500/40 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer hover:bg-amber-100 dark:hover:bg-amber-950/50"
+                  <div
+                    role="group"
+                    aria-label="ID card board view"
+                    data-testid="id-board-view-switcher"
+                    className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-100/90 p-0.5 dark:border-zinc-700 dark:bg-zinc-950"
                   >
-                    <ZoomIn className="w-3 h-3" />
-                    <span>Zoom F/B</span>
-                  </button>
+                    {(["front", "back"] as const).map((side) => {
+                      const hasCard = side === "front" ? Boolean(frontCard) : Boolean(backCard);
+                      const isActive = idBoardView === "editor" && editingSide === side;
+                      return (
+                        <button
+                          key={side}
+                          type="button"
+                          data-testid={`id-board-view-${side}`}
+                          aria-pressed={isActive}
+                          onClick={() => {
+                            setEditingSide(side);
+                            setIdBoardView("editor");
+                          }}
+                          className={`rounded-md px-2 py-1 text-[11px] font-bold capitalize transition-colors cursor-pointer whitespace-nowrap ${
+                            isActive
+                              ? "bg-amber-700 text-white shadow-xs"
+                              : hasCard
+                              ? "text-slate-700 hover:bg-white dark:text-zinc-200 dark:hover:bg-zinc-800"
+                              : "text-slate-400 hover:bg-white/70 dark:text-zinc-500 dark:hover:bg-zinc-800/70"
+                          }`}
+                        >
+                          {side}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      data-testid="id-board-view-sheet"
+                      aria-pressed={idBoardView === "sheet"}
+                      onClick={() => setIdBoardView("sheet")}
+                      className={`rounded-md px-2 py-1 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                        idBoardView === "sheet"
+                          ? "bg-white text-emerald-700 shadow-xs dark:bg-zinc-800 dark:text-emerald-300"
+                          : "text-slate-700 hover:bg-white dark:text-zinc-200 dark:hover:bg-zinc-800"
+                      }`}
+                    >
+                      Print Sheet
+                    </button>
+                  </div>
                 )}
-                <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 text-[11px] font-mono tabular-nums">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setIdSheetZoom((z) => {
-                        const cur = z === "fit" ? 1.0 : z;
-                        return Math.max(0.5, Math.round((cur - 0.25) * 100) / 100);
-                      })
-                    }
-                    disabled={idSheetZoom !== "fit" && idSheetZoom <= 0.5}
-                    className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-35"
-                    aria-label={`Zoom out ${activeIdSheetDims.menuLabel} ID sheet`}
-                    title={`Zoom Out ${activeIdSheetDims.menuLabel} Sheet`}
-                  >
-                    <ZoomOut className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIdSheetZoom("fit")}
-                    className="px-1.5 py-0.5 text-[11px] font-semibold cursor-pointer"
-                    title={`Fit ${activeIdSheetDims.menuLabel} Sheet`}
-                  >
-                    {idSheetZoom === "fit" ? "Fit" : `${Math.round(idSheetZoom * 100)}%`}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setIdSheetZoom((z) => {
-                        const cur = z === "fit" ? 1.0 : z;
-                        return Math.min(3.0, Math.round((cur + 0.25) * 100) / 100);
-                      })
-                    }
-                    disabled={idSheetZoom !== "fit" && idSheetZoom >= 3.0}
-                    className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-35"
-                    aria-label={`Zoom in ${activeIdSheetDims.menuLabel} ID sheet`}
-                    title={`Zoom In ${activeIdSheetDims.menuLabel} Sheet`}
-                  >
-                    <ZoomIn className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIdSheetZoom(2.0)}
-                    className={`hidden sm:inline-flex px-1.5 py-0.5 rounded text-[11px] font-semibold cursor-pointer ${
-                      idSheetZoom === 2.0
-                        ? "bg-amber-700 text-white"
-                        : "text-slate-600 dark:text-zinc-300 hover:bg-slate-200/70 dark:hover:bg-zinc-800"
-                    }`}
-                    title={`Zoom ${activeIdSheetDims.menuLabel} Sheet to 200%`}
-                  >
-                    200%
-                  </button>
-                </div>
-                <PrinterCalibrationControl compact align="right" />
+              </div>
+              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                {idBoardView === "editor" && activeSideData ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateActiveCard({
+                          corners: detectDocumentQuad(activeSideData.img, activeSideData.rotation),
+                        })
+                      }
+                      className="px-2 py-1 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 text-[11px] font-semibold hover:bg-slate-100 dark:hover:bg-zinc-800 flex items-center gap-1 cursor-pointer"
+                      title="Auto-detect card borders"
+                    >
+                      <Wand2 className="w-3 h-3 text-amber-600" />
+                      <span>Auto Crop</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextRot = (activeSideData.rotation + 270) % 360;
+                        updateActiveCard({
+                          rotation: nextRot,
+                          corners: detectDocumentQuad(activeSideData.img, nextRot),
+                        });
+                      }}
+                      className="p-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
+                      title="Rotate −90°"
+                      aria-label={`Rotate ${editingSide} card −90 degrees on big canvas`}
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextRot = (activeSideData.rotation + 90) % 360;
+                        updateActiveCard({
+                          rotation: nextRot,
+                          corners: detectDocumentQuad(activeSideData.img, nextRot),
+                        });
+                      }}
+                      className="p-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
+                      title="Rotate +90°"
+                      aria-label={`Rotate ${editingSide} card +90 degrees on big canvas`}
+                    >
+                      <RotateCw className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateActiveCard({
+                          corners: resolveCardCorners(activeSideData.img),
+                          rotation: 0,
+                          filter: "original",
+                          brightness: 0,
+                          contrast: 0,
+                          colorBoost: 0,
+                          sharpness: 0,
+                        })
+                      }
+                      className="px-2 py-1 rounded-lg border border-slate-200 dark:border-zinc-700 text-[11px] font-semibold text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 flex items-center gap-1 cursor-pointer"
+                      title="Reset corners & rotation to original upload"
+                    >
+                      <RefreshCcw className="w-3 h-3" />
+                      <span className="hidden sm:inline">Reset</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <span className="hidden sm:inline font-mono tabular-nums text-[11px] text-slate-500 dark:text-zinc-400">
+                      Card: {activeCardDims.wMm.toFixed(1)} × {activeCardDims.hMm.toFixed(1)} mm · 300 DPI export
+                    </span>
+                    {(frontCard || backCard) && (
+                      <button
+                        type="button"
+                        onClick={() => openIdCardClarityZoom("both")}
+                        title="Zoom Front & Back ID cards (300 DPI)"
+                        className="px-2 py-1 rounded-lg border border-amber-500/40 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer hover:bg-amber-100 dark:hover:bg-amber-950/50"
+                      >
+                        <ZoomIn className="w-3 h-3" />
+                        <span>Zoom F/B</span>
+                      </button>
+                    )}
+                    <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 text-[11px] font-mono tabular-nums">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setIdSheetZoom((z) => {
+                            const cur = z === "fit" ? 1.0 : z;
+                            return Math.max(0.5, Math.round((cur - 0.25) * 100) / 100);
+                          })
+                        }
+                        disabled={idSheetZoom !== "fit" && idSheetZoom <= 0.5}
+                        className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-35"
+                        aria-label={`Zoom out ${activeIdSheetDims.menuLabel} ID sheet`}
+                        title={`Zoom Out ${activeIdSheetDims.menuLabel} Sheet`}
+                      >
+                        <ZoomOut className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIdSheetZoom("fit")}
+                        className="px-1.5 py-0.5 text-[11px] font-semibold cursor-pointer"
+                        title={`Fit ${activeIdSheetDims.menuLabel} Sheet`}
+                      >
+                        {idSheetZoom === "fit" ? "Fit" : `${Math.round(idSheetZoom * 100)}%`}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setIdSheetZoom((z) => {
+                            const cur = z === "fit" ? 1.0 : z;
+                            return Math.min(3.0, Math.round((cur + 0.25) * 100) / 100);
+                          })
+                        }
+                        disabled={idSheetZoom !== "fit" && idSheetZoom >= 3.0}
+                        className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-35"
+                        aria-label={`Zoom in ${activeIdSheetDims.menuLabel} ID sheet`}
+                        title={`Zoom In ${activeIdSheetDims.menuLabel} Sheet`}
+                      >
+                        <ZoomIn className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIdSheetZoom(2.0)}
+                        className={`hidden sm:inline-flex px-1.5 py-0.5 rounded text-[11px] font-semibold cursor-pointer ${
+                          idSheetZoom === 2.0
+                            ? "bg-amber-700 text-white"
+                            : "text-slate-600 dark:text-zinc-300 hover:bg-slate-200/70 dark:hover:bg-zinc-800"
+                        }`}
+                        title={`Zoom ${activeIdSheetDims.menuLabel} Sheet to 200%`}
+                      >
+                        200%
+                      </button>
+                    </div>
+                    <PrinterCalibrationControl compact align="right" />
+                  </>
+                )}
                 {hasAnyIdSheetContent && (
                   <button
                     type="button"
@@ -4600,9 +4835,77 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
               </div>
             </div>
 
+            {idBoardView === "editor" && (
+              <div
+                data-testid="id-big-quad-editor"
+                className="flex flex-1 min-h-0 flex-col gap-2 p-3 sm:p-4 bg-slate-100/90 dark:bg-zinc-950 overflow-hidden"
+              >
+                {activeSideData ? (
+                  <>
+                    <InteractiveQuadEditor
+                      size="large"
+                      imageSrc={activeSideData.dataUrl}
+                      rotation={activeSideData.rotation}
+                      corners={activeSideData.corners}
+                      onChange={(corners) => updateActiveCard({ corners })}
+                    />
+                    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-zinc-400">
+                      <span>
+                        Drag <strong className="font-mono text-amber-700 dark:text-amber-400">TL / TR / BR / BL</strong> corners to crop &amp; straighten the{" "}
+                        <strong className="capitalize">{editingSide}</strong> card. Changes update the Print Sheet automatically.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setIdBoardView("sheet")}
+                        className="shrink-0 font-bold text-emerald-700 hover:underline dark:text-emerald-400 cursor-pointer"
+                      >
+                        View Live Print Sheet →
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-slate-300 bg-white/80 p-8 text-center dark:border-zinc-700 dark:bg-zinc-900/60">
+                    <CreditCard className="h-9 w-9 text-slate-400 dark:text-zinc-500" />
+                    <div className="space-y-1">
+                      <p className="text-sm font-bold capitalize text-slate-800 dark:text-zinc-100">
+                        {editingSide} Side is Empty
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-zinc-400">
+                        Upload or capture the {editingSide} photo to adjust it on this big canvas.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-amber-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-amber-800">
+                        <Upload className="h-3.5 w-3.5" />
+                        <span className="capitalize">Upload {editingSide} Photo</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={(e) => {
+                            handleUploadCardFile(editingSide, e.target.files?.[0] || null);
+                            e.target.value = "";
+                          }}
+                          className="hidden"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setIdBoardView("sheet")}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                      >
+                        Back to Print Sheet
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             <div
               ref={attachIdSheetZoomGestures}
-              className={`flex-1 min-h-0 md:min-h-[360px] p-3 sm:p-6 bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] overflow-auto transition-shadow ${
+              className={`${
+                idBoardView === "sheet" ? "flex-1" : "hidden"
+              } min-h-0 md:min-h-[360px] p-3 sm:p-6 bg-slate-100/90 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] overflow-auto transition-shadow ${
                 isPreviewDragActive ? "ring-2 ring-inset ring-amber-500/80" : ""
               }`}
               onDragOver={(e) => {
@@ -4860,7 +5163,7 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
             ref={attachPrintZoomGestures}
             className="flex-1 min-h-0 md:min-h-[380px] overflow-auto bg-slate-200/80 dark:bg-zinc-950 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:18px_18px] p-4 sm:p-6 flex flex-col items-center"
           >
-            <div className="w-full max-w-4xl flex flex-wrap items-center justify-between gap-2 mb-2 text-[11px] font-mono tabular-nums text-slate-600 dark:text-zinc-400">
+            <div className="w-full flex flex-wrap items-center justify-between gap-2 mb-2 text-[11px] font-mono tabular-nums text-slate-600 dark:text-zinc-400">
               <span className="font-sans font-semibold text-slate-700 dark:text-zinc-200">
                 {activePrintSheetMeta.label} · {activePrintSheetMeta.wMm.toFixed(0)} × {activePrintSheetMeta.hMm.toFixed(0)} mm
               </span>
@@ -5305,13 +5608,13 @@ export const IdCardScannerStudio: React.FC<IdCardScannerStudioProps> = ({
                       )}
                     </div>
 
-                    <div className="grid grid-cols-5 gap-1">
+                    <div className="flex flex-wrap gap-1.5">
                       {FILTER_PRESETS.map((f) => (
                         <button
                           key={f.id}
                           type="button"
                           onClick={() => updateActiveDocPage({ filter: f.id })}
-                          className={`py-1.5 px-1 rounded-lg border text-[11px] font-semibold cursor-pointer truncate transition-colors ${
+                          className={`flex-1 min-w-[74px] py-1.5 px-2 rounded-lg border text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
                             activeDocPage.filter === f.id
                               ? "bg-amber-700 border-amber-700 text-white"
                               : "border-slate-200 dark:border-zinc-800 text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800"

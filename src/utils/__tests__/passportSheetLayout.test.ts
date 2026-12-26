@@ -10,6 +10,7 @@ import {
   formatMm,
   getA6CompactSupport,
   getA6ModeCapacity,
+  getCenteredCutLineSegments,
   getCutLineGuideText,
   getDefaultSheetCopies,
   getSafeCutMarginLimits,
@@ -485,8 +486,29 @@ describe("passportSheetLayout — audit boundaries & Manual Size", () => {
     expect(
       new Set(standardSegments.map((s) => `${s.x1},${s.y1},${s.x2},${s.y2}`)).size
     ).toBe(32);
-    expect(getCutLineGuideText(standard)).toContain("0.5 mm outside the visible image");
-    expect(getCutLineGuideText(standard)).toContain("1 mm spare strip");
+    expect(getCutLineGuideText(standard)).toContain("single centered dotted line");
+    expect(getCutLineGuideText(standard)).toContain("1 mm outside each adjacent image");
+    expect(getCutLineGuideText(standard)).toContain("0.5 mm outside edge photos");
+    // Centered cut-line grid merges parallel inner lines into one shared line:
+    // 4 cols × 3 row edges (12) + 5 col edges × 2 rows (10) = 22 unique segments.
+    const centeredStandard = getCenteredCutLineSegments(standard);
+    expect(centeredStandard).toHaveLength(22);
+    const vInnerXs = Array.from(
+      new Set(
+        centeredStandard
+          .filter((s) => Math.abs(s.x1 - s.x2) < 1e-6)
+          .map((s) => Math.round(s.x1 * 1000) / 1000)
+      )
+    ).sort((a, b) => a - b);
+    expect(vInnerXs).toEqual([0.5, 37, 74, 111, 147.5]);
+    const hInnerYs = Array.from(
+      new Set(
+        centeredStandard
+          .filter((s) => Math.abs(s.y1 - s.y2) < 1e-6)
+          .map((s) => Math.round(s.y1 * 1000) / 1000)
+      )
+    ).sort((a, b) => a - b);
+    expect(hInnerYs).toEqual([6, 52.5, 99]);
 
     const compact = computeSheetLayout({
       ...A6,
@@ -541,6 +563,101 @@ describe("passportSheetLayout — audit boundaries & Manual Size", () => {
     expect(getCutLineGuideText(compact)).toContain("1.5 mm outside the visible image");
     expect(getCutLineGuideText(compact)).toContain("shared");
     expect(getCutLineGuideText(compact)).toContain("photo border is never cut");
+    expect(getCenteredCutLineSegments(compact)).toHaveLength(27);
+
+    // Partial grid (5 photos -> balanced 3×2 grid with 5 rendered cells:
+    // 10 segments on row 0 + 5 new segments on row 1 = 15 unique segments).
+    const partial = computeSheetLayout({
+      ...A6,
+      sheetId: "a6",
+      imageWidthMm: 35,
+      imageHeightMm: 45,
+      safeCutMarginMm: 0.5,
+      gapMm: 2,
+      requestedCount: 5,
+      a6Mode: "standard8",
+    });
+    expect(partial.cols).toBe(3);
+    expect(partial.rows).toBe(2);
+    const partialCentered = getCenteredCutLineSegments(partial);
+    expect(partialCentered).toHaveLength(15);
+    expect(
+      new Set(partialCentered.map((s) => `${s.x1},${s.y1},${s.x2},${s.y2}`)).size
+    ).toBe(15);
+
+    // Single photo keeps its exact outer cut-area rectangle.
+    const single = computeSheetLayout({
+      ...A6,
+      sheetId: "a6",
+      imageWidthMm: 35,
+      imageHeightMm: 45,
+      safeCutMarginMm: 0.5,
+      gapMm: 2,
+      requestedCount: 1,
+      a6Mode: "standard8",
+    });
+    expect(getCenteredCutLineSegments(single)).toHaveLength(4);
+
+    // Wide gap (>= 2.5 mm between cut areas) keeps 2 separate dotted lines per gap.
+    const wideGap = computeSheetLayout({
+      paperWidthMm: 210,
+      paperHeightMm: 297,
+      sheetId: "a4",
+      imageWidthMm: 35,
+      imageHeightMm: 45,
+      safeCutMarginMm: 0.5,
+      gapMm: 5,
+      requestedCount: 8,
+    });
+    expect(wideGap.cutGapMm).toBeCloseTo(4, 6);
+    expect(getCenteredCutLineSegments(wideGap)).toHaveLength(32);
+    expect(getCutLineGuideText(wideGap)).toContain("separate dotted outer line");
+    expect(getCutLineGuideText(wideGap)).toContain("4 mm strip");
+
+    // Threshold boundary: 2.49 mm merges to 1 centered line, 2.5 mm keeps 2 separate lines.
+    const justBelow = computeSheetLayout({
+      paperWidthMm: 210,
+      paperHeightMm: 297,
+      sheetId: "a4",
+      imageWidthMm: 35,
+      imageHeightMm: 45,
+      safeCutMarginMm: 0.5,
+      gapMm: 3.49,
+      requestedCount: 8,
+    });
+    expect(justBelow.cutGapMm).toBeCloseTo(2.49, 6);
+    expect(getCenteredCutLineSegments(justBelow)).toHaveLength(22);
+
+    const atThreshold = computeSheetLayout({
+      paperWidthMm: 210,
+      paperHeightMm: 297,
+      sheetId: "a4",
+      imageWidthMm: 35,
+      imageHeightMm: 45,
+      safeCutMarginMm: 0.5,
+      gapMm: 3.5,
+      requestedCount: 8,
+    });
+    expect(atThreshold.cutGapMm).toBeCloseTo(2.5, 6);
+    expect(getCenteredCutLineSegments(atThreshold)).toHaveLength(32);
+
+    // Custom 27×40 mm on A6: centered 5×2 grid with equal 11 mm top/bottom
+    // margins and 1 single centered dotted line between adjacent photos.
+    const custom27x40 = computeSheetLayout({
+      ...A6,
+      sheetId: "a6",
+      imageWidthMm: 27,
+      imageHeightMm: 40,
+      safeCutMarginMm: 0.5,
+      gapMm: 2,
+      requestedCount: 10,
+      a6Mode: "standard8",
+    });
+    expect(custom27x40.cols).toBe(5);
+    expect(custom27x40.rows).toBe(2);
+    expect(custom27x40.offsetXMm).toBeCloseTo(2, 6);
+    expect(custom27x40.offsetYMm).toBeCloseTo(11, 6);
+    expect(getCenteredCutLineSegments(custom27x40)).toHaveLength(27);
   });
 
   it("defines Manual Photo Size behavior across A6 Standard and Compact transitions", () => {

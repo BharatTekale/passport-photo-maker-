@@ -86,8 +86,10 @@ import {
   DEFAULT_BG_COLOR,
   DEFAULT_CUT_LINE_COLOR,
   DEFAULT_CUT_LINE_THICKNESS_PX,
+  DEFAULT_CUT_LINE_STYLE,
   PRINT_BG_COLORS,
   SHEET_MANUAL_PRESETS,
+  type CutLineStyle,
 } from "../constants/passportStudio";
 import {
   DEFAULT_SAFE_CUT_MARGIN_MM,
@@ -98,11 +100,11 @@ import {
   formatMm,
   getA6CompactSupport,
   getA6ModeCapacity,
+  getCenteredCutLineSegments,
   getCutLineGuideText,
   getDefaultSheetCopies,
   getSafeCutMarginLimits,
   getSheetPageCount,
-  getUniqueCutLineSegments,
   validateSafeCutMarginInput,
   type A6PhotoLayoutMode,
 } from "../utils/passportSheetLayout";
@@ -122,6 +124,7 @@ interface PrintLayoutPreviewProps {
   safeCutMarginMm: number;
   cutLineColor: string;
   cutLineThicknessPx: number;
+  cutLineStyle?: CutLineStyle;
   customSheetPresets: ManualSizePreset[];
   manualSheetAspectLocked: boolean;
   /** Current global backdrop colour, used by quick switchers and new photos. */
@@ -167,6 +170,7 @@ interface PrintLayoutPreviewProps {
     safeCutMarginMm?: number;
     cutLineColor?: string;
     cutLineThicknessPx?: number;
+    cutLineStyle?: CutLineStyle;
     customSheetPresets?: ManualSizePreset[];
     manualSheetAspectLocked?: boolean;
   }) => void;
@@ -255,6 +259,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
   safeCutMarginMm,
   cutLineColor,
   cutLineThicknessPx,
+  cutLineStyle = DEFAULT_CUT_LINE_STYLE,
   customSheetPresets,
   manualSheetAspectLocked,
   backgroundColor,
@@ -286,6 +291,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
 
   const [exportMode, setExportMode] = useState<"preview" | "single">("preview");
   const [showSheetSettings, setShowSheetSettings] = useState<boolean>(false);
+  const [sheetSettingsAlign, setSheetSettingsAlign] = useState<"left" | "right">("right");
   const sheetSettingsRef = useRef<HTMLDivElement | null>(null);
   const [showManualSheetSize, setShowManualSheetSize] = useState<boolean>(
     sheetSize.id === "custom"
@@ -301,6 +307,13 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
 
   useEffect(() => {
     if (!showSheetSettings) return;
+    const updateAlign = () => {
+      const rect = sheetSettingsRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const popoverW = Math.min(320, window.innerWidth - 32);
+      setSheetSettingsAlign(rect.right - popoverW < 16 ? "left" : "right");
+    };
+    updateAlign();
     const onPointerDown = (event: MouseEvent) => {
       if (sheetSettingsRef.current && !sheetSettingsRef.current.contains(event.target as Node)) {
         setShowSheetSettings(false);
@@ -311,9 +324,11 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     };
     document.addEventListener("mousedown", onPointerDown);
     window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", updateAlign);
     return () => {
       document.removeEventListener("mousedown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", updateAlign);
     };
   }, [showSheetSettings]);
   const [orientation, setOrientation] = useState<SheetOrientation>(() =>
@@ -833,6 +848,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     safeCutMarginMm: number;
     cutLineColor: string;
     cutLineThicknessPx: number;
+    cutLineStyle: CutLineStyle;
     customSheetPresets: ManualSizePreset[];
     manualSheetAspectLocked: boolean;
     photoCopies: Array<{ id: string; copies: number }>;
@@ -851,7 +867,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     [sheetPhotos]
   );
 
-  const sheetSnapshotKey = `${sheetSize.id}|${customSheetSize.widthMm}x${customSheetSize.heightMm}|${orientation}|${verticalAlign}|${colorMode}|${borderWidthPx}|${borderColor}|${gapMm}|${showCuttingLines ? 1 : 0}|${a6LayoutMode}|${safeCutMarginMm}|${cutLineColor}|${cutLineThicknessPx}|${manualSheetAspectLocked ? 1 : 0}|${customSheetPresets.map((p) => `${p.id}:${p.widthMm}x${p.heightMm}`).join(";")}|${photoCopiesSignature}`;
+  const sheetSnapshotKey = `${sheetSize.id}|${customSheetSize.widthMm}x${customSheetSize.heightMm}|${orientation}|${verticalAlign}|${colorMode}|${borderWidthPx}|${borderColor}|${gapMm}|${showCuttingLines ? 1 : 0}|${a6LayoutMode}|${safeCutMarginMm}|${cutLineColor}|${cutLineThicknessPx}|${cutLineStyle}|${manualSheetAspectLocked ? 1 : 0}|${customSheetPresets.map((p) => `${p.id}:${p.widthMm}x${p.heightMm}`).join(";")}|${photoCopiesSignature}`;
 
   const buildSheetSnapshot = (): PrintSheetHistorySnapshot => ({
     sheetSizeId: sheetSize.id,
@@ -867,6 +883,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     safeCutMarginMm,
     cutLineColor,
     cutLineThicknessPx,
+    cutLineStyle,
     customSheetPresets: customSheetPresets.map((p) => ({ ...p })),
     manualSheetAspectLocked,
     photoCopies: sheetPhotos.map((p) => ({ id: p.id, copies: p.copies })),
@@ -876,7 +893,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
   latestSheetSnapshotRef.current = buildSheetSnapshot();
 
   const sheetSnapKeyOf = (s: PrintSheetHistorySnapshot) =>
-    `${s.sheetSizeId}|${s.customSheetSize.widthMm}x${s.customSheetSize.heightMm}|${s.orientation}|${s.verticalAlign}|${s.colorMode}|${s.borderWidthPx}|${s.borderColor}|${s.gapMm}|${s.showCuttingLines ? 1 : 0}|${s.a6LayoutMode}|${s.safeCutMarginMm}|${s.cutLineColor}|${s.cutLineThicknessPx}|${s.manualSheetAspectLocked ? 1 : 0}|${s.customSheetPresets.map((p) => `${p.id}:${p.widthMm}x${p.heightMm}`).join(";")}|${s.photoCopies.map((p) => `${p.id}:${p.copies}`).join(",")}`;
+    `${s.sheetSizeId}|${s.customSheetSize.widthMm}x${s.customSheetSize.heightMm}|${s.orientation}|${s.verticalAlign}|${s.colorMode}|${s.borderWidthPx}|${s.borderColor}|${s.gapMm}|${s.showCuttingLines ? 1 : 0}|${s.a6LayoutMode}|${s.safeCutMarginMm}|${s.cutLineColor}|${s.cutLineThicknessPx}|${s.cutLineStyle}|${s.manualSheetAspectLocked ? 1 : 0}|${s.customSheetPresets.map((p) => `${p.id}:${p.widthMm}x${p.heightMm}`).join(";")}|${s.photoCopies.map((p) => `${p.id}:${p.copies}`).join(",")}`;
 
   useEffect(() => {
     if (isRestoringSheetHistoryRef.current) {
@@ -928,6 +945,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
         safeCutMarginMm: snap.safeCutMarginMm,
         cutLineColor: snap.cutLineColor,
         cutLineThicknessPx: snap.cutLineThicknessPx,
+        cutLineStyle: snap.cutLineStyle,
         customSheetPresets: snap.customSheetPresets.map((p) => ({ ...p })),
         manualSheetAspectLocked: snap.manualSheetAspectLocked,
       });
@@ -1411,6 +1429,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     effectiveSafeCutMarginMm,
     cutLineColor,
     cutLineThicknessPx,
+    cutLineStyle,
     sheetSize.id,
     verticalAlign,
     colorMode,
@@ -1569,22 +1588,59 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
       }
     }
 
-    // Cut lines sit on the outer edge of each cell's safe-cut gutter, never on
-    // the visible image border. Shared cell edges (zero cut gap) are drawn
-    // once via unique segments so adjacent photos never get a double-stroked
-    // boundary. Same shared geometry drives preview/PDF/PNG/print.
+    // Cut lines stay outside every visible image border. Regular gaps share
+    // one centered dotted line between adjacent photos, while wide gaps keep
+    // two separate dotted outer lines (one per photo). Outer edges stay on
+    // each cell's cut-area boundary inside paper margins.
     if (showCuttingLines && cutLinePx > 0) {
-      const segments = getUniqueCutLineSegments(pageLayout);
+      const segments = getCenteredCutLineSegments(pageLayout);
       ctx.save();
       ctx.strokeStyle = cutLineColor || DEFAULT_CUT_LINE_COLOR;
-      ctx.lineWidth = cutLinePx;
-      ctx.setLineDash([3.5 * pxPerMm, 2.5 * pxPerMm]);
-      ctx.beginPath();
-      for (const seg of segments) {
-        ctx.moveTo(seg.x1 * pxPerMm + calibShiftX, seg.y1 * pxPerMm + calibShiftY);
-        ctx.lineTo(seg.x2 * pxPerMm + calibShiftX, seg.y2 * pxPerMm + calibShiftY);
+      if (cutLineStyle === "solid") {
+        ctx.lineWidth = Math.max(0.15 * pxPerMm, cutLinePx * 0.42);
+        ctx.lineCap = "square";
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        for (const seg of segments) {
+          ctx.moveTo(seg.x1 * pxPerMm + calibShiftX, seg.y1 * pxPerMm + calibShiftY);
+          ctx.lineTo(seg.x2 * pxPerMm + calibShiftX, seg.y2 * pxPerMm + calibShiftY);
+        }
+        ctx.stroke();
+      } else if (cutLineStyle === "dashed") {
+        ctx.lineWidth = Math.max(0.18 * pxPerMm, cutLinePx * 0.55);
+        ctx.lineCap = "butt";
+        ctx.setLineDash([3.2 * pxPerMm, 2.0 * pxPerMm]);
+        ctx.beginPath();
+        for (const seg of segments) {
+          ctx.moveTo(seg.x1 * pxPerMm + calibShiftX, seg.y1 * pxPerMm + calibShiftY);
+          ctx.lineTo(seg.x2 * pxPerMm + calibShiftX, seg.y2 * pxPerMm + calibShiftY);
+        }
+        ctx.stroke();
+      } else {
+        // Default "dotted": fine round dots with integer intervals per edge.
+        const dotDiameterPx = Math.max(
+          0.17 * pxPerMm,
+          Math.min(cutLinePx * 0.48, 0.72 * pxPerMm)
+        );
+        const targetDotPitchPx = Math.max(dotDiameterPx * 3.5, 0.95 * pxPerMm);
+        ctx.lineWidth = dotDiameterPx;
+        ctx.lineCap = "round";
+        for (const seg of segments) {
+          const x1 = seg.x1 * pxPerMm + calibShiftX;
+          const y1 = seg.y1 * pxPerMm + calibShiftY;
+          const x2 = seg.x2 * pxPerMm + calibShiftX;
+          const y2 = seg.y2 * pxPerMm + calibShiftY;
+          const segLenPx = Math.hypot(x2 - x1, y2 - y1);
+          if (segLenPx <= 0.01) continue;
+          const intervals = Math.max(1, Math.round(segLenPx / targetDotPitchPx));
+          const dotPitchPx = segLenPx / intervals;
+          ctx.setLineDash([0.01, Math.max(0.5, dotPitchPx - 0.01 - 1e-4)]);
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+        }
       }
-      ctx.stroke();
       ctx.restore();
     }
 
@@ -1759,6 +1815,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
     safeCutMarginMm,
     cutLineColor,
     cutLineThicknessPx,
+    cutLineStyle,
     colorMode,
     totalRequestedPhotos,
     gapMm,
@@ -2353,7 +2410,9 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                 <div
                   role="dialog"
                   aria-label="Sheet formatting and printer settings"
-                  className="studio-enter absolute left-0 md:left-auto md:right-0 top-full z-50 mt-1.5 w-[min(320px,calc(100vw-2rem))] max-h-[min(78dvh,680px)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xl dark:border-zinc-800 dark:bg-zinc-900 space-y-3"
+                  className={`studio-enter absolute ${
+                    sheetSettingsAlign === "left" ? "left-0 right-auto" : "right-0 left-auto"
+                  } top-full z-50 mt-1.5 w-[min(320px,calc(100vw-2rem))] max-h-[min(78dvh,680px)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xl dark:border-zinc-800 dark:bg-zinc-900 space-y-3`}
                 >
                   <div className="flex items-center justify-between border-b border-slate-100 pb-2 dark:border-zinc-800">
                     <span className="text-xs font-bold text-slate-900 dark:text-zinc-100">
@@ -2585,6 +2644,51 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                         </p>
                       )}
                     </div>
+                    {/* Photo Gap control (switches 1 centered line vs 2 separate lines when wide) */}
+                    <div className="space-y-1 pt-1.5 border-t border-slate-100 dark:border-zinc-800/80">
+                      <div className="flex items-center justify-between gap-2">
+                        <label
+                          htmlFor="sheet-photo-gap-input"
+                          className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300"
+                        >
+                          Photo Gap
+                        </label>
+                        <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 px-1.5 py-0.5 font-mono text-[11px] tabular-nums">
+                          <input
+                            id="sheet-photo-gap-input"
+                            type="number"
+                            aria-label="Photo Gap mm"
+                            min={0}
+                            max={10}
+                            step={0.5}
+                            value={gapMm}
+                            onChange={(e) => {
+                              const next = Number(e.target.value);
+                              if (Number.isFinite(next)) {
+                                onChangeConfig({ gapMm: Math.max(0, Math.min(10, next)) });
+                              }
+                            }}
+                            className="w-12 rounded border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-1 py-0.5 text-center font-bold text-slate-800 dark:text-zinc-100 outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                          />
+                          <span className="text-slate-400">mm</span>
+                        </div>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Photo Gap slider"
+                        min={0}
+                        max={10}
+                        step={0.5}
+                        value={Math.min(10, Math.max(0, gapMm))}
+                        onChange={(e) => onChangeConfig({ gapMm: Number(e.target.value) })}
+                        className="w-full accent-amber-700 cursor-pointer"
+                      />
+                      <p className="text-[11px] leading-snug text-slate-500 dark:text-zinc-400">
+                        {layout.cutGapMm >= 2.5 - 1e-6
+                          ? `Wide gap (${formatMm(layout.cutGapMm, 2)} mm between cut lines) → 2 separate lines`
+                          : "Regular gap → 1 single centered line between photos"}
+                      </p>
+                    </div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
                         Cut Line Style
@@ -2601,6 +2705,23 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                           onChange={(e) => onChangeConfig({ cutLineColor: e.target.value })}
                           className="h-6 w-7 cursor-pointer rounded border border-slate-200 bg-white p-0.5 dark:border-zinc-700 dark:bg-zinc-950"
                         />
+                        <select
+                          aria-label="Cut line style"
+                          value={cutLineStyle}
+                          onChange={(e) =>
+                            onChangeConfig({
+                              cutLineStyle:
+                                e.target.value === "dashed" || e.target.value === "solid"
+                                  ? e.target.value
+                                  : "dotted",
+                            })
+                          }
+                          className="h-6 cursor-pointer rounded-md border border-slate-200 bg-slate-50 px-1.5 text-[11px] font-semibold text-slate-700 outline-none focus:border-amber-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200"
+                        >
+                          <option value="dotted">Dotted</option>
+                          <option value="dashed">Dashed</option>
+                          <option value="solid">Solid</option>
+                        </select>
                         <select
                           aria-label="Cut line thickness px"
                           value={cutLineThicknessPx}
@@ -2943,7 +3064,7 @@ export const PrintLayoutPreview: React.FC<PrintLayoutPreviewProps> = ({
                 className="inline-flex items-start gap-1 font-medium text-slate-600 dark:text-zinc-300"
               >
                 <Scissors className="mt-px h-3 w-3 shrink-0 text-amber-700 dark:text-amber-400" />
-                <span>{getCutLineGuideText(layout)}</span>
+                <span>{getCutLineGuideText(layout, cutLineStyle)}</span>
               </span>
             ) : (
               <span data-testid="cut-line-guide" className="text-slate-500 dark:text-zinc-400">

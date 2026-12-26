@@ -906,7 +906,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
         <div className="flex-1 overflow-y-auto p-4 sm:p-5">
           {/* ==================== 1. MERGE PDF ==================== */}
           {activeTool === "merge" && (
-            <div className="max-w-4xl mx-auto space-y-4">
+            <div className="w-full space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-zinc-800 pb-3">
                 <div>
                   <h2 className="text-base font-bold text-slate-900 dark:text-zinc-100">
@@ -1072,7 +1072,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
 
           {/* ==================== 2. SPLIT PDF ==================== */}
           {activeTool === "split" && (
-            <div className="w-full max-w-[1680px] mx-auto space-y-4">
+            <div className="w-full space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-zinc-800 pb-3">
                 <div>
                   <h2 className="text-base font-bold text-slate-900 dark:text-zinc-100">
@@ -1283,7 +1283,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
 
           {/* ==================== 3. COMPRESS PDF (MB -> KB) ==================== */}
           {activeTool === "compress" && (
-            <div className="max-w-4xl mx-auto space-y-4">
+            <div className="w-full space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-zinc-800 pb-3">
                 <div>
                   <h2 className="text-base font-bold text-slate-900 dark:text-zinc-100">
@@ -1480,7 +1480,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
 
           {/* ==================== 4. IMAGES <-> PDF ==================== */}
           {activeTool === "convert" && (
-            <div className="w-full max-w-[1680px] mx-auto space-y-4">
+            <div className="w-full space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-zinc-800 pb-3">
                 <div>
                   <h2 className="text-base font-bold text-slate-900 dark:text-zinc-100">
@@ -1890,7 +1890,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
 
           {/* ==================== 5. ORGANIZE / ROTATE / DELETE ==================== */}
           {activeTool === "organize" && (
-            <div className="w-full max-w-[1680px] mx-auto space-y-4">
+            <div className="w-full space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-zinc-800 pb-3">
                 <div>
                   <h2 className="text-base font-bold text-slate-900 dark:text-zinc-100">
@@ -2076,7 +2076,7 @@ export const PdfToolkit: React.FC<PdfToolkitProps> = ({
 
           {/* ==================== 6. LOCK / UNLOCK PDF ==================== */}
           {activeTool === "security" && (
-            <div className="max-w-3xl mx-auto space-y-4">
+            <div className="w-full space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-zinc-800 pb-3">
                 <div>
                   <h2 className="text-base font-bold text-slate-900 dark:text-zinc-100">

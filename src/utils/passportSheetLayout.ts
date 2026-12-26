@@ -135,6 +135,12 @@ export const MIN_COMPACT_IMAGE_DIMENSION_MM = MIN_COMPACT_IMAGE_WIDTH_MM;
 export const A6_COMPACT_MAX_COLS = 5;
 export const A6_COMPACT_MAX_ROWS = 2;
 export const CUT_LINE_POSITION: CutLinePosition = "cut-area-edge";
+/**
+ * When adjacent cut cells have at least this much clear space between them,
+ * each photo draws its own dotted outer cut line (2 lines across the gap).
+ * Tighter / regular gaps merge into 1 single centered dotted cut line.
+ */
+export const DOUBLE_CUT_LINE_MIN_GAP_MM = 2.5;
 
 const EPS = 0.01;
 
@@ -681,7 +687,7 @@ export interface CutLineSegment {
 }
 
 /**
- * Unique dashed cut-line segments for the rendered cells. When the cut-cell
+ * Unique dotted cut-line segments for the rendered cells. When the cut-cell
  * gap is zero, adjacent cells share an exact boundary, so that edge is emitted
  * once instead of double-stroking the same shared cut line. When the cut-cell
  * gap is positive, each cell keeps its own outline (with the spare strip
@@ -719,25 +725,119 @@ export function getUniqueCutLineSegments(
 }
 
 /**
+ * Adaptive dotted cut-line grid for the rendered cells:
+ *  - Regular / tight gap (< DOUBLE_CUT_LINE_MIN_GAP_MM): adjacent rows/columns
+ *    share 1 single dotted line centered in the gap between them.
+ *  - Extra wide gap (>= DOUBLE_CUT_LINE_MIN_GAP_MM): each photo keeps its own
+ *    dotted outer cut line so both sides show a clear cut edge.
+ * Outer sheet edges stay on each cell's cut-area boundary inside paper margins.
+ */
+export function getCenteredCutLineSegments(
+  layout: Pick<SheetLayoutResult, "cells" | "renderedCount">
+): CutLineSegment[] {
+  const rendered = layout.cells.slice(0, layout.renderedCount);
+  if (rendered.length === 0) return [];
+
+  const rowBounds = new Map<number, { top: number; bottom: number }>();
+  const colBounds = new Map<number, { left: number; right: number }>();
+  for (const cell of rendered) {
+    if (!rowBounds.has(cell.row)) {
+      rowBounds.set(cell.row, { top: cell.cutY, bottom: cell.cutY + cell.cutH });
+    }
+    if (!colBounds.has(cell.col)) {
+      colBounds.set(cell.col, { left: cell.cutX, right: cell.cutX + cell.cutW });
+    }
+  }
+
+  const rows = Array.from(rowBounds.keys()).sort((a, b) => a - b);
+  const cols = Array.from(colBounds.keys()).sort((a, b) => a - b);
+
+  // Merge regular gaps to a single centered line; keep 2 separate lines when wide.
+  const cellTop = new Map<number, number>();
+  const cellBottom = new Map<number, number>();
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    const curr = rowBounds.get(r)!;
+    const prev = i > 0 ? rowBounds.get(rows[i - 1])! : null;
+    const next = i < rows.length - 1 ? rowBounds.get(rows[i + 1])! : null;
+    const mergeTop =
+      prev !== null && curr.top - prev.bottom < DOUBLE_CUT_LINE_MIN_GAP_MM - 1e-6;
+    const mergeBottom =
+      next !== null && next.top - curr.bottom < DOUBLE_CUT_LINE_MIN_GAP_MM - 1e-6;
+    cellTop.set(r, mergeTop ? (prev!.bottom + curr.top) / 2 : curr.top);
+    cellBottom.set(r, mergeBottom ? (curr.bottom + next!.top) / 2 : curr.bottom);
+  }
+
+  const cellLeft = new Map<number, number>();
+  const cellRight = new Map<number, number>();
+  for (let i = 0; i < cols.length; i++) {
+    const c = cols[i];
+    const curr = colBounds.get(c)!;
+    const prev = i > 0 ? colBounds.get(cols[i - 1])! : null;
+    const next = i < cols.length - 1 ? colBounds.get(cols[i + 1])! : null;
+    const mergeLeft =
+      prev !== null && curr.left - prev.right < DOUBLE_CUT_LINE_MIN_GAP_MM - 1e-6;
+    const mergeRight =
+      next !== null && next.left - curr.right < DOUBLE_CUT_LINE_MIN_GAP_MM - 1e-6;
+    cellLeft.set(c, mergeLeft ? (prev!.right + curr.left) / 2 : curr.left);
+    cellRight.set(c, mergeRight ? (curr.right + next!.left) / 2 : curr.right);
+  }
+
+  const seen = new Set<string>();
+  const segments: CutLineSegment[] = [];
+  const round3 = (v: number) => Math.round(v * 1000) / 1000;
+  const add = (x1: number, y1: number, x2: number, y2: number) => {
+    const forward = x1 < x2 || (x1 === x2 && y1 <= y2);
+    const nx1 = forward ? x1 : x2;
+    const ny1 = forward ? y1 : y2;
+    const nx2 = forward ? x2 : x1;
+    const ny2 = forward ? y2 : y1;
+    const key = `${round3(nx1)},${round3(ny1)},${round3(nx2)},${round3(ny2)}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    segments.push({ x1: nx1, y1: ny1, x2: nx2, y2: ny2 });
+  };
+
+  for (const cell of rendered) {
+    const left = cellLeft.get(cell.col)!;
+    const right = cellRight.get(cell.col)!;
+    const top = cellTop.get(cell.row)!;
+    const bottom = cellBottom.get(cell.row)!;
+    add(left, top, right, top);
+    add(left, bottom, right, bottom);
+    add(left, top, left, bottom);
+    add(right, top, right, bottom);
+  }
+  return segments;
+}
+
+/**
  * Human-readable cutting instruction shown in the preview. Explains whether
- * adjacent pieces share a single cut line (zero cut-cell gap) or keep separate
- * outlines with a spare strip, and always states the exact image-to-line
- * clearance so the visible photo border is never cut.
+ * adjacent pieces share a single cut line centered in the gap or on the exact
+ * zero-gap boundary, and states the exact clearance from each visible image.
  */
 export function getCutLineGuideText(
   layout: Pick<
     SheetLayoutResult,
     "cutGapMm" | "safeCutMarginMm" | "cutLineOffsetFromImageEdgeMm"
-  >
+  >,
+  style: "dotted" | "dashed" | "solid" = "dotted"
 ): string {
   const clearance = formatMm(layout.cutLineOffsetFromImageEdgeMm, 2);
-  if (layout.cutGapMm > 0.05) {
-    return `Cut along the dashed outer line around each photo, ${clearance} mm outside the visible image. Adjacent outlines leave a ${formatMm(
+  if (layout.cutGapMm >= DOUBLE_CUT_LINE_MIN_GAP_MM - 1e-6) {
+    return `Cut along each photo's separate ${style} outer line (${clearance} mm outside the visible image). Adjacent cut lines leave a ${formatMm(
       layout.cutGapMm,
       2
-    )} mm spare strip between cut areas; the photo border is never cut.`;
+    )} mm strip in between; the photo border is never cut.`;
   }
-  return `Cut along the shared dashed outer line around each photo, ${clearance} mm outside the visible image. Adjacent photos share one cut line; the photo border is never cut.`;
+  if (layout.cutGapMm > 0.05) {
+    const centerClearance = formatMm(
+      layout.cutLineOffsetFromImageEdgeMm + layout.cutGapMm / 2,
+      2
+    );
+    return `Cut along the single centered ${style} line between photos (${centerClearance} mm outside each adjacent image) and the outer ${style} border (${clearance} mm outside edge photos); the photo border is never cut.`;
+  }
+  return `Cut along the shared ${style} outer line around each photo, ${clearance} mm outside the visible image. Adjacent photos share one cut line; the photo border is never cut.`;
 }
 
 export interface SafeCutMarginValidation {
